@@ -15,7 +15,7 @@ namespace csv {
         namespace memory {
             class RawCSVQuoteArena {
             public:
-                RawCSVQuoteArena() : arena_(internals::PAGE_SIZE) {}
+                explicit RawCSVQuoteArena(size_t block_capacity = internals::PAGE_SIZE) : arena_(block_capacity) {}
 
                 CSVChunkIndex append(csv::string_view bytes) {
                     if (bytes.empty()) {

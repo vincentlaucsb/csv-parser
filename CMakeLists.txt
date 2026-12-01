@@ -18,6 +18,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BUILD_PYTHON "Build Python Binding" OFF)
 option(CSV_BUILD_SINGLE_INCLUDE_TEST "Build single-header smoke test (requires single_header)" OFF)
+option(CSV_BUILD_INDEXED_EDITOR "Build the optional file-backed indexed editor" OFF)
 option(ENABLE_CODE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(CSV_ENABLE_THREADS "Enable multi-threaded CSV parsing" ON)
 option(CSV_ENABLE_EXCEPTIONS "Allow exception-based CSV APIs when compiler exceptions are enabled" ON)
@@ -154,6 +155,9 @@ endif()
 
 ## Main Library
 add_subdirectory(${CSV_SOURCE_DIR})
+if(CSV_BUILD_INDEXED_EDITOR)
+  add_subdirectory(extras)
+endif()
 
 set(FASTPYCSV_BOOTSTRAP_BINARY_DIR "${CSV_BUILD_DIR}/fastpycsv" CACHE PATH
     "Build directory used by the fastpycsv bootstrap target when BUILD_PYTHON is OFF")

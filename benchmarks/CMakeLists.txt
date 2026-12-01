@@ -19,11 +19,15 @@ include(FetchContent)
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON CACHE BOOL "Do not update already-populated benchmark dependencies" FORCE)
 
 set(CSV_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(CSV_BUILD_INDEXED_EDITOR ON CACHE BOOL "" FORCE)
 get_filename_component(CSV_PARSER_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 add_subdirectory("${CSV_PARSER_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/csv-parser" EXCLUDE_FROM_ALL)
 
 add_executable(csv_parser_msvc_smoke csv_parser_msvc_smoke.cpp)
 target_link_libraries(csv_parser_msvc_smoke PRIVATE csv)
+
+add_executable(csv_parser_indexed_bench csv_parser_indexed_bench.cpp)
+target_link_libraries(csv_parser_indexed_bench PRIVATE csv_indexed)
 
 if(CSV_BENCH_SMOKE_ONLY)
     return()

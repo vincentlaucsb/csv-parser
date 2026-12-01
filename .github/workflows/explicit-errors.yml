@@ -78,6 +78,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCSV_CXX_STANDARD=${{ matrix.standard }} \
             -DCSV_ENABLE_THREADS=${{ matrix.threads }} \
+            -DCSV_BUILD_INDEXED_EDITOR=ON \
             -DCSV_BUILD_PROGRAMS=OFF \
             -DCSV_BUILD_SINGLE_INCLUDE_TEST=ON \
             -DFETCHCONTENT_BASE_DIR="$GITHUB_WORKSPACE/.cache/fetchcontent" \
@@ -86,6 +87,10 @@ jobs:
 
       - name: Build linked and generated-header consumers
         run: cmake --build build/error-api --target csv_test csv_write_test data_frame_test csv_error_api_smoke single_include_test --parallel 2
+
+      - name: Build indexed editor tests
+        if: matrix.standard >= 14
+        run: cmake --build build/error-api --target csv_indexed_test --parallel 2
 
       - name: Test categorical suites and exact-standard consumer
         run: ctest --test-dir build/error-api --output-on-failure
