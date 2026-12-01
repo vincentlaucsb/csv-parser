@@ -4,7 +4,6 @@
 #include <internal/parser/core.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cstdio>
 #include <limits>
 #include <map>
@@ -195,6 +194,11 @@ namespace csv {
                 return it->first + position - (it->end - it->count);
             }
 
+            Piece range_at(size_t position) const {
+                const auto it = locate(position);
+                return {it->first + position - (it->end - it->count), it->end - position, it->end};
+            }
+
             void append(size_t id) {
                 if (!pieces_.empty() && pieces_.back().first + pieces_.back().count == id) {
                     ++pieces_.back().count;
@@ -324,25 +328,18 @@ namespace csv {
             return true;
         }
 
-        bool load_cache(size_t first, CSVError& error) const {
+        bool load_cache(size_t first, size_t requested, CSVError& error) const {
             const size_t start = records[first].start;
             size_t last = first;
-            while (last + 1 < records.size() && last + 1 - first < page_records &&
+            const size_t limit = first + (std::min)(requested, page_records);
+            while (last + 1 < records.size() && last + 1 < limit &&
                 records[last + 1].end() - start <= page_bytes) {
                 ++last;
             }
             const size_t end = last + 1 < records.size() ? records[last + 1].start :
                 records[last].end() + (std::min)(source_size - records[last].end(), size_t(2));
-            auto bytes = std::make_shared<std::string>(end - start, '\0');
-            if (!source_read(start, &(*bytes)[0], bytes->size(), error)) return false;
-            const auto trim = format.get_trim_chars();
-            const auto flags = quoting ? internals::make_parse_flags(delimiter, quote)
-                                       : internals::make_parse_flags(delimiter);
-            internals::CSVParserCore<std::vector<CSVRow>> core(
-                flags, internals::make_ws_flags(trim.data(), trim.size()));
             std::vector<CSVRow> rows;
-            core.parse_chunk(csv::string_view(*bytes), bytes, rows, start);
-            if (end == source_size) core.end_feed();
+            if (!parse_window(start, end, rows, nullptr, error)) return false;
             const size_t count = last - first + 1;
             if (rows.size() < count) return read_failed(error);
             Page decoded;
@@ -359,10 +356,28 @@ namespace csv {
             return true;
         }
 
-        Row original(size_t id, CSVError& error) const {
+        bool parse_window(size_t start, size_t end, std::vector<CSVRow>& rows,
+            bool* open_quote, CSVError& error) const {
+            auto bytes = std::make_shared<std::string>(end - start, '\0');
+            if (!source_read(start, &(*bytes)[0], bytes->size(), error)) return false;
+            const auto trim = format.get_trim_chars();
+            const auto flags = quoting ? internals::make_parse_flags(delimiter, quote)
+                                       : internals::make_parse_flags(delimiter);
+            internals::CSVParserCore<std::vector<CSVRow>> core(
+                flags, internals::make_ws_flags(trim.data(), trim.size()));
+            core.parse_chunk(csv::string_view(*bytes), bytes, rows, start);
+            if (open_quote) {
+                const auto state = core.ending_state();
+                *open_quote = state.quote_escape && !state.pending_quote;
+            }
+            if (end == source_size) core.end_feed();
+            return true;
+        }
+
+        Row original(size_t id, CSVError& error, size_t requested = 1) const {
             if (id >= inserted_tag) return {};
             if (id < cache_first || id - cache_first >= cache.size()) {
-                if (!load_cache(id, error)) return {};
+                if (!load_cache(id, requested, error)) return {};
             }
             return cache[id - cache_first];
         }
@@ -376,8 +391,8 @@ namespace csv {
             return edit == edits.end() ? base_fields(id) : edit->second.fields;
         }
 
-        Row read(size_t id, CSVError& error) const {
-            Row row = id < inserted_tag ? original(id, error) : inserted.find(id)->second;
+        Row read(size_t id, CSVError& error, size_t requested = 1) const {
+            Row row = id < inserted_tag ? original(id, error, requested) : inserted.find(id)->second;
             if (error) return {};
             const auto edit = edits.find(id);
             if (edit != edits.end()) {
@@ -522,9 +537,15 @@ namespace csv {
         count = (std::min)(count, row_count() - offset);
         Page rows;
         rows.reserve(count);
-        for (size_t i = 0; i < count; ++i) {
-            rows.push_back(state_->read(state_->order.at(offset + i), error));
-            if (error) return {};
+        const size_t end = offset + count;
+        while (offset < end) {
+            const auto piece = state_->order.range_at(offset);
+            const auto length = (std::min)(piece.count, end - offset);
+            for (size_t i = 0; i < length; ++i) {
+                rows.push_back(state_->read(piece.first + i, error, length - i));
+                if (error) return {};
+            }
+            offset += length;
         }
         return rows;
     }
@@ -677,7 +698,7 @@ namespace csv {
             written += count;
             return true;
         };
-        std::array<char, 64 * 1024> buffer;
+        std::vector<char> buffer(64 * 1024);
         const auto copy = [&](size_t first, size_t end) {
             if (first == end) return true;
             if (!seek(source.get(), first)) return read_failed(error);
@@ -743,6 +764,8 @@ namespace csv {
         // A clean run is transferred as one contiguous byte interval. Only
         // its boundary may need adjusting when the original EOF row moves.
         size_t position = 0;
+        bool checked_final_quote = false;
+        bool repair_final_quote = false;
         std::string encoded;
         for (const auto& piece : order.pieces()) {
             size_t id = piece.first;
@@ -759,8 +782,24 @@ namespace csv {
                     if (!read_at(record.start, head, size)) return false;
                     rewrite_at_start = starts_with_bom(csv::string_view(head, size));
                 }
-                if (source_row && !rewrite_at_start && (edit == edits.end() || edit->first != id)) {
-                    const size_t run_end = edit == edits.end() ? piece_end : (std::min)(piece_end, edit->first);
+                size_t run_end = id;
+                if (source_row && !rewrite_at_start) {
+                    run_end = edit == edits.end() ? piece_end : (std::min)(piece_end, edit->first);
+                    if (quoting && !terminal_separator && run_end == records.size() &&
+                        position + run_end - id < order.size()) {
+                        // The permissive parser accepts an unclosed quote at
+                        // physical EOF. Re-encode that row if it moves earlier,
+                        // or it will consume any rows that follow it.
+                        if (!checked_final_quote) {
+                            std::vector<CSVRow> unused;
+                            if (!parse_window(records.back().start, source_size, unused,
+                                &repair_final_quote, error)) return false;
+                            checked_final_quote = true;
+                        }
+                        if (repair_final_quote) --run_end;
+                    }
+                }
+                if (id < run_end) {
                     const size_t count = run_end - id;
                     const auto& first = records[id];
                     const auto& last = records[run_end - 1];
