@@ -71,6 +71,25 @@ TEST_CASE("Appending data to an unterminated header creates a record boundary") 
 }
 
 #if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("A BOM-like field moved to byte zero survives saving and reopening") {
+    FileGuard input("tests/data/indexed-bom-field.csv");
+    FileGuard saved("tests/data/indexed-bom-moved.csv");
+    const std::string value = "\xEF\xBB\xBFsecond";
+    write_fixture(input, "first\n" + value + "\n");
+    csv::CSVFormat format;
+    format.no_header().delimiter(',');
+    csv::IndexedCSV file(input.filename, format);
+    file.advance(3);
+    file.move_row(1, 0);
+    const auto rebased = file.write_and_open(saved.filename);
+    CHECK(rebased->read_cell(0, 0) == value);
+    csv::IndexedCSV reopened(saved.filename, format);
+    reopened.advance(3);
+    REQUIRE_FALSE(reopened.has_bom());
+    CHECK(reopened.read_cell(0, 0) == value);
+    CHECK(reopened.read_cell(1, 0) == "first");
+}
+
 TEST_CASE("Reverting an indexed edit restores a clean raw record") {
     FileGuard input("tests/data/indexed-revert.csv");
     FileGuard saved("tests/data/indexed-reverted.csv");

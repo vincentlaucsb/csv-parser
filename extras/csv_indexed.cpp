@@ -157,11 +157,24 @@ namespace csv {
                 "Indexed CSV exceeds the supported file or row count.");
         }
 
+        bool starts_with_bom(csv::string_view bytes) {
+            CSVError error;
+            bool utf8 = false;
+            internals::get_bom_skip(bytes, utf8, error);
+            return utf8 || static_cast<bool>(error);
+        }
+
         struct Record {
             size_t start;
-            size_t end;
-            size_t fields;
+            std::uint32_t length;
+            std::uint32_t fields;
+
+            size_t end() const noexcept { return start + length; }
         };
+
+        bool fits_record(size_t length, size_t fields) {
+            return length <= internals::CSV_CHUNK_INDEX_MAX && fields <= internals::CSV_CHUNK_INDEX_MAX;
+        }
 
         struct Piece {
             size_t first;
@@ -267,6 +280,7 @@ namespace csv {
         std::string source_path;
         std::unique_ptr<CSVReader> reader;
         WindowStream* scan_stream = nullptr;
+        CSVError scan_error;
         size_t source_size = 0;
         size_t prefix_size = 0;
         CSVFormat format;
@@ -303,7 +317,7 @@ namespace csv {
                 return true;
             }
             if (records.empty()) return true;
-            const size_t end = records.front().end;
+            const size_t end = records.front().end();
             char bytes[2] = {};
             if (!source_read(end, bytes, (std::min)(source_size - end, sizeof(bytes)), error)) return false;
             if (bytes[0] == '\r') newline = bytes[1] == '\n' ? "\r\n" : "\r";
@@ -314,11 +328,11 @@ namespace csv {
             const size_t start = records[first].start;
             size_t last = first;
             while (last + 1 < records.size() && last + 1 - first < page_records &&
-                records[last + 1].end - start <= page_bytes) {
+                records[last + 1].end() - start <= page_bytes) {
                 ++last;
             }
             const size_t end = last + 1 < records.size() ? records[last + 1].start :
-                records[last].end + (std::min)(source_size - records[last].end, size_t(2));
+                records[last].end() + (std::min)(source_size - records[last].end(), size_t(2));
             auto bytes = std::make_shared<std::string>(end - start, '\0');
             if (!source_read(start, &(*bytes)[0], bytes->size(), error)) return false;
             const auto trim = format.get_trim_chars();
@@ -337,7 +351,7 @@ namespace csv {
                 const auto& row = rows[i];
                 const auto& expected = records[first + i];
                 if (row.byte_offset() != expected.start || row.size() != expected.fields ||
-                    row.raw_str().size() != expected.end - expected.start) return read_failed(error);
+                    row.raw_str().size() != expected.length) return read_failed(error);
                 decoded.push_back(static_cast<Row>(row));
             }
             cache = std::move(decoded);
@@ -375,7 +389,7 @@ namespace csv {
             return row;
         }
 
-        bool encode(const Row& row, std::string& bytes, CSVError& error) const;
+        bool encode(const Row& row, std::string& bytes, bool at_file_start, CSVError& error) const;
         bool emit(const std::string& destination, State* rebased, CSVError& error) const;
     };
 
@@ -415,6 +429,10 @@ namespace csv {
     size_t IndexedCSV::try_advance(size_t max_records, CSVError& error) {
         error.clear();
         auto& state = *state_;
+        if (state.scan_error) {
+            error = state.scan_error;
+            return 0;
+        }
         size_t count = 0;
         CSVRow row;
         while (count < max_records && state.reader) {
@@ -436,8 +454,13 @@ namespace csv {
                 read_failed(error);
                 break;
             }
+            if (!fits_record(length, row.size())) {
+                size_limit(error);
+                break;
+            }
             const size_t id = state.records.size();
-            state.records.push_back({start, start + length, row.size()});
+            state.records.push_back({start, static_cast<std::uint32_t>(length),
+                static_cast<std::uint32_t>(row.size())});
             state.order.append(id);
             state.width = (std::max)(state.width, row.size());
             ++count;
@@ -451,6 +474,9 @@ namespace csv {
                 state.cached_source_bytes += length;
             }
         }
+        // Files must never be published with a consumed record missing after
+        // an index validation failure, even if a caller retries the scan.
+        if (error) state.scan_error = error;
         return count;
     }
 
@@ -601,7 +627,8 @@ namespace csv {
         return true;
     }
 
-    bool IndexedCSV::State::encode(const Row& row, std::string& bytes, CSVError& error) const {
+    bool IndexedCSV::State::encode(const Row& row, std::string& bytes,
+        bool at_file_start, CSVError& error) const {
         bytes.clear();
         const auto trim = format.get_trim_chars();
         for (size_t i = 0; i < row.size(); ++i) {
@@ -614,7 +641,8 @@ namespace csv {
                 return internals::fail_static(error, CSVErrorCode::InvalidFormat,
                     "The edited field starts or ends with a configured trim character.");
             }
-            const bool quote_field = (row.size() == 1 && field.empty()) ||
+            const bool quote_field = (i == 0 && at_file_start && starts_with_bom(csv::string_view(field))) ||
+                (row.size() == 1 && field.empty()) ||
                 field.find(delimiter) != std::string::npos ||
                 field.find_first_of("\r\n") != std::string::npos ||
                 (quoting && field.find(quote) != std::string::npos);
@@ -661,28 +689,52 @@ namespace csv {
             }
             return true;
         };
+        const auto read_at = [&](size_t offset, char* bytes, size_t count) {
+            return !count || (seek(source.get(), offset) &&
+                std::fread(bytes, 1, count, source.get()) == count) || read_failed(error);
+        };
         const auto next_offset = [&](size_t id) {
             return id + 1 < records.size() ? records[id + 1].start : source_size;
         };
-        const auto rebase = [&](size_t start, size_t end, size_t width) {
+        bool pending_cr = false;
+        const auto separate = [&](char first) {
+            // A relocated blank LF record must not be absorbed into the
+            // preceding record's lone CR separator.
+            if (pending_cr && first == '\n' && !put("\n", 1)) return false;
+            pending_cr = false;
+            return true;
+        };
+        const auto track_separator = [&](size_t start, size_t end) {
+            char separator = '\0';
+            if (end - start == 1 && !read_at(start, &separator, 1)) return false;
+            pending_cr = separator == '\r';
+            return true;
+        };
+        const auto rebase = [&](size_t start, std::uint32_t length, std::uint32_t width) {
             if (!rebased) return;
             rebased->order.append(rebased->records.size());
-            rebased->records.push_back({start, end, width});
-            rebased->width = (std::max)(rebased->width, width);
+            rebased->records.push_back({start, length, width});
+            rebased->width = (std::max)(rebased->width, static_cast<size_t>(width));
         };
 
         const bool prefix_has_record = prefix_size > (bom ? 3u : 0u);
         bool terminal_separator = true;
         if (!records.empty()) {
-            terminal_separator = records.back().end != source_size;
+            terminal_separator = records.back().end() != source_size;
         } else if (prefix_has_record) {
             char last = '\0';
-            if (!source_read(prefix_size - 1, &last, 1, error)) return false;
+            if (!read_at(prefix_size - 1, &last, 1)) return false;
             terminal_separator = last == '\r' || last == '\n';
         }
         if (!copy(0, prefix_size)) return false;
-        if (records.empty() && prefix_has_record && !terminal_separator && order.size() &&
-            !put(newline.data(), newline.size())) return false;
+        if (prefix_has_record) {
+            if (records.empty() && !terminal_separator && order.size()) {
+                if (!put(newline.data(), newline.size())) return false;
+                pending_cr = newline == "\r";
+            } else if (!track_separator(prefix_size - 1, prefix_size)) {
+                return false;
+            }
+        }
         if (rebased) {
             rebased->records.reserve(order.size());
             rebased->prefix_size = written;
@@ -698,7 +750,16 @@ namespace csv {
             auto edit = edits.lower_bound(id);
             while (id < piece_end) {
                 const bool source_row = id < inserted_tag;
-                if (source_row && (edit == edits.end() || edit->first != id)) {
+                bool rewrite_at_start = false;
+                if (source_row && written == 0 && id != 0) {
+                    // Data from a later row may look like a BOM at byte zero.
+                    const auto& record = records[id];
+                    char head[4];
+                    const size_t size = (std::min)(size_t(record.length), sizeof(head));
+                    if (!read_at(record.start, head, size)) return false;
+                    rewrite_at_start = starts_with_bom(csv::string_view(head, size));
+                }
+                if (source_row && !rewrite_at_start && (edit == edits.end() || edit->first != id)) {
                     const size_t run_end = edit == edits.end() ? piece_end : (std::min)(piece_end, edit->first);
                     const size_t count = run_end - id;
                     const auto& first = records[id];
@@ -706,15 +767,26 @@ namespace csv {
                     const bool last_output = position + count == order.size();
                     const bool needs_separator = !last_output || terminal_separator || last.fields == 0;
                     const size_t source_end = next_offset(run_end - 1);
+                    if (pending_cr) {
+                        char first_byte = newline.front();
+                        if (first.start < next_offset(id) &&
+                            !read_at(first.start, &first_byte, 1)) return false;
+                        if (!separate(first_byte)) return false;
+                    }
                     const size_t start = written;
-                    if (!copy(first.start, needs_separator ? source_end : last.end)) return false;
-                    if (needs_separator && source_end == last.end &&
-                        !put(newline.data(), newline.size())) return false;
+                    if (!copy(first.start, needs_separator ? source_end : last.end())) return false;
+                    if (needs_separator) {
+                        if (source_end != last.end()) {
+                            if (!track_separator(last.end(), source_end)) return false;
+                        } else {
+                            if (!put(newline.data(), newline.size())) return false;
+                            pending_cr = newline == "\r";
+                        }
+                    }
                     if (rebased) {
                         for (size_t current = id; current < run_end; ++current) {
                             const auto& record = records[current];
-                            rebase(start + (record.start - first.start),
-                                start + (record.end - first.start), record.fields);
+                            rebase(start + (record.start - first.start), record.length, record.fields);
                         }
                     }
                     id = run_end;
@@ -723,18 +795,29 @@ namespace csv {
                 }
 
                 auto row = read(id, error);
-                if (error || !encode(row, encoded, error)) return false;
+                if (error || !encode(row, encoded, written == 0, error)) return false;
+                if (!fits_record(encoded.size(), row.size())) return size_limit(error);
+                const size_t end = source_row ? records[id].end() : 0;
+                const size_t separator_size = source_row ? next_offset(id) - end : 0;
+                if (pending_cr) {
+                    char first_byte = encoded.empty() ? newline.front() : encoded.front();
+                    if (encoded.empty() && separator_size && !read_at(end, &first_byte, 1)) {
+                        return false;
+                    }
+                    if (!separate(first_byte)) return false;
+                }
                 const size_t start = written;
                 if (!put(encoded.data(), encoded.size())) return false;
-                rebase(start, written, row.size());
+                rebase(start, static_cast<std::uint32_t>(encoded.size()),
+                    static_cast<std::uint32_t>(row.size()));
                 ++position;
                 if (position < order.size() || terminal_separator || row.empty()) {
-                    const size_t end = source_row ? records[id].end : 0;
-                    const size_t separator_size = source_row ? next_offset(id) - end : 0;
                     if (separator_size) {
-                        if (!copy(end, end + separator_size)) return false;
-                    } else if (!put(newline.data(), newline.size())) {
-                        return false;
+                        if (!copy(end, end + separator_size) ||
+                            !track_separator(end, end + separator_size)) return false;
+                    } else {
+                        if (!put(newline.data(), newline.size())) return false;
+                        pending_cr = newline == "\r";
                     }
                 }
                 if (edit != edits.end() && edit->first == id) ++edit;

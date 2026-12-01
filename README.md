@@ -34,6 +34,7 @@
       - [Setting Column Names](#setting-column-names)
     - [Parsing an In-Memory String](#parsing-an-in-memory-string)
     - [DataFrames for Random Access and Editing](#dataframes-for-random-access-and-editing)
+    - [File-backed indexing and editing](#file-backed-indexing-and-editing)
     - [High Performance Extract-Transform-Load with the DataFrame](#high-performance-extract-transform-load-with-the-dataframe)
       - [`chunk_parallel_apply()`](#chunk_parallel_apply)
       - [Building a batch-scoped `DataFrame` yourself](#building-a-batch-scoped-dataframe-yourself)
@@ -715,6 +716,13 @@ auto by_salary_range_cpp11 = df.group_by([](DataFrame<>::row_type row) {
     return salary < 50000 ? "junior" : salary < 100000 ? "mid" : "senior";
 });
 ```
+
+### File-backed indexing and editing
+
+Use the optional [indexed editor](docs/source/indexed_editor.md) to browse and
+edit a seekable CSV without retaining every decoded cell in memory. The editor
+can return the first page while the rest of the file remains unindexed. Saving
+copies unchanged record ranges and encodes only affected records.
 
 ### High Performance Extract-Transform-Load with the DataFrame
 
