@@ -70,6 +70,45 @@ TEST_CASE("Appending data to an unterminated header creates a record boundary") 
     CHECK(saved_bytes(saved) == "id,name\n1,sample");
 }
 
+TEST_CASE("Moving an EOF record with an unclosed quote preserves the following records") {
+    FileGuard input("tests/data/indexed-unclosed-eof.csv");
+    FileGuard saved("tests/data/indexed-unclosed-reordered.csv");
+    write_fixture(input, "first,1\nsecond,2\nthird,\"last");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.no_header().try_delimiter(',', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(4, error) == 3);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->try_move_row(2, 0, error));
+    const auto rebased = file->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    REQUIRE_FALSE(error);
+    const csv::IndexedCSV::Page expected{{"third", "last"}, {"first", "1"}, {"second", "2"}};
+    CHECK(rebased->try_read_rows(0, expected.size(), error) == expected);
+    REQUIRE_FALSE(error);
+
+    const auto check_saved = [&](csv::CSVReader& reader) {
+        csv::IndexedCSV::Page rows;
+        csv::CSVRow row;
+        while (reader.try_read_row(row, error)) rows.push_back(static_cast<csv::IndexedCSV::Row>(row));
+        REQUIRE_FALSE(error);
+        CHECK(rows == expected);
+    };
+    SECTION("Reopen the output as a mapped file") {
+        auto reader = csv::CSVReader::try_open(saved.filename, error, format);
+        REQUIRE(reader);
+        check_saved(*reader);
+    }
+    SECTION("Reopen the output as a stream") {
+        std::ifstream source(saved.filename, std::ios::binary);
+        auto reader = csv::CSVReader::try_open(source, error, format);
+        REQUIRE(reader);
+        check_saved(*reader);
+    }
+}
+
 #if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("A BOM-like field moved to byte zero survives saving and reopening") {
     FileGuard input("tests/data/indexed-bom-field.csv");
