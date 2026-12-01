@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "../common.hpp"
 
@@ -61,9 +62,24 @@ namespace csv {
             values[col_index] = std::move(value);
         }
 
+        void erase(size_t col_index) {
+            row_overlay_lock_guard lock(this);
+            values.erase(col_index);
+        }
+
         bool empty() const {
             row_overlay_lock_guard lock(this);
             return values.empty();
+        }
+
+        std::vector<size_t> columns() const {
+            row_overlay_lock_guard lock(this);
+            std::vector<size_t> columns;
+            columns.reserve(values.size());
+            for (const auto& entry : values) {
+                columns.push_back(entry.first);
+            }
+            return columns;
         }
 
         RowOverlay snapshot() const {

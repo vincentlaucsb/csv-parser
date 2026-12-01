@@ -1,5 +1,5 @@
 /*
-CSV for C++, version 5.8.0
+CSV for C++, version 5.9.0
 https://github.com/vincentlaucsb/csv-parser
 
 MIT License

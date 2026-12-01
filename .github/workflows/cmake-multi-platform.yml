@@ -118,6 +118,7 @@ jobs:
       run: >
         cmake -B ${{ steps.strings.outputs.build-output-dir }}
         -DCSV_CXX_STANDARD=${{ matrix.cxx_standard }}
+        -DCSV_BUILD_INDEXED_EDITOR=ON
         -DCSV_BUILD_SINGLE_INCLUDE_TEST=ON
         -DCSV_SINGLE_HEADER_PREGENERATED_HEADER="${{ github.workspace }}/build/distribution/csv.hpp"
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}

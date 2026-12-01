@@ -4,6 +4,15 @@ This directory is intentionally standalone. It is not referenced by the
 top-level build, so comparison benchmarking remains opt-in and cannot slow
 normal developer or CI builds.
 
+## Indexed editor
+
+Build `csv_parser_indexed_bench` with the standalone benchmark project.
+Passing `-DCSV_BENCH_SMOKE_ONLY=ON` skips downloading comparison libraries.
+Run `csv_parser_indexed_bench input.csv` on a CSV with a header and data rows.
+It reports elapsed milliseconds to the first 64 readable records, elapsed
+milliseconds to the complete index, and latency of editing one cell in the
+last row. The benchmark leaves the input file untouched.
+
 ## Executive Summary
 
 These benchmarks were run on:
