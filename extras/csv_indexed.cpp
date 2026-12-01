@@ -557,7 +557,7 @@ namespace csv {
 
     bool IndexedCSV::complete() const noexcept { return !state_->reader; }
     size_t IndexedCSV::row_count() const noexcept { return state_->order.size(); }
-    const IndexedCSV::Row& IndexedCSV::column_names() const noexcept { return state_->names->get_col_names(); }
+    const std::vector<std::string>& IndexedCSV::column_names() const noexcept { return state_->names->get_col_names(); }
     size_t IndexedCSV::column_count() const noexcept { return state_->width; }
     char IndexedCSV::delimiter() const noexcept { return state_->delimiter; }
     char IndexedCSV::quote() const noexcept { return state_->quoting ? state_->quote : '\0'; }
@@ -637,7 +637,7 @@ namespace csv {
     bool IndexedCSV::try_set_cell(size_t row, size_t column, std::string value, CSVError& error) {
         error.clear();
         if (row >= row_count()) return bad_position(error);
-        if (column >= internals::CSV_CHUNK_INDEX_MAX || column >= Row().max_size()) return size_limit(error);
+        if (column >= internals::CSV_CHUNK_INDEX_MAX) return size_limit(error);
         const size_t id = state_->order.at(row);
         const auto base = state_->base_fields(id);
         if (column < base) {
@@ -659,7 +659,7 @@ namespace csv {
         return true;
     }
 
-    bool IndexedCSV::try_insert_row(size_t slot, Row values, CSVError& error) {
+    bool IndexedCSV::try_insert_row(size_t slot, const std::vector<std::string>& values, CSVError& error) {
         error.clear();
         if (slot > row_count()) return bad_position(error);
         if (state_->next_inserted == (std::numeric_limits<size_t>::max)()) return size_limit(error);
@@ -1036,9 +1036,9 @@ namespace csv {
         internals::throw_error(error);
     }
 
-    void IndexedCSV::insert_row(size_t slot, Row values) {
+    void IndexedCSV::insert_row(size_t slot, const std::vector<std::string>& values) {
         CSVError error;
-        try_insert_row(slot, std::move(values), error);
+        try_insert_row(slot, values, error);
         internals::throw_error(error);
     }
 

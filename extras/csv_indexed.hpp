@@ -14,7 +14,6 @@ namespace csv {
      */
     class IndexedCSV {
     public:
-        using Row = std::vector<std::string>;
         using Page = std::vector<CSVRow>;
 
         static std::unique_ptr<IndexedCSV> try_open(
@@ -31,7 +30,7 @@ namespace csv {
         /** Current indexed and inserted rows, excluding deletions. Final at EOF. */
         size_t row_count() const noexcept;
         /** Original names including blanks and duplicates; no synthesized names. */
-        const Row& column_names() const noexcept;
+        const std::vector<std::string>& column_names() const noexcept;
         /** Widest observed row or header, including newly populated fields. */
         size_t column_count() const noexcept;
         char delimiter() const noexcept;
@@ -60,7 +59,7 @@ namespace csv {
         /** For a short row, extends its physical field count through column. */
         bool try_set_cell(size_t row, size_t column, std::string value, CSVError& error);
         /** Inserts before slot, or at the end of the indexed prefix. */
-        bool try_insert_row(size_t slot, Row values, CSVError& error);
+        bool try_insert_row(size_t slot, const std::vector<std::string>& values, CSVError& error);
         bool try_erase_row(size_t row, CSVError& error);
         /** Move the row at from to its final position to. */
         bool try_move_row(size_t from, size_t to, CSVError& error);
@@ -88,7 +87,7 @@ namespace csv {
         std::vector<size_t> changed_columns(size_t row) const;
         std::string read_cell(size_t row, size_t column) const;
         void set_cell(size_t row, size_t column, std::string value);
-        void insert_row(size_t slot, Row values);
+        void insert_row(size_t slot, const std::vector<std::string>& values);
         void erase_row(size_t row);
         void move_row(size_t from, size_t to);
         void swap_rows(size_t first, size_t second);

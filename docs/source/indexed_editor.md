@@ -37,9 +37,9 @@ one more advance to confirm EOF.
 
 On a 64-bit build each indexed record uses 16 bytes before allocation overhead,
 including its offset, raw length, and physical field count. The first page comes
-directly from the sequential reader when the initial advance requests up to
-500 records. A larger advance skips the startup cache. Later pages use a
-bounded cache of parsed rows that share the backing bytes. Row
+directly from the sequential reader, with a startup cache capped at 500
+records and a 1 MiB target. A larger advance skips the startup cache. Later
+pages use a bounded cache of parsed rows that share the backing bytes. Row
 insertions, deletions, moves, and swaps split or join ranges of stable row
 identities. A cell edit stores an overlay keyed by row identity and physical
 column. Restoring a value already present in an original field drops its

@@ -8,12 +8,13 @@
 #include <vector>
 
 namespace {
-    using Values = std::vector<csv::IndexedCSV::Row>;
+    using Fields = std::vector<std::string>;
+    using Values = std::vector<Fields>;
 
     Values values(const csv::IndexedCSV::Page& page) {
         Values rows;
         rows.reserve(page.size());
-        for (const auto& row : page) rows.push_back(static_cast<csv::IndexedCSV::Row>(row));
+        for (const auto& row : page) rows.push_back(static_cast<Fields>(row));
         return rows;
     }
 
@@ -101,7 +102,7 @@ TEST_CASE("Moving an EOF record with an unclosed quote preserves the following r
     const auto check_saved = [&](csv::CSVReader& reader) {
         Values rows;
         csv::CSVRow row;
-        while (reader.try_read_row(row, error)) rows.push_back(static_cast<csv::IndexedCSV::Row>(row));
+        while (reader.try_read_row(row, error)) rows.push_back(static_cast<Fields>(row));
         REQUIRE_FALSE(error);
         CHECK(rows == expected);
     };
