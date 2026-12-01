@@ -1,6 +1,6 @@
 #include "csv_indexed.hpp"
 
-#include <internal/data_frame/row_overlay.hpp>
+#include <internal/data_frame/row_storage.hpp>
 #include <internal/parser/core.hpp>
 
 #include <algorithm>
@@ -293,15 +293,18 @@ namespace csv {
         bool quoting = true;
         bool bom = false;
         std::string newline = "\n";
-        Row names;
+        internals::ColNamesPtr names = std::make_shared<internals::ColNames>();
+        CSVRow empty_original;
         size_t width = 0;
         std::vector<Record> records;
         RowOrder order;
         std::map<size_t, Edit> edits;
-        std::map<size_t, Row> inserted;
+        std::map<size_t, CSVRow> inserted;
         size_t next_inserted = inserted_tag;
         mutable Page cache;
         mutable size_t cache_first = 0;
+        mutable bool scan_cache = true;
+        mutable bool scan_cache_used = false;
         size_t cached_source_bytes = 0;
 
         bool source_read(size_t offset, char* destination, size_t count, CSVError& error) const {
@@ -342,17 +345,16 @@ namespace csv {
             if (!parse_window(start, end, rows, nullptr, error)) return false;
             const size_t count = last - first + 1;
             if (rows.size() < count) return read_failed(error);
-            Page decoded;
-            decoded.reserve(count);
             for (size_t i = 0; i < count; ++i) {
                 const auto& row = rows[i];
                 const auto& expected = records[first + i];
                 if (row.byte_offset() != expected.start || row.size() != expected.fields ||
                     row.raw_str().size() != expected.length) return read_failed(error);
-                decoded.push_back(static_cast<Row>(row));
             }
-            cache = std::move(decoded);
+            rows.resize(count);
+            cache = std::move(rows);
             cache_first = first;
+            scan_cache = false;
             return true;
         }
 
@@ -363,8 +365,9 @@ namespace csv {
             const auto trim = format.get_trim_chars();
             const auto flags = quoting ? internals::make_parse_flags(delimiter, quote)
                                        : internals::make_parse_flags(delimiter);
-            internals::CSVParserCore<std::vector<CSVRow>> core(
-                flags, internals::make_ws_flags(trim.data(), trim.size()));
+            internals::CSVParserCore<Page, internals::PermissiveParsePolicy,
+                internals::CSVRowFieldPolicy<false, true>> core(
+                flags, internals::make_ws_flags(trim.data(), trim.size()), names);
             core.parse_chunk(csv::string_view(*bytes), bytes, rows, start);
             if (open_quote) {
                 const auto state = core.ending_state();
@@ -374,11 +377,12 @@ namespace csv {
             return true;
         }
 
-        Row original(size_t id, CSVError& error, size_t requested = 1) const {
-            if (id >= inserted_tag) return {};
+        CSVRow original(size_t id, CSVError& error, size_t requested = 1) const {
+            if (id >= inserted_tag) return empty_original;
             if (id < cache_first || id - cache_first >= cache.size()) {
                 if (!load_cache(id, requested, error)) return {};
             }
+            if (scan_cache) scan_cache_used = true;
             return cache[id - cache_first];
         }
 
@@ -391,20 +395,63 @@ namespace csv {
             return edit == edits.end() ? base_fields(id) : edit->second.fields;
         }
 
-        Row read(size_t id, CSVError& error, size_t requested = 1) const {
-            Row row = id < inserted_tag ? original(id, error, requested) : inserted.find(id)->second;
-            if (error) return {};
-            const auto edit = edits.find(id);
-            if (edit != edits.end()) {
-                row.resize(edit->second.fields);
-                for (const auto column : edit->second.cells.columns()) {
-                    edit->second.cells.try_get_copy(column, row[column]);
-                }
-            }
-            return row;
+        CSVRow base_row(size_t id, CSVError& error, size_t requested = 1) const {
+            return id < inserted_tag ? original(id, error, requested) : inserted.find(id)->second;
         }
 
-        bool encode(const Row& row, std::string& bytes, bool at_file_start, CSVError& error) const;
+        static csv::string_view field_at(const CSVRow& row, const RowOverlay* cells,
+            size_t column, CSVError& error) {
+            csv::string_view changed;
+            if (cells && cells->try_get_view(column, changed)) return changed;
+            return column < row.size() ? row.try_field(column, error).get_sv() : csv::string_view{};
+        }
+
+        CSVRow read(size_t id, CSVError& error, size_t requested = 1) const {
+            auto row = base_row(id, error, requested);
+            if (error) return {};
+            const auto edit = edits.find(id);
+            if (edit == edits.end()) return row;
+            internals::data_frame::RowStorageBuilder builder(names, row.byte_offset());
+            builder.begin_row(edit->second.fields);
+            size_t bytes = 0;
+            for (size_t column = 0; column < edit->second.fields; ++column) {
+                const auto value = field_at(row, &edit->second.cells, column, error);
+                if (value.size() > internals::CSV_CHUNK_INDEX_MAX - bytes) {
+                    size_limit(error);
+                    return {};
+                }
+                builder.append_field(value);
+                bytes += value.size();
+            }
+            return builder.finish_row();
+        }
+
+        Page read_page(size_t offset, size_t count, bool original_values, CSVError& error) const {
+            error.clear();
+            if (offset > order.size()) {
+                bad_position(error);
+                return {};
+            }
+            count = (std::min)(count, order.size() - offset);
+            Page rows;
+            rows.reserve(count);
+            const size_t end = offset + count;
+            while (offset < end) {
+                const auto piece = order.range_at(offset);
+                const auto length = (std::min)(piece.count, end - offset);
+                for (size_t i = 0; i < length; ++i) {
+                    const size_t id = piece.first + i;
+                    rows.push_back(original_values ? original(id, error, length - i)
+                                                   : read(id, error, length - i));
+                    if (error) return {};
+                }
+                offset += length;
+            }
+            return rows;
+        }
+
+        bool encode(const CSVRow& row, const Edit* edit, std::string& bytes,
+            bool at_file_start, CSVError& error) const;
         bool emit(const std::string& destination, State* rebased, CSVError& error) const;
     };
 
@@ -434,8 +481,10 @@ namespace csv {
         if (!state.format.try_get_delim(state.delimiter, error)) return nullptr;
         state.quote = state.format.get_quote_char();
         state.quoting = state.format.is_quoting_enabled();
-        state.names = state.reader->get_col_names();
-        state.width = state.names.size();
+        state.names->set_policy(state.format.get_column_name_policy());
+        state.names->set_col_names(state.reader->get_col_names());
+        state.empty_original = internals::data_frame::RowStorageBuilder::make_row({}, state.names);
+        state.width = state.names->size();
         state.bom = state.reader->utf8_bom();
         state.prefix_size = state.source_size;
         return result;
@@ -447,6 +496,14 @@ namespace csv {
         if (state.scan_error) {
             error = state.scan_error;
             return 0;
+        }
+        if (max_records && state.reader && state.scan_cache &&
+            (max_records > page_records || state.scan_cache_used || state.cache.size() == page_records ||
+                state.cached_source_bytes >= page_bytes)) {
+            // Startup reads share storage with the sequential parser. A scan
+            // beyond the startup page does not keep that window alive.
+            state.cache.clear();
+            state.scan_cache = false;
         }
         size_t count = 0;
         CSVRow row;
@@ -483,9 +540,12 @@ namespace csv {
                 state.prefix_size = start;
                 if (!state.set_newline(error)) break;
             }
-            if (state.cache_first == 0 && state.cache.size() == id &&
-                id < page_records && state.cached_source_bytes < page_bytes) {
-                state.cache.push_back(static_cast<Row>(row));
+            if (state.scan_cache && id == page_records) {
+                state.cache.clear();
+                state.scan_cache = false;
+            }
+            if (state.scan_cache && state.cache.size() == id && state.cached_source_bytes < page_bytes) {
+                state.cache.push_back(row);
                 state.cached_source_bytes += length;
             }
         }
@@ -497,7 +557,7 @@ namespace csv {
 
     bool IndexedCSV::complete() const noexcept { return !state_->reader; }
     size_t IndexedCSV::row_count() const noexcept { return state_->order.size(); }
-    const IndexedCSV::Row& IndexedCSV::column_names() const noexcept { return state_->names; }
+    const IndexedCSV::Row& IndexedCSV::column_names() const noexcept { return state_->names->get_col_names(); }
     size_t IndexedCSV::column_count() const noexcept { return state_->width; }
     char IndexedCSV::delimiter() const noexcept { return state_->delimiter; }
     char IndexedCSV::quote() const noexcept { return state_->quoting ? state_->quote : '\0'; }
@@ -519,7 +579,7 @@ namespace csv {
         return state_->order.at(row) >= inserted_tag;
     }
 
-    IndexedCSV::Row IndexedCSV::try_read_row(size_t row, CSVError& error) const {
+    CSVRow IndexedCSV::try_read_row(size_t row, CSVError& error) const {
         error.clear();
         if (row >= row_count()) {
             bad_position(error);
@@ -529,28 +589,14 @@ namespace csv {
     }
 
     IndexedCSV::Page IndexedCSV::try_read_rows(size_t offset, size_t count, CSVError& error) const {
-        error.clear();
-        if (offset > row_count()) {
-            bad_position(error);
-            return {};
-        }
-        count = (std::min)(count, row_count() - offset);
-        Page rows;
-        rows.reserve(count);
-        const size_t end = offset + count;
-        while (offset < end) {
-            const auto piece = state_->order.range_at(offset);
-            const auto length = (std::min)(piece.count, end - offset);
-            for (size_t i = 0; i < length; ++i) {
-                rows.push_back(state_->read(piece.first + i, error, length - i));
-                if (error) return {};
-            }
-            offset += length;
-        }
-        return rows;
+        return state_->read_page(offset, count, false, error);
     }
 
-    IndexedCSV::Row IndexedCSV::try_read_original_row(size_t row, CSVError& error) const {
+    IndexedCSV::Page IndexedCSV::try_read_original_rows(size_t offset, size_t count, CSVError& error) const {
+        return state_->read_page(offset, count, true, error);
+    }
+
+    CSVRow IndexedCSV::try_read_original_row(size_t row, CSVError& error) const {
         error.clear();
         if (row >= row_count()) {
             bad_position(error);
@@ -573,26 +619,31 @@ namespace csv {
     }
 
     std::string IndexedCSV::try_read_cell(size_t row, size_t column, CSVError& error) const {
-        if (column >= column_count()) {
+        error.clear();
+        if (row >= row_count() || column >= column_count()) {
             bad_position(error);
             return {};
         }
-        auto values = try_read_row(row, error);
-        return column < values.size() ? std::move(values[column]) : std::string{};
+        const auto id = state_->order.at(row);
+        const auto edit = state_->edits.find(id);
+        std::string value;
+        if (edit != state_->edits.end() && edit->second.cells.try_get_copy(column, value)) return value;
+        if (column >= state_->base_fields(id)) return {};
+        const auto base = state_->base_row(id, error);
+        if (error) return {};
+        return std::string(base.try_field(column, error).get_sv());
     }
 
     bool IndexedCSV::try_set_cell(size_t row, size_t column, std::string value, CSVError& error) {
         error.clear();
         if (row >= row_count()) return bad_position(error);
-        if (column >= Row().max_size()) return size_limit(error);
+        if (column >= internals::CSV_CHUNK_INDEX_MAX || column >= Row().max_size()) return size_limit(error);
         const size_t id = state_->order.at(row);
         const auto base = state_->base_fields(id);
         if (column < base) {
-            const auto original = id < inserted_tag
-                ? state_->original(id, error)
-                : state_->inserted.find(id)->second;
+            const auto original = state_->base_row(id, error);
             if (error) return false;
-            if (original[column] == value) {
+            if (original.try_field(column, error).get_sv() == csv::string_view(value)) {
                 const auto edit = state_->edits.find(id);
                 if (edit != state_->edits.end()) {
                     edit->second.cells.erase(column);
@@ -612,9 +663,15 @@ namespace csv {
         error.clear();
         if (slot > row_count()) return bad_position(error);
         if (state_->next_inserted == (std::numeric_limits<size_t>::max)()) return size_limit(error);
+        size_t bytes = 0;
+        for (const auto& value : values) {
+            if (value.size() > internals::CSV_CHUNK_INDEX_MAX - bytes) return size_limit(error);
+            bytes += value.size();
+        }
         const size_t width = values.size();
+        if (!fits_record(bytes, width)) return size_limit(error);
         const size_t id = state_->next_inserted++;
-        state_->inserted.emplace(id, std::move(values));
+        state_->inserted.emplace(id, internals::data_frame::RowStorageBuilder::make_row(values, state_->names));
         state_->order.insert(slot, id);
         state_->width = (std::max)(state_->width, width);
         return true;
@@ -648,12 +705,13 @@ namespace csv {
         return true;
     }
 
-    bool IndexedCSV::State::encode(const Row& row, std::string& bytes,
+    bool IndexedCSV::State::encode(const CSVRow& row, const Edit* edit, std::string& bytes,
         bool at_file_start, CSVError& error) const {
         bytes.clear();
         const auto trim = format.get_trim_chars();
-        for (size_t i = 0; i < row.size(); ++i) {
-            const auto& field = row[i];
+        const auto field_count = edit ? edit->fields : row.size();
+        for (size_t i = 0; i < field_count; ++i) {
+            const auto field = field_at(row, edit ? &edit->cells : nullptr, i, error);
             if (i) bytes.push_back(delimiter);
             const bool trimmed = !field.empty() &&
                 (std::find(trim.begin(), trim.end(), field.front()) != trim.end() ||
@@ -663,10 +721,10 @@ namespace csv {
                     "The edited field starts or ends with a configured trim character.");
             }
             const bool quote_field = (i == 0 && at_file_start && starts_with_bom(csv::string_view(field))) ||
-                (row.size() == 1 && field.empty()) ||
-                field.find(delimiter) != std::string::npos ||
-                field.find_first_of("\r\n") != std::string::npos ||
-                (quoting && field.find(quote) != std::string::npos);
+                (field_count == 1 && field.empty()) ||
+                field.find(delimiter) != csv::string_view::npos ||
+                field.find_first_of("\r\n") != csv::string_view::npos ||
+                (quoting && field.find(quote) != csv::string_view::npos);
             if (quote_field && !quoting) {
                 return internals::fail_static(error, CSVErrorCode::InvalidFormat,
                     "The edited field requires quoting, which this CSV format disables.");
@@ -833,9 +891,11 @@ namespace csv {
                     continue;
                 }
 
-                auto row = read(id, error);
-                if (error || !encode(row, encoded, written == 0, error)) return false;
-                if (!fits_record(encoded.size(), row.size())) return size_limit(error);
+                const auto row = base_row(id, error);
+                const auto* changes = edit != edits.end() && edit->first == id ? &edit->second : nullptr;
+                const auto field_count = changes ? changes->fields : row.size();
+                if (error || !encode(row, changes, encoded, written == 0, error)) return false;
+                if (!fits_record(encoded.size(), field_count)) return size_limit(error);
                 const size_t end = source_row ? records[id].end() : 0;
                 const size_t separator_size = source_row ? next_offset(id) - end : 0;
                 if (pending_cr) {
@@ -848,9 +908,9 @@ namespace csv {
                 const size_t start = written;
                 if (!put(encoded.data(), encoded.size())) return false;
                 rebase(start, static_cast<std::uint32_t>(encoded.size()),
-                    static_cast<std::uint32_t>(row.size()));
+                    static_cast<std::uint32_t>(field_count));
                 ++position;
-                if (position < order.size() || terminal_separator || row.empty()) {
+                if (position < order.size() || terminal_separator || field_count == 0) {
                     if (separator_size) {
                         if (!copy(end, end + separator_size) ||
                             !track_separator(end, end + separator_size)) return false;
@@ -887,8 +947,9 @@ namespace csv {
         try_advance((std::numeric_limits<size_t>::max)(), error);
         if (error) return nullptr;
         std::unique_ptr<IndexedCSV> result(new IndexedCSV);
-        result->state_->names = column_names();
-        result->state_->width = result->state_->names.size();
+        result->state_->names = state_->names;
+        result->state_->empty_original = state_->empty_original;
+        result->state_->width = result->state_->names->size();
         if (!state_->emit(destination, result->state_.get(), error)) return nullptr;
         return result;
     }
@@ -927,7 +988,7 @@ namespace csv {
         return inserted;
     }
 
-    IndexedCSV::Row IndexedCSV::read_row(size_t row) const {
+    CSVRow IndexedCSV::read_row(size_t row) const {
         CSVError error;
         auto result = try_read_row(row, error);
         internals::throw_error(error);
@@ -941,9 +1002,16 @@ namespace csv {
         return result;
     }
 
-    IndexedCSV::Row IndexedCSV::read_original_row(size_t row) const {
+    CSVRow IndexedCSV::read_original_row(size_t row) const {
         CSVError error;
         auto result = try_read_original_row(row, error);
+        internals::throw_error(error);
+        return result;
+    }
+
+    IndexedCSV::Page IndexedCSV::read_original_rows(size_t offset, size_t count) const {
+        CSVError error;
+        auto result = try_read_original_rows(offset, count, error);
         internals::throw_error(error);
         return result;
     }

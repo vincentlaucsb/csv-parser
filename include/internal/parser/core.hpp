@@ -190,7 +190,7 @@ namespace csv {
          *  Owns RawCSVData/RawCSVFieldList setup and appends RawCSVField metadata
          *  exactly as the historical parser core did.
          */
-        template<bool EagerClassify = false>
+        template<bool EagerClassify = false, bool CompactStorage = false>
         struct CSVRowFieldPolicy {
             void begin_chunk(
                 RawCSVDataPtr& data_ptr,
@@ -200,7 +200,11 @@ namespace csv {
                 bool has_ws_trimming,
                 const ColNamesPtr& col_names
             ) const {
-                data_ptr = std::make_shared<RawCSVData>();
+                IF_CONSTEXPR (CompactStorage) {
+                    data_ptr = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), PAGE_SIZE);
+                } else {
+                    data_ptr = std::make_shared<RawCSVData>();
+                }
                 data_ptr->parse_flags = parse_flags;
                 data_ptr->ws_flags = ws_flags;
                 data_ptr->has_ws_trimming = has_ws_trimming;

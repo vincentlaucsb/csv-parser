@@ -15,7 +15,7 @@ namespace csv {
     class IndexedCSV {
     public:
         using Row = std::vector<std::string>;
-        using Page = std::vector<Row>;
+        using Page = std::vector<CSVRow>;
 
         static std::unique_ptr<IndexedCSV> try_open(
             const std::string& path, CSVError& error, CSVFormat format = CSVFormat());
@@ -43,11 +43,17 @@ namespace csv {
 
         size_t try_field_count(size_t row, CSVError& error) const;
         bool try_is_inserted(size_t row, CSVError& error) const;
-        Row try_read_row(size_t row, CSVError& error) const;
+        /** The returned row owns its backing storage. Clean rows retain their
+         * source bytes. Edited rows are value snapshots with an empty raw_str()
+         * and the source offset. Inserted rows have no raw bytes and offset zero. */
+        CSVRow try_read_row(size_t row, CSVError& error) const;
         /** Read at most count currently indexed rows; offset may equal row_count(). */
         Page try_read_rows(size_t offset, size_t count, CSVError& error) const;
         /** Returns an empty row for an inserted record. */
-        Row try_read_original_row(size_t row, CSVError& error) const;
+        CSVRow try_read_original_row(size_t row, CSVError& error) const;
+        /** Read original rows in the current order. Inserted rows occupy
+         * their usual slots and are returned as empty rows. */
+        Page try_read_original_rows(size_t offset, size_t count, CSVError& error) const;
         std::vector<size_t> try_changed_columns(size_t row, CSVError& error) const;
         /** Returns an empty string for a missing cell within column_count(). */
         std::string try_read_cell(size_t row, size_t column, CSVError& error) const;
@@ -75,9 +81,10 @@ namespace csv {
         size_t advance(size_t max_records);
         size_t field_count(size_t row) const;
         bool is_inserted(size_t row) const;
-        Row read_row(size_t row) const;
+        CSVRow read_row(size_t row) const;
         Page read_rows(size_t offset, size_t count) const;
-        Row read_original_row(size_t row) const;
+        CSVRow read_original_row(size_t row) const;
+        Page read_original_rows(size_t offset, size_t count) const;
         std::vector<size_t> changed_columns(size_t row) const;
         std::string read_cell(size_t row, size_t column) const;
         void set_cell(size_t row, size_t column, std::string value);

@@ -37,12 +37,23 @@ one more advance to confirm EOF.
 
 On a 64-bit build each indexed record uses 16 bytes before allocation overhead,
 including its offset, raw length, and physical field count. The first page comes
-directly from the sequential reader, and later pages use a bounded decoded cache. Row
+directly from the sequential reader when the initial advance requests up to
+500 records. A larger advance skips the startup cache. Later pages use a
+bounded cache of parsed rows that share the backing bytes. Row
 insertions, deletions, moves, and swaps split or join ranges of stable row
 identities. A cell edit stores an overlay keyed by row identity and physical
 column. Restoring a value already present in an original field drops its
 overlay. An insertion at the end of a partial index stays ahead of as-yet
 unindexed rows.
+
+`read_row()`, `read_original_row()`, and the entries in `read_rows()` and
+`read_original_rows()` return `CSVRow` values. A clean row shares its parsed storage and exposes the original
+bytes and offset through `raw_str()` and `byte_offset()`. Edited rows are owned
+value snapshots with the source offset and an empty `raw_str()`. Inserted rows
+have an empty `raw_str()` and offset zero. Keep the `CSVRow` alive while using
+field views obtained from it. The editor can advance, evict its cache, or close
+while a caller still owns returned rows. `read_cell()` reads one field and
+applies its overlay without building a row snapshot.
 
 `column_names()` retains the parsed source header, including blank and duplicate
 names. `field_count(row)` preserves each row's physical width, even when shorter

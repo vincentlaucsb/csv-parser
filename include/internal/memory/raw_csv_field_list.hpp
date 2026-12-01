@@ -36,10 +36,10 @@ namespace csv {
             class RawCSVFieldList {
             public:
                 /** Construct a RawCSVFieldList which allocates blocks of a certain size */
-                RawCSVFieldList(size_t single_buffer_capacity = (size_t)(internals::PAGE_SIZE / sizeof(RawCSVField))) :
+                RawCSVFieldList(size_t single_buffer_capacity = (size_t)(internals::PAGE_SIZE / sizeof(RawCSVField)),
+                                size_t initial_fields = internals::CSV_CHUNK_SIZE_DEFAULT + 1) :
                     block_capacity_(single_buffer_capacity == 0 ? 1 : single_buffer_capacity) {
-                    const size_t max_fields = internals::CSV_CHUNK_SIZE_DEFAULT + 1;
-                    const size_t block_count = (max_fields + this->block_capacity_ - 1) / this->block_capacity_;
+                    const size_t block_count = (initial_fields + this->block_capacity_ - 1) / this->block_capacity_;
                     this->blocks_.reserve(block_count);
                     this->blocks_.resize(block_count);
                 }

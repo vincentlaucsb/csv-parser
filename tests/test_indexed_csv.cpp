@@ -8,6 +8,15 @@
 #include <vector>
 
 namespace {
+    using Values = std::vector<csv::IndexedCSV::Row>;
+
+    Values values(const csv::IndexedCSV::Page& page) {
+        Values rows;
+        rows.reserve(page.size());
+        for (const auto& row : page) rows.push_back(static_cast<csv::IndexedCSV::Row>(row));
+        return rows;
+    }
+
     void write_fixture(const FileGuard& file, const std::string& bytes) {
         std::ofstream out(file.filename, std::ios::binary);
         out << bytes;
@@ -85,12 +94,12 @@ TEST_CASE("Moving an EOF record with an unclosed quote preserves the following r
     const auto rebased = file->try_write_and_open(saved.filename, error);
     REQUIRE(rebased);
     REQUIRE_FALSE(error);
-    const csv::IndexedCSV::Page expected{{"third", "last"}, {"first", "1"}, {"second", "2"}};
-    CHECK(rebased->try_read_rows(0, expected.size(), error) == expected);
+    const Values expected{{"third", "last"}, {"first", "1"}, {"second", "2"}};
+    CHECK(values(rebased->try_read_rows(0, expected.size(), error)) == expected);
     REQUIRE_FALSE(error);
 
     const auto check_saved = [&](csv::CSVReader& reader) {
-        csv::IndexedCSV::Page rows;
+        Values rows;
         csv::CSVRow row;
         while (reader.try_read_row(row, error)) rows.push_back(static_cast<csv::IndexedCSV::Row>(row));
         REQUIRE_FALSE(error);
@@ -107,6 +116,70 @@ TEST_CASE("Moving an EOF record with an unclosed quote preserves the following r
         REQUIRE(reader);
         check_saved(*reader);
     }
+}
+
+TEST_CASE("Indexed CSVRows retain names, ragged widths, and storage across edits and cache eviction") {
+    FileGuard input("tests/data/indexed-row-handles.csv");
+    write_fixture(input, "Name,Note\r\nfirst,\"two\r\nlines\"\r\nshort\r\nlast,plain,extra\r\n");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    format.header_row(0).column_names_policy(csv::ColumnNamePolicy::CASE_INSENSITIVE);
+    REQUIRE(format.try_delimiter(',', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(1, error) == 1);
+    REQUIRE_FALSE(error);
+    const auto initial = file->try_read_rows(0, 1, error);
+    REQUIRE_FALSE(error);
+    REQUIRE(initial.size() == 1);
+    const auto first = initial.front();
+    CHECK(first.raw_str() == "first,\"two\r\nlines\"");
+    CHECK(first.byte_offset() == 11);
+    CHECK(first.try_field("note", error).get_sv() == "two\r\nlines");
+    REQUIRE_FALSE(error);
+
+    REQUIRE(file->try_advance(3, error) == 2);
+    REQUIRE_FALSE(error);
+    const auto last = file->try_read_row(2, error);
+    REQUIRE_FALSE(error);
+    CHECK(last.size() == 3);
+    CHECK(last.try_field("NAME", error).get_sv() == "last");
+    REQUIRE_FALSE(error);
+
+    REQUIRE(file->try_set_cell(1, 2, "surplus", error));
+    CHECK(file->try_read_cell(1, 1, error).empty());
+    CHECK(file->try_read_cell(1, 2, error) == "surplus");
+    const auto edited = file->try_read_row(1, error);
+    REQUIRE_FALSE(error);
+    const auto original = file->try_read_original_row(1, error);
+    REQUIRE_FALSE(error);
+    CHECK(edited.size() == 3);
+    CHECK(original.size() == 1);
+    CHECK(original.raw_str() == "short");
+    CHECK(edited.raw_str().empty());
+    CHECK(edited.byte_offset() == original.byte_offset());
+
+    REQUIRE(file->try_set_cell(1, 2, "newer", error));
+    REQUIRE(file->try_insert_row(0, {"inserted", "typed"}, error));
+    const auto inserted = file->try_read_row(0, error);
+    REQUIRE_FALSE(error);
+    CHECK(file->try_read_original_row(0, error).empty());
+    const auto original_page = file->try_read_original_rows(0, 4, error);
+    REQUIRE_FALSE(error);
+    REQUIRE(original_page.size() == 4);
+    CHECK(original_page[0].empty());
+    CHECK(original_page[0].get_col_names() == std::vector<std::string>{"Name", "Note"});
+    CHECK(original_page[2].raw_str() == "short");
+    CHECK(inserted.raw_str().empty());
+    CHECK(inserted.byte_offset() == 0);
+    file.reset();
+
+    CHECK(first.try_field("NOTE", error).get_sv() == "two\r\nlines");
+    CHECK(last.try_field("nAmE", error).get_sv() == "last");
+    CHECK(edited.try_field(2, error).get_sv() == "surplus");
+    CHECK(edited.try_field("name", error).get_sv() == "short");
+    CHECK(inserted.try_field("note", error).get_sv() == "typed");
+    REQUIRE_FALSE(error);
 }
 
 #if CSV_EXCEPTIONS_ENABLED
@@ -168,7 +241,7 @@ TEST_CASE("Incremental indexed paging reaches records beyond the first parser ch
     CHECK(file.row_count() == count);
     CHECK(file.read_cell(0, 1) == "early edit");
     CHECK(file.read_cell(36, 0) == "0");
-    CHECK(file.read_rows(count - 1, 2) == std::vector<std::vector<std::string>>{
+    CHECK(values(file.read_rows(count - 1, 2)) == Values{
         {"500000", "record-number-500000", "500101"}});
 }
 TEST_CASE("Indexed pages and sparse edits preserve row identity across late wide records") {
