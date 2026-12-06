@@ -89,13 +89,17 @@ if(NOT FAST_CPP_CSV_PARSER_INCLUDE_DIR AND CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER)
     FetchContent_Declare(
         fast_cpp_csv_parser
         GIT_REPOSITORY https://github.com/ben-strasser/fast-cpp-csv-parser.git
-        GIT_TAG master
+        GIT_TAG 574a9fe4d323ba63416877a4a5fe59088d37aa34
     )
     FetchContent_MakeAvailable(fast_cpp_csv_parser)
     set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "${fast_cpp_csv_parser_SOURCE_DIR}")
 endif()
 
 if(FAST_CPP_CSV_PARSER_INCLUDE_DIR)
+    target_include_directories(csv_parser_multi_pass_bench SYSTEM PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
+    target_compile_definitions(csv_parser_multi_pass_bench PRIVATE
+        CSV_BENCH_HAS_STRASSER=1 CSV_IO_NO_THREAD)
+
     add_executable(bound_read_bench bound_read_bench.cpp)
     target_compile_definitions(bound_read_bench PRIVATE CSV_IO_NO_THREAD)
     target_include_directories(bound_read_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
@@ -134,6 +138,10 @@ if(NOT GLAZE_INCLUDE_DIR AND CSV_BENCH_FETCH_GLAZE)
 endif()
 
 if(GLAZE_INCLUDE_DIR)
+    target_include_directories(csv_parser_multi_pass_bench SYSTEM PRIVATE "${GLAZE_INCLUDE_DIR}")
+    target_compile_definitions(csv_parser_multi_pass_bench PRIVATE CSV_BENCH_HAS_GLAZE=1)
+    csv_bench_enable_cxx23(csv_parser_multi_pass_bench)
+
     if(TARGET csv_parser_fast_cpp_read_bench)
         target_include_directories(csv_parser_fast_cpp_read_bench PRIVATE "${GLAZE_INCLUDE_DIR}")
         target_compile_definitions(csv_parser_fast_cpp_read_bench PRIVATE CSV_BENCH_HAS_GLAZE=1)

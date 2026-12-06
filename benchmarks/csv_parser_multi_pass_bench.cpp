@@ -3,6 +3,7 @@
 
 #include <csv.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -10,7 +11,25 @@
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+#if defined(CSV_BENCH_HAS_STRASSER)
+#include <csv.h>
+#endif
+
+#if defined(CSV_BENCH_HAS_GLAZE)
+#include "glaze_csv_bench_common.hpp"
+
+template<>
+struct glz::meta<csv_bench::Trade> {
+    using Trade = csv_bench::Trade;
+    static constexpr auto skip = [](Trade&) { return glz::skip{}; };
+    static constexpr auto value = glz::object(
+        "note", &Trade::note, "quantity", &Trade::quantity, "amount", &Trade::amount,
+        "id", skip, "city", skip, "state", skip, "category", skip, "flag", skip);
+};
+#endif
 
 #if defined(CSV_BENCH_HAS_RUST_CSV)
 extern "C" void* rust_csv_collect_trades(const char* utf8_path, std::size_t* row_count);
@@ -156,16 +175,61 @@ namespace {
         csv_bench::set_bytes_processed(state, bytes);
     }
 
-    void BM_csv_parser_collect_trade_8col(benchmark::State& state) {
-        const auto workers = static_cast<std::size_t>(state.range(0));
-        const auto format = csv_bench::trade_collection_format(workers);
-
+    template<class Collect>
+    void benchmark_cpp_trade_collection(benchmark::State& state, Collect collect) {
         benchmark_trade_collection(state, [&](const std::string& path, std::size_t& rows) {
-            auto trades = csv_bench::collect_trades(path, format, workers);
+            auto trades = collect(path);
             rows = trades.size();
             return trades;
         });
     }
+
+    void BM_csv_parser_collect_trade_8col(benchmark::State& state) {
+        const auto workers = static_cast<std::size_t>(state.range(0));
+        const auto format = csv_bench::trade_collection_format(workers);
+
+        benchmark_cpp_trade_collection(state, [&](const std::string& path) {
+            return csv_bench::collect_trades(path, format, workers);
+        });
+    }
+
+#if defined(CSV_BENCH_HAS_STRASSER)
+    std::vector<csv_bench::Trade> collect_strasser_trades(const std::string& path) {
+        io::CSVReader<3, io::trim_chars<>, io::double_quote_escape<',', '"'>> reader(path);
+        reader.read_header(io::ignore_extra_column, "note", "quantity", "amount");
+        std::vector<csv_bench::Trade> trades;
+        for (;;) {
+            csv_bench::Trade trade;
+            if (!reader.read_row(trade.note, trade.quantity, trade.amount)) {
+                return trades;
+            }
+            trades.push_back(std::move(trade));
+        }
+    }
+
+    void BM_strasser_collect_trade_8col(benchmark::State& state) {
+        benchmark_cpp_trade_collection(state, collect_strasser_trades);
+    }
+#endif
+
+#if defined(CSV_BENCH_HAS_GLAZE)
+    std::vector<csv_bench::Trade> collect_glaze_trades(const std::string& path) {
+        const auto buffer = csv_bench::read_file_to_string(path);
+        // Glaze's colwise layout reads a header followed by records for a vector of structs.
+        constexpr glz::opts_csv options{.layout = glz::colwise, .use_headers = true};
+        std::vector<csv_bench::Trade> trades;
+        const auto error = glz::read<options>(trades, buffer);
+        if (error) {
+            throw std::runtime_error("Glaze could not collect trades from the input file: " +
+                glz::format_error(error, buffer));
+        }
+        return trades;
+    }
+
+    void BM_glaze_collect_trade_8col(benchmark::State& state) {
+        benchmark_cpp_trade_collection(state, collect_glaze_trades);
+    }
+#endif
 
 #if defined(CSV_BENCH_HAS_RUST_CSV)
     void BM_rust_csv_collect_trade_8col(benchmark::State& state) {
@@ -194,6 +258,58 @@ namespace {
 #if defined(CSV_BENCH_HAS_RUST_CSV)
     BENCHMARK(BM_rust_csv_collect_trade_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
 #endif
+#if defined(CSV_BENCH_HAS_STRASSER)
+    BENCHMARK(BM_strasser_collect_trade_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
+#endif
+#if defined(CSV_BENCH_HAS_GLAZE)
+    BENCHMARK(BM_glaze_collect_trade_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
+#endif
+
+#if defined(CSV_BENCH_HAS_STRASSER) || defined(CSV_BENCH_HAS_GLAZE)
+    using TradeCollector = std::vector<csv_bench::Trade>(*)(const std::string&);
+
+    void verify_trade_peer(std::string_view engine, const std::string& path) {
+        TradeCollector collect = nullptr;
+#if defined(CSV_BENCH_HAS_STRASSER)
+        if (engine == "strasser") {
+            collect = collect_strasser_trades;
+        }
+#endif
+#if defined(CSV_BENCH_HAS_GLAZE)
+        if (engine == "glaze") {
+            collect = collect_glaze_trades;
+        }
+#endif
+        if (!collect) {
+            throw std::runtime_error("Trade verification engine was not built: " + std::string(engine));
+        }
+
+        const auto baseline = csv_bench::collect_trades(path, csv_bench::trade_collection_format(1), 1);
+        const auto peer = collect(path);
+        const auto values_match = [](const csv_bench::Trade& lhs, const csv_bench::Trade& rhs) {
+            return lhs.note == rhs.note && lhs.quantity == rhs.quantity && lhs.amount == rhs.amount;
+        };
+        const auto checksum = csv_bench::trade_checksum(peer);
+        if (!std::equal(baseline.begin(), baseline.end(), peer.begin(), peer.end(), values_match) ||
+                csv_bench::trade_checksum(baseline) != checksum) {
+            throw std::runtime_error("Trade verification failed for " + std::string(engine));
+        }
+        std::cout << "{\"rows\":" << peer.size() << ",\"checksum\":" << checksum << "}\n";
+    }
+#endif
 }
 
-CSV_BENCHMARK_MAIN()
+int main(int argc, char** argv) {
+    try {
+#if defined(CSV_BENCH_HAS_STRASSER) || defined(CSV_BENCH_HAS_GLAZE)
+        if (argc == 4 && std::string_view(argv[1]) == "--verify-trade-peer") {
+            verify_trade_peer(argv[2], argv[3]);
+            return 0;
+        }
+#endif
+        return csv_bench::benchmark_main(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

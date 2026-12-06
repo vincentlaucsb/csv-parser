@@ -179,25 +179,44 @@ payloads because that library does not support quoted line breaks.
 
 ### File to native structs
 
-The top-level README plots median elapsed milliseconds from the existing
-`csv_parser_multi_pass_bench` Google Benchmark executable. C++ reads into
-`std::vector<Trade>` and Rust into `Vec<Trade>`. Both use the collection code
-described below. The Rust case runs in the benchmark process through a native
-library. The timer includes file open, parsing, string ownership, and reader
-teardown. It pauses before the vector and its strings are destroyed.
+The top-level README ranks file-to-struct throughput in decimal GB/s within
+each input profile. Each bar is the input byte count divided by the median
+wall time in seconds and by 1,000,000,000. The times come from the
+`csv_parser_multi_pass_bench` Google Benchmark executable.
+
+All four libraries read the same eight-column file. Each row retains an owned
+`note` string, integer `quantity`, and double `amount`.
+C++ fills a `std::vector<Trade>` and Rust a `Vec<Trade>`. csv-parser uses
+`rows<Trade>()`. rust-csv uses Serde and runs in-process through a native
+library. Glaze maps the named fields using its metadata API and skips the
+other five. Its timed read includes loading the file into the buffer Glaze
+parses. Ben Strasser's fast-cpp-csv-parser resolves the three headers once
+and writes directly into the struct members passed to `read_row`. Its
+background I/O thread is disabled for the single-thread comparison.
+The Release build used MSVC 19.51 with C++23 for the Glaze-enabled executable,
+rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
+[`574a9fe`](https://github.com/ben-strasser/fast-cpp-csv-parser/tree/574a9fe4d323ba63416877a4a5fe59088d37aa34).
 
 The graph uses the same three 2.5-million-row files as the standalone comparison.
 Each case ran once to warm the cache, then nine measured repetitions ran in
 randomized order within each file. The JSON contains every repetition, the
-reported median, and the retained row count. [Clean](results/2500000_rows/clean/native_structs.json)
+reported median, and the retained row count. Timing includes file open, parsing,
+string ownership, and reader teardown. It pauses before the vector and its strings
+are destroyed. Strasser's reader ends each record at a physical line break,
+so it has no multiline result. [Clean](results/2500000_rows/clean/native_structs.json)
 · [Quoted](results/2500000_rows/quoted/native_structs.json)
 · [Multiline](results/2500000_rows/multiline/native_structs.json)
 
-| Input | rust-csv, 1 thread | csv-parser, 1 thread | csv-parser, 4 workers | csv-parser, 12 workers |
-|---|---:|---:|---:|---:|
-| Clean | 522 ms | 660 ms | 421 ms | 353 ms |
-| Quoted | 749 ms | 995 ms | 534 ms | 445 ms |
-| Multiline | 783 ms | 1,018 ms | 592 ms | 470 ms |
+Median throughput in GB/s, using the full input file size:
+
+| Reader | Clean | Quoted | Multiline |
+|---|---:|---:|---:|
+| csv-parser, 12 workers | 0.460 | 0.547 | 0.482 |
+| csv-parser, 4 workers | 0.399 | 0.443 | 0.406 |
+| rust-csv, 1 thread | 0.306 | 0.337 | 0.326 |
+| fast-cpp-csv-parser, 1 thread | 0.289 | 0.291 | Unsupported |
+| Glaze, 1 thread | 0.260 | 0.220 | 0.224 |
+| csv-parser, 1 thread | 0.240 | 0.212 | 0.234 |
 
 To repeat the measurements, generate the CSV files as shown under
 [Reproduce the comparison](#reproduce-the-comparison), then run the following
@@ -211,11 +230,20 @@ foreach ($profile in "clean", "quoted", "multiline") {
     $file = "build/rust-comparison-data/bench_8col_${profile}_2500000_rows_standard.csv"
     $out = "build/chart-results/$profile"
     New-Item -ItemType Directory -Force $out | Out-Null
-    & $exe --benchmark_filter=collect_trade --benchmark_min_time=1x $file | Out-Null
-    & $exe --benchmark_filter=collect_trade --benchmark_min_time=1x --benchmark_repetitions=9 `
+    $filter = if ($profile -eq "multiline") { "^BM_(csv_parser|rust_csv|glaze)_collect_trade" } else { "collect_trade" }
+    $peers = @("glaze")
+    if ($profile -ne "multiline") { $peers += "strasser" }
+    foreach ($peer in $peers) {
+        & $exe --verify-trade-peer $peer $file
+        if ($LASTEXITCODE -ne 0) { throw "Invalid $peer output on $profile" }
+    }
+    & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x $file | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Warmup failed on $profile" }
+    & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x --benchmark_repetitions=9 `
       --benchmark_enable_random_interleaving=true --benchmark_display_aggregates_only=true `
       "--benchmark_context=profile=$profile,input_bytes=$((Get-Item $file).Length),fixture_rows=2500000" `
       --benchmark_out_format=json "--benchmark_out=$out/native_structs.json" $file
+    if ($LASTEXITCODE -ne 0) { throw "Measurement failed on $profile" }
 }
 ```
 

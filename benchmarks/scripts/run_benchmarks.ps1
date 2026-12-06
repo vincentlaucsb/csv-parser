@@ -243,7 +243,12 @@ foreach ($datasetSpec in $datasetSpecs) {
                     Remove-Item -LiteralPath $tmpJson
                 }
 
+                $filterArgs = @()
+                if (($datasetProfile -eq "multiline") -and ($bench -eq "csv_parser_multi_pass_bench")) {
+                    $filterArgs = @("--benchmark_filter=^BM_(csv_parser|rust_csv|glaze)_")
+                }
                 & $exe `
+                    @filterArgs `
                     --benchmark_format=console `
                     "--benchmark_repetitions=$Repetitions" `
                     --benchmark_report_aggregates_only=true `

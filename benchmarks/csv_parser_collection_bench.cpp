@@ -1,7 +1,6 @@
 #include "trade_collection_bench_common.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -12,11 +11,9 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace {
     using Clock = std::chrono::steady_clock;
-    using csv_bench::Trade;
 
     double elapsed_seconds(Clock::time_point start) {
         return std::chrono::duration<double>(Clock::now() - start).count();
@@ -53,39 +50,6 @@ namespace {
                   << ",\"sum\":" << sum << ",\"chunks\":" << chunks << "}\n";
     }
 
-    class Fnv1a {
-    public:
-        void add_byte(unsigned char byte) {
-            value_ ^= byte;
-            value_ *= 1099511628211ULL;
-        }
-
-        void add_u64(std::uint64_t value) {
-            for (int shift = 0; shift < 64; shift += 8) {
-                add_byte(static_cast<unsigned char>(value >> shift));
-            }
-        }
-
-        std::uint64_t value() const { return value_; }
-
-    private:
-        std::uint64_t value_ = 14695981039346656037ULL;
-    };
-
-    std::uint64_t checksum(const std::vector<Trade>& trades) {
-        static_assert(std::numeric_limits<double>::is_iec559);
-        Fnv1a hash;
-        for (const auto& trade : trades) {
-            hash.add_u64(trade.note.size());
-            for (unsigned char byte : trade.note) {
-                hash.add_byte(byte);
-            }
-            hash.add_u64(static_cast<std::uint64_t>(trade.quantity));
-            hash.add_u64(std::bit_cast<std::uint64_t>(trade.amount));
-        }
-        return hash.value();
-    }
-
     void benchmark_collect(const std::string& path, const csv::CSVFormat& format, std::size_t workers) {
         std::size_t chunks = 0;
         const auto start = Clock::now();
@@ -93,7 +57,8 @@ namespace {
         const auto seconds = elapsed_seconds(start);
 
         std::cout << "{\"seconds\":" << seconds << ",\"rows\":" << trades.size()
-                  << ",\"checksum\":" << checksum(trades) << ",\"chunks\":" << chunks << "}\n";
+                  << ",\"checksum\":" << csv_bench::trade_checksum(trades)
+                  << ",\"chunks\":" << chunks << "}\n";
     }
 
     int usage() {

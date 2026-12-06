@@ -9,14 +9,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("clean", "quoted", "multiline")
-CASES = (
+COMMON_CASES = (
     "BM_rust_csv_collect_trade_8col/real_time",
     *(f"BM_csv_parser_collect_trade_8col/{workers}/real_time" for workers in (1, 4, 12)),
+    "BM_glaze_collect_trade_8col/real_time",
 )
-MILLISECONDS_PER_UNIT = {"ns": 1e-6, "us": 1e-3, "ms": 1, "s": 1e3}
+STRASSER_CASE = "BM_strasser_collect_trade_8col/real_time"
+SECONDS_PER_UNIT = {"ns": 1e-9, "us": 1e-6, "ms": 1e-3, "s": 1}
 
 
-def read_medians(path, profile):
+def read_throughputs(path, profile):
     report = json.loads(path.read_text(encoding="utf-8"))
     context = report["context"]
     if context.get("profile") != profile:
@@ -25,11 +27,16 @@ def read_medians(path, profile):
     if not fixture_rows.isdecimal() or int(fixture_rows) <= 0:
         raise ValueError(f"{path}: context.fixture_rows must be a positive row count")
     fixture_rows = int(fixture_rows)
+    input_bytes = str(context.get("input_bytes", ""))
+    if not input_bytes.isdecimal() or int(input_bytes) <= 0:
+        raise ValueError(f"{path}: context.input_bytes must be a positive byte count")
+    input_gigabytes = int(input_bytes) / 1e9
+    cases = COMMON_CASES if profile == "multiline" else (*COMMON_CASES, STRASSER_CASE)
 
-    medians = {}
+    throughputs = {}
     for result in report["benchmarks"]:
         name = result.get("run_name")
-        if name not in CASES:
+        if name not in cases:
             continue
         if result.get("error_occurred"):
             raise ValueError(f"{path}: {name} failed: {result.get('error_message', '')}")
@@ -39,21 +46,24 @@ def read_medians(path, profile):
                 raise ValueError(f"{path}: expected {fixture_rows} rows for {name}, got {result.get('rows')!r}")
         if not median:
             continue
-        if name in medians:
+        if name in throughputs:
             raise ValueError(f"{path}: duplicate median for {name}")
         time = result.get("real_time")
-        scale = MILLISECONDS_PER_UNIT.get(result.get("time_unit"))
+        scale = SECONDS_PER_UNIT.get(result.get("time_unit"))
         if type(time) not in (int, float) or scale is None:
             raise ValueError(f"{path}: missing or invalid real_time or time_unit for {name}")
-        milliseconds = time * scale
-        if milliseconds <= 0 or not math.isfinite(milliseconds):
+        seconds = time * scale
+        if seconds <= 0 or not math.isfinite(seconds):
             raise ValueError(f"{path}: invalid wall time for {name}")
-        medians[name] = milliseconds
+        throughput = input_gigabytes / seconds
+        if throughput <= 0 or not math.isfinite(throughput):
+            raise ValueError(f"{path}: invalid throughput for {name}")
+        throughputs[name] = throughput
 
-    missing = [name for name in CASES if name not in medians]
+    missing = [name for name in cases if name not in throughputs]
     if missing:
         raise ValueError(f"{path}: missing medians for {', '.join(missing)}")
-    return fixture_rows, [medians[name] for name in CASES]
+    return fixture_rows, [throughputs[name] for name in cases]
 
 
 def main():
@@ -61,16 +71,16 @@ def main():
     parser.add_argument("renderer", type=Path, help="Compiled render_native_structs_chart.cpp")
     parser.add_argument("--results", type=Path, default=ROOT / "benchmarks/results/2500000_rows",
                         help="Directory containing each profile's native_structs.json "
-                             "with profile and fixture_rows context")
+                             "with profile, input_bytes and fixture_rows context")
     parser.add_argument("--output", type=Path, default=ROOT / "docs/assets/file-to-native-structs.svg")
     args = parser.parse_args()
 
     try:
-        timings = [read_medians(args.results / profile / "native_structs.json", profile)
-                   for profile in PROFILES]
-        if len({rows for rows, _ in timings}) != 1:
+        throughputs = [read_throughputs(args.results / profile / "native_structs.json", profile)
+                       for profile in PROFILES]
+        if len({rows for rows, _ in throughputs}) != 1:
             raise ValueError(f"{args.results}: row counts differ across profiles")
-        data = "\n".join(" ".join(map(str, values)) for _, values in timings) + "\n"
+        data = "\n".join(" ".join(map(str, values)) for _, values in throughputs) + "\n"
         svg = subprocess.run([str(args.renderer.resolve())], input=data.encode("ascii"),
                              stdout=subprocess.PIPE, check=True).stdout
         args.output.parent.mkdir(parents=True, exist_ok=True)

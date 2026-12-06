@@ -1,29 +1,17 @@
-<svg aria-label="CSV file to native Trade structs" role="img" viewBox="-8.0 -86.6 803.9 401.2" xmlns="http://www.w3.org/2000/svg">
+<svg aria-label="CSV file to native structs, ranked by throughput for each fixture" height="690.0" role="img" viewBox="0 0 820.0 690.0" width="820.0" xmlns="http://www.w3.org/2000/svg">
 	<style type="text/css">
 		<![CDATA[
-			.bar {
-				fill: var(--svgplot-color);
+			.accent {
+				fill: #0969da;
 			}
-			.legend-label {
-				fill: var(--svgplot-text);
+			.grid-line {
+				stroke: var(--svgplot-grid);
 			}
-			.legend-marker {
-				fill: var(--svgplot-color);
+			.muted {
+				fill: #57606a;
 			}
-			.legend-title {
-				fill: var(--svgplot-text);
-			}
-			.svgplot-color-0 {
-				--svgplot-color: #b65d32;
-			}
-			.svgplot-color-1 {
-				--svgplot-color: #6379bd;
-			}
-			.svgplot-color-2 {
-				--svgplot-color: #278995;
-			}
-			.svgplot-color-3 {
-				--svgplot-color: #63a64f;
+			.peer-bar {
+				fill: #7d8590;
 			}
 			:root {
 				--svgplot-axis: #374151;
@@ -39,6 +27,15 @@
 				font-family: Arial, sans-serif;
 			}
 			@media (prefers-color-scheme: dark) {
+				.accent {
+					fill: #58a6ff;
+				}
+				.muted {
+					fill: #adbac7;
+				}
+				.peer-bar {
+					fill: #8b949e;
+				}
 				:root {
 					--svgplot-axis: #9ca3af;
 					--svgplot-background: #111827;
@@ -48,59 +45,127 @@
 			}
 		]]>
 	</style>
-	<g>
-		<svg height="306.6" viewBox="4.7 46.8 787.9 306.6" width="787.9" x="0" y="0">
-			<style type="text/css">
-				<![CDATA[
-					:root {
-					}
-				]]>
-			</style>
-			<text font-size="13" text-anchor="middle" transform="rotate(-90.0 18.0 197.5)" x="18.0" y="197.5">Median wall time (ms)</text>
-			<line class="axis-line" stroke="var(--svgplot-axis)" stroke-width="1.2" x1="72.0" x2="792.0" y1="329.0" y2="329.0" />
-			<line class="axis-line" stroke="var(--svgplot-axis)" stroke-width="1.2" x1="72.0" x2="72.0" y1="54.0" y2="329.0" />
-			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="792.0" y1="329.0" y2="329.0" />
-			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="329.0" y2="329.0" />
-			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="333.0">0</text>
-			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="792.0" y1="274.0" y2="274.0" />
-			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="274.0" y2="274.0" />
-			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="278.0">250</text>
-			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="792.0" y1="219.0" y2="219.0" />
-			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="219.0" y2="219.0" />
-			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="223.0">500</text>
-			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="792.0" y1="164.0" y2="164.0" />
-			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="164.0" y2="164.0" />
-			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="168.0">750</text>
-			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="792.0" y1="109.0" y2="109.0" />
-			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="109.0" y2="109.0" />
-			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="113.0">1000</text>
-			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="792.0" y1="54.0" y2="54.0" />
-			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="54.0" y2="54.0" />
-			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="58.0">1250</text>
-			<rect class="bar bar-grouped svgplot-color-0" height="114.8" width="39.7" x="105.6" y="214.2" />
-			<rect class="bar bar-grouped svgplot-color-1" height="145.2" width="39.7" x="150.0" y="183.8" />
-			<rect class="bar bar-grouped svgplot-color-2" height="92.7" width="39.7" x="194.3" y="236.3" />
-			<rect class="bar bar-grouped svgplot-color-3" height="77.6" width="39.7" x="238.7" y="251.4" />
-			<rect class="bar bar-grouped svgplot-color-0" height="164.7" width="39.7" x="345.6" y="164.3" />
-			<rect class="bar bar-grouped svgplot-color-1" height="218.8" width="39.7" x="390.0" y="110.2" />
-			<rect class="bar bar-grouped svgplot-color-2" height="117.4" width="39.7" x="434.3" y="211.6" />
-			<rect class="bar bar-grouped svgplot-color-3" height="98.0" width="39.7" x="478.7" y="231.0" />
-			<rect class="bar bar-grouped svgplot-color-0" height="172.4" width="39.7" x="585.6" y="156.6" />
-			<rect class="bar bar-grouped svgplot-color-1" height="223.9" width="39.7" x="630.0" y="105.1" />
-			<rect class="bar bar-grouped svgplot-color-2" height="130.3" width="39.7" x="674.3" y="198.7" />
-			<rect class="bar bar-grouped svgplot-color-3" height="103.4" width="39.7" x="718.7" y="225.6" />
-			<text class="bar-label" font-size="11" text-anchor="middle" x="192.0" y="349.0">Clean</text>
-			<text class="bar-label" font-size="11" text-anchor="middle" x="432.0" y="349.0">Quoted</text>
-			<text class="bar-label" font-size="11" text-anchor="middle" x="672.0" y="349.0">Multiline</text>
-		</svg>
-		<rect class="legend-marker svgplot-color-0" height="8.4" stroke="none" width="12.0" x="0.0" y="-24.2" />
-		<text class="legend-label" font-size="13" text-anchor="start" x="22.0" y="-14.0">rust-csv (1 thread)</text>
-		<rect class="legend-marker svgplot-color-1" height="8.4" stroke="none" width="12.0" x="183.3" y="-24.2" />
-		<text class="legend-label" font-size="13" text-anchor="start" x="205.3" y="-14.0">csv-parser (1 thread)</text>
-		<rect class="legend-marker svgplot-color-2" height="8.4" stroke="none" width="12.0" x="381.6" y="-24.2" />
-		<text class="legend-label" font-size="13" text-anchor="start" x="403.6" y="-14.0">csv-parser (4 workers)</text>
-		<rect class="legend-marker svgplot-color-3" height="8.4" stroke="none" width="12.0" x="587.5" y="-24.2" />
-		<text class="legend-label" font-size="13" text-anchor="start" x="609.5" y="-14.0">csv-parser (12 workers)</text>
-	</g>
-	<text class="chart-title" font-size="20" font-weight="700" text-anchor="middle" transform="translate(394.0 -56.6)" x="0.0" y="0.0">CSV file to native Trade structs</text>
+	<text font-size="24" font-weight="700" text-anchor="start" x="28.0" y="35.0">CSV file to native structs</text>
+	<text class="muted" font-size="14" text-anchor="start" x="28.0" y="59.0">GB/s (higher is faster)</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="250.0" y="92.0">0</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="324.2" y="92.0">0.1</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="398.3" y="92.0">0.2</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="472.5" y="92.0">0.3</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="546.7" y="92.0">0.4</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="620.8" y="92.0">0.5</text>
+	<text class="muted" font-size="13" text-anchor="middle" x="695.0" y="92.0">0.6</text>
+	<text class="muted" font-size="13" text-anchor="end" x="792.0" y="92.0">GB/s</text>
+	<line class="grid-line" x1="28.0" x2="792.0" y1="110.0" y2="110.0" />
+	<text font-size="16" font-weight="700" text-anchor="start" x="28.0" y="133.0">Clean</text>
+	<line class="grid-line" x1="250.0" x2="250.0" y1="141.0" y2="291.0" />
+	<line class="grid-line" x1="324.2" x2="324.2" y1="141.0" y2="291.0" />
+	<line class="grid-line" x1="398.3" x2="398.3" y1="141.0" y2="291.0" />
+	<line class="grid-line" x1="472.5" x2="472.5" y1="141.0" y2="291.0" />
+	<line class="grid-line" x1="546.7" x2="546.7" y1="141.0" y2="291.0" />
+	<line class="grid-line" x1="620.8" x2="620.8" y1="141.0" y2="291.0" />
+	<line class="grid-line" x1="695.0" x2="695.0" y1="141.0" y2="291.0" />
+	<rect class="accent" height="15.0" width="341.1" x="250.0" y="146.0">
+		<title>csv-parser (12 workers) 0.460 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="158.5">csv-parser (12 workers)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="158.5">0.460</text>
+	<rect class="accent" height="15.0" width="295.6" x="250.0" y="171.0">
+		<title>csv-parser (4 workers) 0.399 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="183.5">csv-parser (4 workers)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="183.5">0.399</text>
+	<rect class="peer-bar" height="15.0" width="226.9" x="250.0" y="196.0">
+		<title>rust-csv (1 thread) 0.306 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="208.5">rust-csv (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="208.5">0.306</text>
+	<rect class="peer-bar" height="15.0" width="214.7" x="250.0" y="221.0">
+		<title>fast-cpp-csv-parser (1 thread) 0.289 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="233.5">fast-cpp-csv-parser (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="233.5">0.289</text>
+	<rect class="peer-bar" height="15.0" width="193.0" x="250.0" y="246.0">
+		<title>Glaze (1 thread) 0.260 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="258.5">Glaze (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="258.5">0.260</text>
+	<rect class="accent" height="15.0" width="178.1" x="250.0" y="271.0">
+		<title>csv-parser (1 thread) 0.240 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="283.5">csv-parser (1 thread)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="283.5">0.240</text>
+	<line class="grid-line" x1="28.0" x2="792.0" y1="303.0" y2="303.0" />
+	<text font-size="16" font-weight="700" text-anchor="start" x="28.0" y="326.0">Quoted</text>
+	<line class="grid-line" x1="250.0" x2="250.0" y1="334.0" y2="484.0" />
+	<line class="grid-line" x1="324.2" x2="324.2" y1="334.0" y2="484.0" />
+	<line class="grid-line" x1="398.3" x2="398.3" y1="334.0" y2="484.0" />
+	<line class="grid-line" x1="472.5" x2="472.5" y1="334.0" y2="484.0" />
+	<line class="grid-line" x1="546.7" x2="546.7" y1="334.0" y2="484.0" />
+	<line class="grid-line" x1="620.8" x2="620.8" y1="334.0" y2="484.0" />
+	<line class="grid-line" x1="695.0" x2="695.0" y1="334.0" y2="484.0" />
+	<rect class="accent" height="15.0" width="405.8" x="250.0" y="339.0">
+		<title>csv-parser (12 workers) 0.547 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="351.5">csv-parser (12 workers)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="351.5">0.547</text>
+	<rect class="accent" height="15.0" width="328.9" x="250.0" y="364.0">
+		<title>csv-parser (4 workers) 0.443 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="376.5">csv-parser (4 workers)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="376.5">0.443</text>
+	<rect class="peer-bar" height="15.0" width="249.6" x="250.0" y="389.0">
+		<title>rust-csv (1 thread) 0.337 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="401.5">rust-csv (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="401.5">0.337</text>
+	<rect class="peer-bar" height="15.0" width="216.0" x="250.0" y="414.0">
+		<title>fast-cpp-csv-parser (1 thread) 0.291 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="426.5">fast-cpp-csv-parser (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="426.5">0.291</text>
+	<rect class="peer-bar" height="15.0" width="163.3" x="250.0" y="439.0">
+		<title>Glaze (1 thread) 0.220 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="451.5">Glaze (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="451.5">0.220</text>
+	<rect class="accent" height="15.0" width="157.4" x="250.0" y="464.0">
+		<title>csv-parser (1 thread) 0.212 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="476.5">csv-parser (1 thread)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="476.5">0.212</text>
+	<line class="grid-line" x1="28.0" x2="792.0" y1="496.0" y2="496.0" />
+	<text font-size="16" font-weight="700" text-anchor="start" x="28.0" y="519.0">Multiline</text>
+	<line class="grid-line" x1="250.0" x2="250.0" y1="527.0" y2="652.0" />
+	<line class="grid-line" x1="324.2" x2="324.2" y1="527.0" y2="652.0" />
+	<line class="grid-line" x1="398.3" x2="398.3" y1="527.0" y2="652.0" />
+	<line class="grid-line" x1="472.5" x2="472.5" y1="527.0" y2="652.0" />
+	<line class="grid-line" x1="546.7" x2="546.7" y1="527.0" y2="652.0" />
+	<line class="grid-line" x1="620.8" x2="620.8" y1="527.0" y2="652.0" />
+	<line class="grid-line" x1="695.0" x2="695.0" y1="527.0" y2="652.0" />
+	<rect class="accent" height="15.0" width="357.1" x="250.0" y="532.0">
+		<title>csv-parser (12 workers) 0.482 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="544.5">csv-parser (12 workers)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="544.5">0.482</text>
+	<rect class="accent" height="15.0" width="301.0" x="250.0" y="557.0">
+		<title>csv-parser (4 workers) 0.406 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="569.5">csv-parser (4 workers)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="569.5">0.406</text>
+	<rect class="peer-bar" height="15.0" width="242.1" x="250.0" y="582.0">
+		<title>rust-csv (1 thread) 0.326 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="594.5">rust-csv (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="594.5">0.326</text>
+	<rect class="accent" height="15.0" width="173.4" x="250.0" y="607.0">
+		<title>csv-parser (1 thread) 0.234 GB/s</title>
+	</rect>
+	<text font-size="15" font-weight="600" text-anchor="start" x="28.0" y="619.5">csv-parser (1 thread)</text>
+	<text font-size="15" font-weight="600" text-anchor="end" x="792.0" y="619.5">0.234</text>
+	<rect class="peer-bar" height="15.0" width="166.0" x="250.0" y="632.0">
+		<title>Glaze (1 thread) 0.224 GB/s</title>
+	</rect>
+	<text font-size="15" text-anchor="start" x="28.0" y="644.5">Glaze (1 thread)</text>
+	<text font-size="15" text-anchor="end" x="792.0" y="644.5">0.224</text>
+	<text class="muted" font-size="13" text-anchor="start" x="28.0" y="669.0">fast-cpp-csv-parser does not support multiline quoted fields.</text>
 </svg>
