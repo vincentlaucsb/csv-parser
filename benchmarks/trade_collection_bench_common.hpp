@@ -1,5 +1,7 @@
 #pragma once
 
+#include "field_checksum.hpp"
+
 #include <csv.hpp>
 
 #include <bit>
@@ -20,25 +22,13 @@ namespace csv_bench {
 
     inline std::uint64_t trade_checksum(const std::vector<Trade>& trades) {
         static_assert(std::numeric_limits<double>::is_iec559);
-        std::uint64_t hash = 14695981039346656037ULL;
-        const auto add_byte = [&](unsigned char byte) {
-            hash ^= byte;
-            hash *= 1099511628211ULL;
-        };
-        const auto add_u64 = [&](std::uint64_t value) {
-            for (int shift = 0; shift < 64; shift += 8) {
-                add_byte(static_cast<unsigned char>(value >> shift));
-            }
-        };
+        Fnv64 hash;
         for (const auto& trade : trades) {
-            add_u64(trade.note.size());
-            for (unsigned char byte : trade.note) {
-                add_byte(byte);
-            }
-            add_u64(static_cast<std::uint64_t>(trade.quantity));
-            add_u64(std::bit_cast<std::uint64_t>(trade.amount));
+            hash.add_field(trade.note);
+            hash.add_u64(static_cast<std::uint64_t>(trade.quantity));
+            hash.add_u64(std::bit_cast<std::uint64_t>(trade.amount));
         }
-        return hash;
+        return hash.value();
     }
 }
 

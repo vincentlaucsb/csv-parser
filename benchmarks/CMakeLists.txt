@@ -9,7 +9,7 @@ option(CSV_BENCH_FETCH_GOOGLE_BENCHMARK "Fetch Google Benchmark if it is not ins
 option(CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER "Fetch fast-cpp-csv-parser if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_RAPIDCSV "Fetch rapidcsv if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
-option(CSV_BENCH_RUST_CSV "Include the Rust csv collection benchmark (requires Cargo)" OFF)
+option(CSV_BENCH_RUST_CSV "Include rust-csv collection and checksum benchmarks (requires Cargo)" OFF)
 option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
 
 set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "" CACHE PATH "Path containing fast-cpp-csv-parser csv.h")
@@ -58,7 +58,11 @@ endif()
 add_executable(csv_parser_read_bench csv_parser_read_bench.cpp)
 target_link_libraries(csv_parser_read_bench PRIVATE csv benchmark::benchmark)
 
-add_executable(csv_parser_multi_pass_bench csv_parser_multi_pass_bench.cpp)
+add_executable(csv_parser_multi_pass_bench
+    csv_parser_multi_pass_bench.cpp
+    all_columns_checksum_bench.cpp
+    all_columns_checksum_peers.cpp
+)
 target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchmark)
 
 if(CSV_BENCH_RUST_CSV)
@@ -172,13 +176,15 @@ if(NOT RAPIDCSV_INCLUDE_DIR AND CSV_BENCH_FETCH_RAPIDCSV)
     FetchContent_Declare(
         rapidcsv
         GIT_REPOSITORY https://github.com/d99kris/rapidcsv.git
-        GIT_TAG master
+        GIT_TAG e6f23a075223a895f13f8b8079a98e9f4a0d1900
     )
     FetchContent_MakeAvailable(rapidcsv)
     set(RAPIDCSV_INCLUDE_DIR "${rapidcsv_SOURCE_DIR}/src")
 endif()
 
 if(RAPIDCSV_INCLUDE_DIR)
+    target_include_directories(csv_parser_multi_pass_bench SYSTEM PRIVATE "${RAPIDCSV_INCLUDE_DIR}")
+    target_compile_definitions(csv_parser_multi_pass_bench PRIVATE CSV_BENCH_HAS_RAPIDCSV=1)
     add_executable(dataframe_rapidcsv_roundtrip_bench dataframe_rapidcsv_roundtrip_bench.cpp)
     target_include_directories(dataframe_rapidcsv_roundtrip_bench PRIVATE "${RAPIDCSV_INCLUDE_DIR}")
     target_link_libraries(dataframe_rapidcsv_roundtrip_bench PRIVATE csv benchmark::benchmark)

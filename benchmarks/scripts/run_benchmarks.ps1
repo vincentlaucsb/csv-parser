@@ -245,7 +245,7 @@ foreach ($datasetSpec in $datasetSpecs) {
 
                 $filterArgs = @()
                 if (($datasetProfile -eq "multiline") -and ($bench -eq "csv_parser_multi_pass_bench")) {
-                    $filterArgs = @("--benchmark_filter=^BM_(csv_parser|rust_csv|glaze)_")
+                    $filterArgs = @("--benchmark_filter=^BM_(csv_parser|rust_csv|glaze|rapidcsv)_")
                 }
                 & $exe `
                     @filterArgs `

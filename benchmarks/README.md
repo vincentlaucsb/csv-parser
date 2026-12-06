@@ -42,8 +42,9 @@ The short version:
 - `csv-parser` beats `rapidcsv` for both DataFrame load and edited load+save
   workflows at 500K and 5M rows.
 
-The fast-cpp-csv-parser, Glaze, and rapidcsv tables use median real time from
-Google Benchmark. The rust-csv comparison measures wall time inside each executable.
+The file-to-struct and all-column checksum comparisons use Google Benchmark's
+real-time clock for every library. The standalone rust-csv comparisons measure
+wall time inside each executable.
 
 ## Scope
 
@@ -56,8 +57,8 @@ Google Benchmark. The rust-csv comparison measures wall time inside each executa
 
 - `csv_parser_read_bench`: read benchmarks for this library, using the filename
   constructor and therefore the native mmap parser where supported.
-- `csv_parser_multi_pass_bench`: single-parser-worker materialization and
-  multi-pass ETL-style benchmarks using reusable `CSVRow` objects.
+- `csv_parser_multi_pass_bench` includes materialization, multi-pass ETL,
+  file-to-struct collection, and single-pass checksums over all eight columns.
 - `csv_parser_fast_cpp_read_bench`: one-binary positional-read comparison
   between this library, `fast-cpp-csv-parser`, and Glaze. It labels scheduling
   explicitly: `csv-parser` no-background-thread, `csv-parser` SPSC
@@ -291,6 +292,63 @@ foreach ($workers in 1, 4, 12) {
 }
 ```
 
+### Streaming checksum and peak memory
+
+Each reader opens the same 2.19 GB quoted CSV used for the README graph and
+hashes all **200 million fields** in file order. The first CSV record supplies
+the header. Each data field contributes its decoded byte length as a little-endian
+64-bit integer, followed by its decoded bytes, to one FNV-1a 64-bit checksum.
+Empty fields still contribute a length, doubled quotes decode to literal quotes,
+and numeric fields retain their original text. Every pass produced 25,000,000
+rows and `0xaa191d605448819e`. We also computed this checksum independently
+from the fixture generator's row values.
+
+| Reader | Median seconds | GB/s | Median peak MiB | Highest peak MiB |
+|---|---:|---:|---:|---:|
+| csv-parser, 12 workers | 5.588 | 0.391 | 513.3 | 513.6 |
+| rust-csv, 1 thread | 6.330 | 0.345 | 5.8 | 5.8 |
+| csv-parser, 4 workers | 6.704 | 0.326 | 191.2 | 191.4 |
+| fast-cpp-csv-parser, 1 thread | 7.236 | 0.302 | 8.1 | 8.1 |
+| csv-parser, 1 thread | 11.275 | 0.194 | 69.6 | 69.7 |
+| Glaze, 1 thread | 15.320 | 0.143 | 2,090.2 | 2,090.2 |
+| rapidcsv, 1 thread | 25.017 | 0.087 | 8,688.6 | 8,688.7 |
+
+csv-parser uses `CSVRow::to_sv_range()` and hashes the decoded field views on
+the consumer thread. rust-csv reuses a single `ByteRecord`. fast-cpp-csv-parser
+reads eight pointers into its row buffer with its background I/O thread disabled.
+Glaze reads the file into one input buffer and hashes each decoded row as it is
+emitted. rapidcsv 8.97 loads its `Document`, then hashes borrowed views of its
+cells. All five compute the checksum without writing an output file.
+
+One full pass per configuration warmed the file cache. Each of five measured
+rounds ran every configuration once in shuffled order on Windows 11 with a
+Core i5-12400 and 32 GB of RAM. A fresh process handled each pass.
+The Release executable used MSVC 19.51 (C++23, AVX2) and rustc 1.95.0.
+Google Benchmark times file open, reading, decoding, hashing, and reader
+destruction. Throughput uses the input's 2,186,286,530 bytes
+divided by median elapsed seconds in decimal GB/s. Windows records the process
+peak working set over its lifetime, including resident mapped pages, parser
+buffers, and the executable. The two memory columns show the median and largest
+of the five process peaks in MiB (1,048,576 bytes). The JSON pairs each elapsed
+time with its process peak. [All samples](results/25000000_rows/quoted/all_columns_checksum.json)
+
+Use the Release executable and fixture from **Reproduce the README graph**
+above. The runner discovers the checksum cases included in the build and checks
+the row count and digest after every pass.
+
+```powershell
+& $exe --benchmark_filter=checksum_all_8col --benchmark_min_time=1x $file | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Warmup failed" }
+python benchmarks/scripts/measure_checksum_memory.py $exe $file build/all_columns_checksum.json `
+  --runs 5 --expected-rows 25000000 --expected-checksum 0xaa191d605448819e
+```
+
+For a quick correctness check, generate the same quoted profile with `--rows 10`
+and run with `--runs 1 --expected-rows 10 --expected-checksum 0x005872ef8d4a25eb`.
+For a multiline fixture, use `--case-filter '^(?!BM_strasser_)'` with the
+memory runner. fast-cpp-csv-parser ends a record at a physical line break and
+cannot read quoted embedded newlines.
+
 ### Standalone workloads
 
 - **ID aggregation.** C++ binds the named `id` column to a 64-bit integer. Rust
@@ -349,7 +407,7 @@ validated results, execution order, and C++ chunk counts. [Raw samples](results/
 ### Reproduce the comparison
 
 From the repository root, build the two executables and generate the three
-2.5-million-row inputs. Only this comparison needs Cargo.
+2.5-million-row inputs. Cargo builds the Rust executable.
 
 ```powershell
 cmake -S benchmarks -B build/rust-comparison -DCSV_BENCH_SMOKE_ONLY=ON -DCMAKE_BUILD_TYPE=Release

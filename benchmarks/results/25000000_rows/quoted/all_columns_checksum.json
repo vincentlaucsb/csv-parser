@@ -1,0 +1,138 @@
+{
+  "system": "Windows-11-10.0.26300-SP0",
+  "measurement": "PeakWorkingSetSize",
+  "order_seed": 1,
+  "binary": "build/google-structs/Release/csv_parser_multi_pass_bench.exe",
+  "fixture": "build/rust-comparison-data/bench_8col_quoted_25000000_rows_standard.csv",
+  "fixture_bytes": 2186286530,
+  "rows": 25000000,
+  "checksum": "0xaa191d605448819e",
+  "benchmarks": {
+    "BM_csv_parser_checksum_all_8col/1/real_time": {
+      "elapsed_seconds": [
+        11.790181200020015,
+        11.273007600015262,
+        11.275045699992916,
+        11.274579199991422,
+        11.498033199983183
+      ],
+      "peak_resident_bytes": [
+        73076736,
+        72933376,
+        72974336,
+        72998912,
+        73031680
+      ],
+      "median_elapsed_seconds": 11.275045699992916,
+      "median_peak_resident_bytes": 72998912
+    },
+    "BM_csv_parser_checksum_all_8col/4/real_time": {
+      "elapsed_seconds": [
+        6.703815900022164,
+        6.651741000008769,
+        6.576057600002969,
+        6.878950899990741,
+        6.898180699994555
+      ],
+      "peak_resident_bytes": [
+        200642560,
+        200671232,
+        200486912,
+        200364032,
+        200204288
+      ],
+      "median_elapsed_seconds": 6.703815900022164,
+      "median_peak_resident_bytes": 200486912
+    },
+    "BM_csv_parser_checksum_all_8col/12/real_time": {
+      "elapsed_seconds": [
+        5.63727989999461,
+        5.58845250000013,
+        5.658260299998801,
+        5.587629299989203,
+        5.582873300008941
+      ],
+      "peak_resident_bytes": [
+        538374144,
+        538238976,
+        538591232,
+        538148864,
+        538259456
+      ],
+      "median_elapsed_seconds": 5.58845250000013,
+      "median_peak_resident_bytes": 538259456
+    },
+    "BM_strasser_checksum_all_8col/real_time": {
+      "elapsed_seconds": [
+        7.598380600014934,
+        7.235931499977596,
+        7.272033999994164,
+        7.211683400004404,
+        7.187912399997003
+      ],
+      "peak_resident_bytes": [
+        8531968,
+        8523776,
+        8527872,
+        8527872,
+        8523776
+      ],
+      "median_elapsed_seconds": 7.235931499977596,
+      "median_peak_resident_bytes": 8527872
+    },
+    "BM_rust_csv_checksum_all_8col/real_time": {
+      "elapsed_seconds": [
+        6.3635242000164,
+        6.2226513999921735,
+        6.503153500001645,
+        6.229840499989223,
+        6.329570900008548
+      ],
+      "peak_resident_bytes": [
+        6111232,
+        6082560,
+        6103040,
+        6098944,
+        6098944
+      ],
+      "median_elapsed_seconds": 6.329570900008548,
+      "median_peak_resident_bytes": 6098944
+    },
+    "BM_glaze_checksum_all_8col/real_time": {
+      "elapsed_seconds": [
+        15.800358900014544,
+        15.441459399997257,
+        15.320250399992801,
+        15.237765500001842,
+        15.239882599998964
+      ],
+      "peak_resident_bytes": [
+        2191691776,
+        2191683584,
+        2191699968,
+        2191699968,
+        2191691776
+      ],
+      "median_elapsed_seconds": 15.320250399992801,
+      "median_peak_resident_bytes": 2191691776
+    },
+    "BM_rapidcsv_checksum_all_8col/real_time": {
+      "elapsed_seconds": [
+        26.340219399979105,
+        26.125524400005816,
+        25.01693010001327,
+        24.831905099999858,
+        24.53334460000042
+      ],
+      "peak_resident_bytes": [
+        9110667264,
+        9110761472,
+        9110736896,
+        9110650880,
+        9110626304
+      ],
+      "median_elapsed_seconds": 25.01693010001327,
+      "median_peak_resident_bytes": 9110667264
+    }
+  }
+}
