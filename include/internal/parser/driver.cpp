@@ -110,6 +110,7 @@ namespace csv {
         }
 
         void CSVParserDriverBase::consume_window(size_t consumed, bool refill) {
+            resume_bound_ = false;
             window_.bytes.remove_prefix(consumed);
             window_.offset += consumed;
             if (window_.exhausted && (window_.bytes.empty() || refill)) {
@@ -162,9 +163,14 @@ namespace csv {
         }
 
         bool CSVParserDriverBase::next_bound(size_t bytes, BoundRowSink& sink) {
-            return read_bound_window(bytes, [&](const CSVSourceWindow& window) {
-                return parse_orchestrator_->parse_bound(window, sink, error_);
+            const bool produced = read_bound_window(bytes, [&](const CSVSourceWindow& window) {
+                const bool resume = resume_bound_;
+                // If the sink throws, retry from the driver's last completed record.
+                resume_bound_ = false;
+                return parse_orchestrator_->parse_bound(window, sink, resume, error_);
             }, true);
+            resume_bound_ = produced && !refill_window_;
+            return produced;
         }
 
 #if CSV_ENABLE_THREADS
@@ -187,6 +193,7 @@ namespace csv {
             window_.offset = offset;
             eof_ = false;
             refill_window_ = false;
+            resume_bound_ = false;
             parse_orchestrator_->reset_with_initial_state({});
         }
 #endif

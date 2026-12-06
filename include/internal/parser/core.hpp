@@ -462,13 +462,20 @@ namespace csv {
             ) {
                 this->set_output(output);
                 this->prepare_chunk(chunk, std::move(owner), options);
-                if (max_rows != 0) {
-                    this->parse<true>(max_rows);
-                    if (source_exhausted && max_rows != 0) {
-                        this->finish_eof();
-                    }
+                return this->parse_prepared_prefix(options.initial_state, max_rows, source_exhausted);
+            }
+
+            /** Resume at a completed record boundary in the same chunk, reporting offsets relative to that boundary. */
+            ParserChunkResult resume_prefix(RowSink& output, bool source_exhausted) {
+                this->set_output(output);
+                const size_t previous_row_start = this->row_start_;
+                this->first_row_raw_end_ = ParserChunkResult::no_row;
+                auto result = this->parse_prepared_prefix(this->current_dfa_state(), 1, source_exhausted);
+                result.complete_prefix_length -= previous_row_start;
+                if (result.first_row_raw_end != ParserChunkResult::no_row) {
+                    result.first_row_raw_end -= previous_row_start;
                 }
-                return this->finish_parse(options.initial_state);
+                return result;
             }
 
         protected:
@@ -767,6 +774,18 @@ namespace csv {
                 size_t remaining_rows = 0;
                 this->parse<false>(remaining_rows);
                 return this->finish_parse(options.initial_state);
+            }
+
+            ParserChunkResult parse_prepared_prefix(
+                ParserDFAState start_state, size_t max_rows, bool source_exhausted
+            ) {
+                if (max_rows != 0) {
+                    this->parse<true>(max_rows);
+                    if (source_exhausted && max_rows != 0) {
+                        this->finish_eof();
+                    }
+                }
+                return this->finish_parse(start_state);
             }
 
             ParserDFAState current_dfa_state() const noexcept {

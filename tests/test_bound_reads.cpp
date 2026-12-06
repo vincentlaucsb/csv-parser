@@ -1,5 +1,7 @@
 #include "shared/explicit_error_helpers.hpp"
 #include "shared/non_seekable_stream.hpp"
+#include "internal/parser/mmap.hpp"
+#include "internal/parser/stream.hpp"
 
 #include <array>
 #include <limits>
@@ -625,4 +627,166 @@ TEST_CASE("Lookahead counts filtered records in bound conversion errors", "[boun
             CHECK_FALSE(reader.try_has_next_row(error));
             CHECK(error.code == CSVErrorCode::ConversionFailed);
         });
+}
+
+namespace {
+    constexpr int numbered_rows = 500000;
+    constexpr int first_numbered_id = 8;
+
+    void append_split_row(std::string& input, const char* id, const char* quantity, size_t boundary) {
+        input += id;
+        input += ',';
+        const std::string end = std::string(",") + quantity + "\r\n";
+        input.append(boundary + 1 - input.size() - end.size(), 'x');
+        input += end;
+    }
+
+    std::string make_bound_resume_input() {
+        std::string input = "\xef\xbb\xbfid,note,quantity\r\n"
+            "1,first,11\r\n2,\"two\n\"\"quoted\",22\r\n";
+        // Put CR at the end of the mapped head and at the end of the first
+        // stream window. Each following LF must be skipped exactly once.
+        append_split_row(input, "3", "33", internals::CSV_HEAD_PREVIEW_SIZE);
+        append_split_row(input, "4", "44", internals::CSV_CHUNK_SIZE_DEFAULT);
+        for (int i = 0; i < numbered_rows; ++i) {
+            input += std::to_string(first_numbered_id + i) + ",padding,55\r\n";
+        }
+        input += "6,peek,66\r\n7,last,77";
+        return input;
+    }
+
+    void check_bound_resume(CSVReader& reader, CSVError& error) {
+        int id = -1;
+        std::string note;
+        auto named = reader.try_bind_columns(error, column("note", note), column("id", id));
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(named, error));
+        CHECK(id == 1);
+        CHECK(note == "first");
+
+        CSVReader moved(std::move(reader));
+        REQUIRE(moved.try_read_row(named, error));
+        CHECK(id == 2);
+        CHECK(note == "two\n\"quoted");
+
+        int quantity = -1;
+        auto sparse = moved.try_bind_columns(error, column(0, id), column(2, quantity));
+        REQUIRE_FALSE(error);
+        for (int expected : {3, 4}) {
+            REQUIRE(moved.try_read_row(sparse, error));
+            CHECK(id == expected);
+            CHECK(quantity == expected * 11);
+        }
+        for (int expected = first_numbered_id; expected < first_numbered_id + numbered_rows; ++expected) {
+            if (!moved.try_read_row(sparse, error) || id != expected || quantity != 55) {
+                CAPTURE(expected, id, quantity, error.message());
+                FAIL("Bound read did not return the expected record");
+            }
+        }
+
+        REQUIRE(moved.try_has_next_row(error));
+        REQUIRE(moved.try_has_next_row(error));
+        CSVRow row;
+        REQUIRE(moved.try_read_row(row, error));
+        CHECK(row.try_field(1, error).get_sv() == "peek");
+        REQUIRE(moved.try_read_row(sparse, error));
+        CHECK(id == 7);
+        CHECK(quantity == 77);
+        CHECK_FALSE(moved.try_read_row(sparse, error));
+        CHECK_FALSE(error);
+        CHECK(moved.n_rows() == numbered_rows + 6);
+    }
+
+    using namespace csv::internals::parser;
+
+#if CSV_EXCEPTIONS_ENABLED
+    struct InterruptedRow {};
+#endif
+
+    struct BoundRowObservation {
+#if CSV_EXCEPTIONS_ENABLED
+        bool interrupt = false;
+#endif
+        std::string field;
+        size_t offset = 0;
+    };
+
+    BoundRowSink make_observing_sink(const std::vector<size_t>& columns, BoundRowObservation& seen) {
+        return BoundRowSink{columns, &seen, [](void*) {},
+            [](void* context, size_t, csv::string_view field) {
+                static_cast<BoundRowObservation*>(context)->field.assign(field.data(), field.size());
+            },
+            [](void* context, size_t, csv::string_view, size_t offset) {
+                auto& row = *static_cast<BoundRowObservation*>(context);
+                row.offset = offset;
+#if CSV_EXCEPTIONS_ENABLED
+                if (row.interrupt) throw InterruptedRow{};
+#endif
+            }};
+    }
+
+    void check_bound_observation(const BoundRowObservation& seen, const char* expected, size_t offset) {
+        CHECK(seen.field == expected);
+        CHECK(seen.offset == offset);
+    }
+
+    void check_bound_retry(CSVParserDriverBase& driver, BoundRowSink& sink, BoundRowObservation& seen,
+        const char* expected, size_t offset) {
+#if CSV_EXCEPTIONS_ENABLED
+        seen.interrupt = true;
+        REQUIRE_THROWS_AS(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink), InterruptedRow);
+        check_bound_observation(seen, expected, offset);
+        seen.interrupt = false;
+#endif
+        seen.field.clear();
+        seen.offset = 0;
+        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        check_bound_observation(seen, expected, offset);
+    }
+
+    void check_bound_driver_resume(CSVParserDriverBase& driver, const std::string& input) {
+        BoundRowObservation seen;
+        const std::vector<size_t> columns{1};
+        auto sink = make_observing_sink(columns, seen);
+
+        // The small input fits in a single exhausted window. Check that a
+        // sink failure preserves the BOM skip and the resumed row's boundary.
+        check_bound_retry(driver, sink, seen, "first", 3);
+        check_bound_retry(driver, sink, seen, "sec\nond\"", input.find("22,"));
+        // Consume the unterminated last row directly through the retained scanner.
+        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        check_bound_observation(seen, "last", input.find("33,"));
+        CHECK_FALSE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        CHECK_FALSE(driver.error());
+    }
+}
+
+TEST_CASE("Serial bound reads resume within and across source windows", "[bound_reads]") {
+    CSVFormat format;
+    format.header_row(0).threading(false).variable_columns(VariableColumnPolicy::THROW);
+    for_bound_sources(make_bound_resume_input(), format, check_bound_resume);
+}
+
+TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed row at EOF",
+    "[bound_reads]") {
+    CSVFormat format;
+    format.no_header().threading(false);
+    const std::string input = "\xef\xbb\xbf" "11,first\r\n22,\"sec\nond\"\"\"\r\n33,last";
+
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        FileGuard file("tests/data/fake_data/bound_retry.csv");
+        {
+            std::ofstream out(file.filename, std::ios::binary);
+            REQUIRE(out << input);
+        }
+        MmapParser driver(file.filename, format);
+        check_bound_driver_resume(driver, input);
+    }
+#endif
+    SECTION("Non-seekable stream") {
+        NonSeekableStream stream(input);
+        StreamParser<NonSeekableStream> driver(stream, format);
+        check_bound_driver_resume(driver, input);
+    }
 }

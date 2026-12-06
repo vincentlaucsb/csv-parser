@@ -183,7 +183,8 @@ namespace csv {
 
             virtual CSVParseWindowResult parse_header(
                 const CSVSourceWindow&, size_t limit, RowCollection&, CSVError&) = 0;
-            virtual CSVParseWindowResult parse_bound(const CSVSourceWindow&, BoundRowSink&, CSVError&) = 0;
+            virtual CSVParseWindowResult parse_bound(
+                const CSVSourceWindow&, BoundRowSink&, bool resume, CSVError&) = 0;
 #if CSV_ENABLE_THREADS
             virtual CSVParseWindowResult parse_bound_window(
                 const CSVSourceWindow&, size_t, const ParseBoundWindow&, CSVError&) = 0;
@@ -316,6 +317,7 @@ namespace csv {
 #endif
             CSVSourceWindow window_;
             bool refill_window_ = true;
+            bool resume_bound_ = false;
         };
         }
     }

@@ -147,15 +147,32 @@ namespace csv {
             }
 
             CSVParseWindowResult parse_bound(const CSVSourceWindow& window,
-                BoundRowSink& sink, CSVError& error) override {
+                BoundRowSink& sink, bool resume, CSVError& error) override {
+                if (resume) {
+                    const auto result = bound_scanner_->resume_prefix(sink, window.exhausted);
+                    note_linefeed(result, window.bytes.size());
+                    return window_result(result.complete_prefix_length, 0);
+                }
+                if (!bound_scanner_) bound_scanner_.reset(new BoundScanner(parse_flags_, ws_flags_));
+#if CSV_EXCEPTIONS_ENABLED
+                const bool checked_bom = bom_scanned_;
+                const bool pending_linefeed = pending_linefeed_;
+#endif
                 const size_t skip = scan_window_prefix(window.bytes, error);
                 if (error) return {};
-                if (!bound_scanner_) bound_scanner_.reset(new BoundScanner(parse_flags_, ws_flags_));
                 const auto chunk = window.bytes.substr(skip);
-                const auto result = bound_scanner_->parse_prefix(chunk, {}, sink,
-                    ParserChunkOptions({}, window.offset + skip), 1, window.exhausted);
-                note_linefeed(result, chunk.size());
-                return window_result(result.complete_prefix_length, skip);
+                CSV_TRY {
+                    const auto result = bound_scanner_->parse_prefix(chunk, {}, sink,
+                        ParserChunkOptions({}, window.offset + skip), 1, window.exhausted);
+                    note_linefeed(result, chunk.size());
+                    return window_result(result.complete_prefix_length, skip);
+                }
+                CSV_CATCH((...), {
+                    // The driver did not advance past the BOM or split CRLF.
+                    bom_scanned_ = checked_bom;
+                    pending_linefeed_ = pending_linefeed;
+                    throw;
+                })
             }
 
 #if CSV_ENABLE_THREADS
