@@ -4,9 +4,49 @@
 #include "internal/parser/stream.hpp"
 
 #include <array>
+#include <deque>
 #include <limits>
 
 using namespace csv;
+
+namespace {
+    struct TypedTrade {
+        std::string symbol;
+        int quantity;
+        double price;
+    };
+
+    struct TypedNote {
+        csv::string_view note;
+        int quantity;
+    };
+
+#ifdef CSV_HAS_REFLECTION
+    struct ReflectedTypedTrade {
+        std::string symbol;
+        int quantity;
+        double price;
+    };
+#endif
+}
+
+template<>
+struct csv::record_traits<TypedTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("ticker", &TypedTrade::symbol),
+            csv::column("price", &TypedTrade::price),
+            csv::column(2, &TypedTrade::quantity));
+    }
+};
+
+template<>
+struct csv::record_traits<TypedNote> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("note", &TypedNote::note), csv::column("quantity", &TypedNote::quantity));
+    }
+};
 
 namespace {
     template<class Validate>
@@ -332,7 +372,7 @@ TEST_CASE("Speculative bound reads repair physical column numbering inside a ski
 }
 
 TEST_CASE("Detached ordinary rows survive a reader move, lookahead, and bound reads",
-    "[bound_reads][speculative]") {
+    "[bound_reads][typed_reads][speculative]") {
     CSVFormat format;
     format.header_row(0).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     CSVError error;
@@ -361,8 +401,13 @@ TEST_CASE("Detached ordinary rows survive a reader move, lookahead, and bound re
         CHECK(id == ordinary_rows);
         CHECK(quantity == ordinary_rows + 1000000);
 
+        TypedNote typed{};
+        REQUIRE(moved.try_read_row(typed, error));
+        CHECK(typed.note == "normal padding across the input window");
+        CHECK(typed.quantity == ordinary_rows + 1000001);
+
         std::vector<CSVRow> rows;
-        int expected = ordinary_rows + 1;
+        int expected = ordinary_rows + 2;
         while (expected < bound_row_count) {
             const auto count = static_cast<size_t>((std::min)(4096, bound_row_count - expected));
             REQUIRE(moved.try_read_chunk(rows, count, error));
@@ -790,3 +835,229 @@ TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed 
         check_bound_driver_resume(driver, input);
     }
 }
+
+namespace {
+    const char typed_trade_input[] = "price,ticker,quantity,symbol\n"
+        "8.75,\"explicit \"\"first\"\" symbol\",12,reflected first symbol\n"
+        "16.25,explicit second symbol,30,reflected second symbol\n";
+
+    template<class Record>
+    void check_trade(const Record& record, const char* symbol, int quantity, double price) {
+        CHECK(record.symbol == symbol);
+        CHECK(record.quantity == quantity);
+        CHECK(record.price == price);
+    }
+
+    template<class Record>
+    void check_owning_typed_reads(const char* first_symbol, const char* second_symbol) {
+        CSVFormat format;
+        format.threading(false);
+        Record first{};
+        Record second{};
+        for_bound_sources(typed_trade_input, format, [&](CSVReader& reader, CSVError& error) {
+            REQUIRE(reader.try_read_row(first, error));
+            CHECK_FALSE(error);
+#if CSV_EXCEPTIONS_ENABLED
+            REQUIRE(reader.read_row(second));
+#else
+            REQUIRE(reader.try_read_row(second, error));
+            CHECK_FALSE(error);
+#endif
+            error = CSVError(CSVErrorCode::InvalidArgument, "previous failure");
+            CHECK_FALSE(reader.try_read_row(second, error));
+            CHECK_FALSE(error);
+            CHECK(reader.n_rows() == 2);
+        });
+        // The reader and source have already been destroyed.
+        check_trade(first, first_symbol, 12, 8.75);
+        check_trade(second, second_symbol, 30, 16.25);
+    }
+
+#if CSV_EXCEPTIONS_ENABLED
+    template<class Container>
+    void check_typed_container(const char* first_symbol, const char* second_symbol) {
+        Container trades;
+        for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError&) {
+            auto rows = reader.rows<typename Container::value_type>();
+            trades = Container(rows.begin(), rows.end());
+        });
+        REQUIRE(trades.size() == 2);
+        check_trade(trades[0], first_symbol, 12, 8.75);
+        check_trade(trades[1], second_symbol, 30, 16.25);
+    }
+
+    template<class Record>
+    void check_typed_ranges(const char* first_symbol, const char* second_symbol) {
+        SECTION("std::vector") {
+            check_typed_container<std::vector<Record>>(first_symbol, second_symbol);
+        }
+        SECTION("std::deque") {
+            check_typed_container<std::deque<Record>>(first_symbol, second_symbol);
+        }
+        SECTION("Postincrement retains the current value") {
+            for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
+                auto rows = reader.rows<Record>();
+                auto it = rows.begin();
+                REQUIRE(it != rows.end());
+                const auto first = it++;
+                REQUIRE(it != rows.end());
+                check_trade(*it, second_symbol, 30, 16.25);
+                check_trade(*first, first_symbol, 12, 8.75);
+                ++it;
+                CHECK(it == rows.end());
+                CSVRow ordinary;
+                CHECK_FALSE(reader.try_read_row(ordinary, error));
+                CHECK_FALSE(error);
+            });
+        }
+    }
+#endif
+}
+
+TEST_CASE("Typed traits read owning values from reordered columns", "[typed_reads]") {
+    check_owning_typed_reads<TypedTrade>("explicit \"first\" symbol", "explicit second symbol");
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Typed traits support single-pass container construction", "[typed_reads]") {
+    check_typed_ranges<TypedTrade>("explicit \"first\" symbol", "explicit second symbol");
+}
+#endif
+
+#ifdef CSV_HAS_REFLECTION
+TEST_CASE("Reflected typed reads resolve reordered public members by name", "[typed_reads][reflection]") {
+    check_owning_typed_reads<ReflectedTypedTrade>("reflected first symbol", "reflected second symbol");
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Reflected typed reads support single-pass container construction", "[typed_reads][reflection]") {
+    check_typed_ranges<ReflectedTypedTrade>("reflected first symbol", "reflected second symbol");
+}
+#endif
+#endif
+
+TEST_CASE("Typed and ordinary reads share the reader cursor", "[typed_reads]") {
+    for_bound_sources("price,ticker,quantity,symbol\n"
+        "8.75,first,12,ignored\n16.25,ordinary,30,ignored\n32.5,last,40,ignored\n", CSVFormat(),
+        [](CSVReader& reader, CSVError& error) {
+            TypedTrade first{};
+            REQUIRE(reader.try_read_row(first, error));
+            check_trade(first, "first", 12, 8.75);
+
+            REQUIRE(reader.try_has_next_row(error));
+            CHECK(reader.n_rows() == 1);
+            CSVRow ordinary;
+            REQUIRE(reader.try_read_row(ordinary, error));
+            CHECK(ordinary.try_field("ticker", error).get_sv() == "ordinary");
+
+            TypedTrade last{};
+            REQUIRE(reader.try_read_row(last, error));
+            check_trade(last, "last", 40, 32.5);
+            CHECK(reader.n_rows() == 3);
+        });
+}
+
+TEST_CASE("A failed typed conversion leaves the entire record intact", "[typed_reads][explicit_errors]") {
+    for_bound_sources("price,ticker,quantity\n8.75,committed,12\n16.25,replacement,invalid\n",
+        CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            TypedTrade trade{};
+            REQUIRE(reader.try_read_row(trade, error));
+            REQUIRE_FALSE(reader.try_read_row(trade, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message().find("Record 2, column 2") != std::string::npos);
+            CHECK(reader.n_rows() == 1);
+            check_trade(trade, "committed", 12, 8.75);
+
+            CSVRow ordinary;
+            CHECK_FALSE(reader.try_read_row(ordinary, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+        });
+}
+
+TEST_CASE("A failed typed read preserves views through a reader move", "[typed_reads][explicit_errors]") {
+    CSVFormat format;
+    format.threading(false);
+    for_bound_sources("note,quantity\n\"a\"\"b\",27\nreplacement,invalid\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            TypedNote record{};
+            REQUIRE(reader.try_read_row(record, error));
+            REQUIRE(record.note == "a\"b");
+            const auto published = record.note;
+
+            CSVReader moved(std::move(reader));
+            REQUIRE(published == "a\"b");
+            REQUIRE_FALSE(moved.try_read_row(record, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(record.quantity == 27);
+            CHECK(record.note == "a\"b");
+            CHECK(published == "a\"b");
+        });
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Typed postincrement preserves borrowed text", "[typed_reads]") {
+    const std::string first_long(128, 'a');
+    const std::string last_long(128, 'z');
+    for_bound_sources("note,quantity\none,12\ntwo,24\nordinary,36\n" +
+        first_long + ",48\n" + last_long + ",60\n", CSVFormat(),
+        [&](CSVReader& reader, CSVError& error) {
+            auto rows = reader.rows<TypedNote>();
+            auto it = rows.begin();
+            REQUIRE(it != rows.end());
+            CHECK((*it++).note == "one");
+            REQUIRE(it != rows.end());
+            CHECK(it->note == "two");
+
+            CSVRow ordinary;
+            REQUIRE(reader.try_read_row(ordinary, error));
+            CHECK(ordinary.try_field("note", error).get_sv() == "ordinary");
+            const auto second = it++;
+            CHECK(second->note == "two");
+            REQUIRE(it != rows.end());
+            CHECK(it->note == first_long);
+
+            const auto previous = it++;
+            REQUIRE(it != rows.end());
+            CHECK(previous->note == first_long);
+            auto last = it++;
+            CHECK(it == rows.end());
+            CHECK(last->note == last_long);
+
+            CSVReader moved(std::move(reader));
+            TypedNote after_eof{};
+            CHECK_FALSE(moved.try_read_row(after_eof, error));
+            CHECK_FALSE(error);
+            CHECK(previous->note == first_long);
+            CHECK(last->note == last_long);
+        });
+}
+
+TEST_CASE("Failed typed postincrement preserves borrowed text", "[typed_reads]") {
+    for_bound_sources("note,quantity\nkept,12\nreplacement,invalid\n", CSVFormat(),
+        [](CSVReader& reader, CSVError&) {
+            auto rows = reader.rows<TypedNote>();
+            auto it = rows.begin();
+            REQUIRE(it != rows.end());
+            const auto view = it->note;
+            REQUIRE_THROWS_AS(it++, std::runtime_error);
+            CHECK(it->note == "kept");
+            CHECK(it->quantity == 12);
+            CHECK(view == "kept");
+        });
+}
+
+TEST_CASE("Typed iteration throws on malformed data instead of ending early", "[typed_reads]") {
+    for_bound_sources("price,ticker,quantity\n8.75,first,12\n16.25,second,invalid\n", CSVFormat(),
+        [](CSVReader& reader, CSVError& error) {
+            auto rows = reader.rows<TypedTrade>();
+            auto it = rows.begin();
+            REQUIRE(it != rows.end());
+            check_trade(*it, "first", 12, 8.75);
+            REQUIRE_THROWS_AS(++it, std::runtime_error);
+
+            CSVRow ordinary;
+            CHECK_FALSE(reader.try_read_row(ordinary, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+        });
+}
+#endif

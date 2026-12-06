@@ -5,7 +5,7 @@
 This page covers the highest-leverage ETL-oriented APIs in `csv-parser`:
 
 - `csv::CSVReader::read_chunk()`
-- `csv::CSVReader::bind_columns()` and bound `read_row()`
+- `csv::CSVReader::read_row(T&)`, `rows<T>()`, and `bind_columns()`
 - `csv::DataFrame`
 - `csv::DataFrameExecutor`
 - `csv::chunk_parallel_apply()`
@@ -13,6 +13,54 @@ This page covers the highest-leverage ETL-oriented APIs in `csv-parser`:
 The library supports both low-level batch control and a higher-level chunked
 parallel helper. Which one you choose mainly depends on whether you need to
 mutate a batch before analysis.
+
+## Reading typed records
+
+`reader.read_row(trade)` fills an existing record. `reader.rows<Trade>()`
+uses the same mapping and can feed any container with an input-iterator
+constructor. The [README Quick Start](https://github.com/vincentlaucsb/csv-parser#quick-start)
+shows both forms with a `Trade` whose `symbol` is an owning `std::string`.
+
+In C++11 and later, specialize `csv::record_traits<Trade>` and provide a
+`template<class Bind> static void columns(Bind bind)` member. Call `bind`
+once with the columns to map. Use `csv::column("price", &Trade::price)` to
+select by header or `csv::column(0, &Trade::price)` to select by physical
+position. Members omitted from the mapping keep their values in an existing
+destination. With C++26 reflection enabled in the compiler and standard
+library, an unspecialized record maps its public direct data members by name.
+Use an explicit specialization to map a vendor header such as
+`csv::column("Unit Price ($)", &Trade::price)` or to select a subset of members.
+
+`rows<Trade>()` is single-pass and requires a default-constructible, copyable
+record. Keep the reader alive while using the range or its iterators. Starting
+or advancing the range consumes a row from the same cursor used by direct,
+explicitly bound, and ordinary reads. In exception-enabled builds the iterator
+propagates read and conversion failures to the caller.
+
+In any build, including builds without exceptions, use the checked overload
+with a reader opened successfully for the same `Trade` mapping.
+
+```cpp
+csv::CSVError error;
+Trade trade{};
+while (reader.try_read_row(trade, error)) {
+    // Process trade.
+}
+if (error) {
+    std::cerr << error.message() << '\n';
+}
+```
+
+A false result with a clear error means EOF. EOF and CSV errors preserve the
+destination. `rows<Trade>()` and `read_row(trade)` require exceptions to be
+enabled. See @ref no_exceptions for checked reader creation.
+
+Members of type `csv::string_view` borrow bytes from the reader. The next
+successful direct typed read, including an iterator advance, can invalidate
+those views. In `*it++`, the borrowed text refers to the previous record and
+stays valid until the following successful direct typed read. Destroying the
+reader state also invalidates the views. Use owning strings for records retained
+across reads, including records collected in a vector or deque.
 
 ## Reading selected columns into variables
 

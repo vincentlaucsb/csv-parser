@@ -45,17 +45,84 @@
 
 ## Quick Start
 
+These examples use `trades.csv`. The file puts `price` first.
+
+```csv
+price,symbol,quantity
+189.25,AAPL,10
+422.50,MSFT,5
+```
+
+Read ordinary rows and look up fields by column name.
+
 ```cpp
 #include "csv.hpp"
 #include <iostream>
 
 int main() {
-    csv::CSVReader reader("data.csv");
+    csv::CSVReader reader("trades.csv");
     for (const auto& row : reader) {
-        std::cout << row["column"].get<>() << '\n';
+        std::cout << row["symbol"].get<>() << '\n';
     }
 }
 ```
+
+Read into your own type with `read_row(trade)`, or use `rows<Trade>()` to
+construct a container. In C++11 and later, `csv::record_traits` maps each
+member to a CSV header by name, so the file can put its columns in any order.
+
+```cpp
+#include "csv.hpp"
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Trade {
+    std::string symbol;
+    int quantity;
+    double price;
+};
+
+template<>
+struct csv::record_traits<Trade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("symbol", &Trade::symbol),
+             csv::column("quantity", &Trade::quantity),
+             csv::column("price", &Trade::price));
+    }
+};
+
+int main() {
+    csv::CSVReader reader("trades.csv");
+    auto rows = reader.rows<Trade>();
+    std::vector<Trade> trades(rows.begin(), rows.end());
+
+    for (const Trade& trade : trades) {
+        std::cout << trade.symbol << ' ' << trade.quantity << ' '
+                  << trade.price << '\n';
+    }
+}
+```
+
+For a deque, include `<deque>` and replace the vector declaration with
+`std::deque<Trade> trades(rows.begin(), rows.end());`.
+
+To process one trade at a time, replace the code after creating `reader` with
+a loop using the same `Trade` mapping.
+
+```cpp
+Trade trade{};
+while (reader.read_row(trade)) {
+    std::cout << trade.symbol << '\n';
+}
+```
+
+With C++26 reflection enabled in the compiler and standard library, you can
+omit the specialization. The reader matches public direct data members to
+headers by name by default. An explicit `record_traits` specialization takes
+precedence. For checked reads, including builds without exceptions, use
+`reader.try_read_row(trade, error)`. See the [ETL guide](docs/source/high_performance_etl.md#reading-typed-records).
 
 ## Motivation
 I wanted a CSV library that was fast and reliable without forcing you into either:
@@ -400,30 +467,18 @@ for (const auto& row : reader) {
 
 ### Reading Into Typed Fields
 
-Bind selected CSV columns directly to variables or struct members when you
-know the destination types. This example works in C++11 and later.
+Use the [Quick Start](#quick-start) to read whole records into a mapped struct.
+To bind selected CSV columns to specific variables or members of an existing
+object, use `bind_columns()`. For example, with the `Trade` type from the
+Quick Start, you can read just `symbol` and `price` in C++11 and later.
 
 ```cpp
-#include <csv.hpp>
-#include <iostream>
-#include <string>
-
-struct Trade {
-    std::string symbol;
-    int quantity;
-    double price;
-};
-
-int main() {
-    csv::CSVReader reader("trades.csv");
-    Trade trade{};
-    auto binding = reader.bind_columns(csv::column("symbol", trade.symbol),
-                                       csv::column("quantity", trade.quantity),
-                                       csv::column("Unit Price ($)", trade.price));
-    while (reader.read_row(binding)) {
-        std::cout << trade.symbol << ' ' << trade.quantity << ' '
-                  << trade.price << '\n';
-    }
+csv::CSVReader reader("trades.csv");
+Trade trade{};
+auto binding = reader.bind_columns(csv::column("symbol", trade.symbol),
+                                   csv::column("price", trade.price));
+while (reader.read_row(binding)) {
+    std::cout << trade.symbol << ' ' << trade.price << '\n';
 }
 ```
 

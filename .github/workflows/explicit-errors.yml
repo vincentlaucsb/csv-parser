@@ -128,3 +128,52 @@ jobs:
         run: |
           cl /nologo /std:c++20 /EHs-c- /D_HAS_EXCEPTIONS=0 /DCSV_TEST_EXCEPTIONS=0 /DCSV_TEST_CXX_STANDARD=20 /DCSV_ENABLE_THREADS=1 /I build\error-api\single_include_generated tests\compatibility\explicit_errors\smoke.cpp tests\compatibility\explicit_errors\second.cpp tests\compatibility\explicit_errors\error_storage.cpp /Fe:build\error-api\standalone.exe /Fo:build\error-api\
           build\error-api\standalone.exe
+
+  reflection:
+    needs: header-distribution
+    name: GCC 16.2.0 C++26 reflection
+    runs-on: ubuntu-24.04
+    container: gcc:16.2.0-trixie
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Download optimized header
+        uses: actions/download-artifact@v5
+        with:
+          name: optimized-csv-header
+          path: build/distribution
+
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Build linked reflection tests and prepare the generated header
+        run: |
+          # Compiler detection also needs C++26 when -freflection is enabled.
+          cmake -S . -B build/reflection -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_CXX_FLAGS="-std=c++26 -freflection" \
+            -DCSV_CXX_STANDARD=26 \
+            -DCSV_BUILD_PROGRAMS=OFF \
+            -DCSV_SINGLE_HEADER_PREGENERATED_HEADER="$PWD/build/distribution/csv.hpp"
+          cmake --build build/reflection --target generate_single_header csv_test --parallel 2
+
+      - name: Run reflected filename and stream tests
+        run: ./build/reflection/tests/csv_test '[typed_reads][reflection]' --durations yes
+
+      - name: Build and run the standalone reflection consumer
+        run: |
+          g++ -std=c++26 -freflection -pthread \
+            -DCSV_ENABLE_THREADS=1 -DCSV_TEST_EXCEPTIONS=1 \
+            -DCSV_TEST_CXX_STANDARD=26 -DCSV_TEST_EXPECT_REFLECTION=1 \
+            -I build/reflection/single_include_generated \
+            tests/compatibility/explicit_errors/smoke.cpp \
+            tests/compatibility/explicit_errors/second.cpp \
+            tests/compatibility/explicit_errors/error_storage.cpp \
+            -o build/reflection/standalone
+          ./build/reflection/standalone

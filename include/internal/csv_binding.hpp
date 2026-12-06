@@ -23,14 +23,68 @@
 namespace csv {
     template<class... T> class CSVBinding;
 
+    /** Specialize for a record read directly by CSVReader.
+     *
+     *  Define `template<class Bind> static void columns(Bind bind)` and call
+     *  `bind(csv::column("header", &Record::member), ...)` once. A zero-based
+     *  physical column index can replace a header name. Members omitted from
+     *  the mapping keep their current values.
+     */
+    template<class Record> struct record_traits;
+
     namespace internals {
-        template<class T>
-        struct ColumnBinding {
+        struct ColumnSelection {
             size_t index;
-            T* destination;
             std::string name;
             bool named;
+
+            bool resolve(const ColNames& schema, size_t& physical, CSVError& error) const {
+                physical = index;
+                if (named) {
+                    const int found = schema.index_of(name);
+                    if (found == CSV_NOT_FOUND)
+                        return fail(error, CSVErrorCode::ColumnNotFound,
+                            make_prefixed_message(ERROR_COLUMN_NOT_FOUND, name));
+                    physical = static_cast<size_t>(found);
+                }
+                return true;
+            }
         };
+
+        template<class T>
+        struct ColumnBinding {
+            ColumnSelection selection;
+            T* destination;
+        };
+
+        template<class Record, class T>
+        struct RecordColumn {
+            ColumnSelection selection;
+            T Record::*member;
+        };
+
+        template<class T>
+        struct is_bound_timestamp : std::false_type {};
+
+        template<class Rep, class Period>
+        struct is_bound_timestamp<std::chrono::duration<Rep, Period>> : std::true_type {};
+
+        template<class Duration>
+        struct is_bound_timestamp<std::chrono::time_point<std::chrono::system_clock, Duration>>
+            : std::true_type {};
+
+        template<class T>
+        struct is_record_column_value : std::integral_constant<bool,
+            !std::is_const<T>::value && !std::is_volatile<T>::value &&
+            (std::is_arithmetic<T>::value || std::is_same<T, std::string>::value ||
+                std::is_same<T, csv::string_view>::value || is_bound_timestamp<T>::value)> {};
+
+        template<class Record, class = void>
+        struct has_record_traits : std::false_type {};
+
+        template<class Record>
+        struct has_record_traits<Record, csv::void_t<decltype(sizeof(record_traits<Record>))>>
+            : std::true_type {};
 
         template<class T> T& binding_target(T*);
         template<class T> T& binding_target(ColumnBinding<T>*);
@@ -71,6 +125,16 @@ namespace csv {
             destination = csv::string_view(storage.data(), storage.size());
         }
 
+        template<class T>
+        CSV_FORCE_INLINE T& bound_destination(std::nullptr_t, T* destination) {
+            return *destination;
+        }
+
+        template<class Record, class T>
+        CSV_FORCE_INLINE T& bound_destination(Record* record, T Record::*member) {
+            return record->*member;
+        }
+
         constexpr size_t bound_view_count(std::tuple<>*) { return 0; }
 
         template<class First, class... Rest>
@@ -89,14 +153,27 @@ namespace csv {
     /** Select a zero-based physical column and a destination lvalue. */
     template<class T>
     internals::ColumnBinding<T> column(size_t index, T& destination) {
-        return { index, std::addressof(destination), {}, false };
+        return { { index, {}, false }, std::addressof(destination) };
     }
 
     /** Select a column by name according to the reader's column-name policy. */
     template<class T>
     internals::ColumnBinding<T> column(csv::string_view name, T& destination) {
-        return { 0, std::addressof(destination),
-            name.empty() ? std::string() : std::string(name.data(), name.size()), true };
+        return { { 0, name.empty() ? std::string() : std::string(name.data(), name.size()), true },
+            std::addressof(destination) };
+    }
+
+    /** Select a zero-based physical column for a mapped record member. */
+    template<class Record, class T>
+    internals::RecordColumn<Record, T> column(size_t index, T Record::*member) {
+        return { { index, {}, false }, member };
+    }
+
+    /** Select a named column for a mapped record member. */
+    template<class Record, class T>
+    internals::RecordColumn<Record, T> column(csv::string_view name, T Record::*member) {
+        return { { 0, name.empty() ? std::string() : std::string(name.data(), name.size()), true },
+            member };
     }
 
     /** Reusable mapping from physical CSV columns to destination lvalues.
@@ -211,16 +288,19 @@ namespace csv {
         template<class Value>
         static bool resolve_column(const internals::ColNames& schema, CSVError& error,
             size_t, size_t& index, Value*& destination, const internals::ColumnBinding<Value>& descriptor) {
-            index = descriptor.index;
-            if (descriptor.named) {
-                const int found = schema.index_of(descriptor.name);
-                if (found == CSV_NOT_FOUND)
-                    return internals::fail(error, CSVErrorCode::ColumnNotFound,
-                        internals::make_prefixed_message(internals::ERROR_COLUMN_NOT_FOUND, descriptor.name));
-                index = static_cast<size_t>(found);
-            }
             destination = descriptor.destination;
-            return true;
+            return descriptor.selection.resolve(schema, index, error);
+        }
+
+        template<class Row, class Value>
+        static bool resolve_column(const internals::ColNames& schema, CSVError& error,
+            size_t, size_t& index, Value*&, const internals::RecordColumn<Row, Value>& descriptor) {
+            static_assert(internals::is_record_column_value<Value>::value,
+                "A mapped record member must have a supported mutable field type.");
+            if (!descriptor.member)
+                return internals::fail_static(error, CSVErrorCode::InvalidArgument,
+                    "A record binding requires a non-null member pointer.");
+            return descriptor.selection.resolve(schema, index, error);
         }
 
         template<class Value>
@@ -251,16 +331,18 @@ namespace csv {
             binding.raw_ = raw;
         }
 
-        bool convert_ordinary(size_t record, const CSVRow& row, CSVError& error) {
+        template<class Publish>
+        bool convert_ordinary(size_t record, const CSVRow& row, CSVError& error, const Publish& publish) {
             plan_->begin(staged_);
             staged_.width = row.size();
             const auto& columns = plan_->columns;
             for (size_t slot = 0; slot < columns.size() && columns[slot] < row.size(); ++slot)
                 plan_->field(staged_, slot, row.get_field(columns[slot]));
-            return commit(record, staged_, error);
+            return commit(record, staged_, error, publish);
         }
 
-        bool commit(size_t record, Record& row, CSVError& error) {
+        template<class Publish>
+        bool commit(size_t record, Record& row, CSVError& error, const Publish& publish) {
             // Diagnose the first failing binding argument, regardless of physical order.
             if (plan_->columns.back() >= row.width) {
                 for (size_t i = 0; i < row.failed; ++i) {
@@ -274,30 +356,41 @@ namespace csv {
                 return internals::fail_bound_read(error, CSVErrorCode::ConversionFailed,
                     record, indices_[row.failed], csv_conversion_error_message(row.conversion));
 
-            constexpr size_t views = internals::bound_view_count(static_cast<std::tuple<T...>*>(nullptr));
-            // Heap storage keeps the strings' inline buffers stable when the binding moves.
-            if (views && !published_) published_.reset(new std::string[views]);
-            auto* storage = published_.get();
-            publish<0>(row, storage);
+            publish(row);
             return true;
         }
 
-        template<size_t I>
-        typename std::enable_if<I == sizeof...(T)>::type
-        publish(Record&, std::string*&) {}
+        static constexpr size_t view_count = internals::bound_view_count(static_cast<std::tuple<T...>*>(nullptr));
 
-        template<size_t I>
-        CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T)>::type
-        publish(Record& row, std::string*& storage) {
-            internals::commit_bound_value(*std::get<I>(destinations_), std::get<I>(row.values), storage);
-            publish<I + 1>(row, storage);
+        template<class Target, class Destinations>
+        static CSV_FORCE_INLINE void publish_values(Record& row, std::vector<std::string>* published,
+            Target target, const Destinations& destinations) {
+            // Heap storage keeps the strings' inline buffers stable when the binding or reader moves.
+            std::string* storage = nullptr;
+            if (view_count) {
+                if (published->size() < view_count) published->resize(view_count);
+                storage = published->data();
+            }
+            publish_values<0>(row, storage, target, destinations);
+        }
+
+        template<size_t I, class Target, class Destinations>
+        static typename std::enable_if<I == sizeof...(T)>::type
+        publish_values(Record&, std::string*&, Target, const Destinations&) {}
+
+        template<size_t I, class Target, class Destinations>
+        static CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T)>::type
+        publish_values(Record& row, std::string*& storage, Target target, const Destinations& destinations) {
+            internals::commit_bound_value(internals::bound_destination(target, std::get<I>(destinations)),
+                std::get<I>(row.values), storage);
+            publish_values<I + 1>(row, storage, target, destinations);
         }
 
         internals::ColNamesPtr schema_;
         std::shared_ptr<const Plan> plan_;
         std::array<size_t, sizeof...(T)> indices_{};
         std::tuple<T*...> destinations_{};
-        std::unique_ptr<std::string[]> published_;
+        std::vector<std::string> published_;
         Record staged_{};
         csv::string_view raw_;
     };
@@ -341,6 +434,25 @@ namespace csv {
             return bind_reflected_columns(reader, error, record,
                 std::make_index_sequence<reflected_members<Record>.size()>{}, renames...);
         }
+
+        template<std::meta::info Member>
+        constexpr bool is_reflected_record_column() {
+            using Value = typename [:std::meta::type_of(Member):];
+            return std::meta::is_public(Member) && !std::meta::is_bit_field(Member) &&
+                std::meta::has_identifier(Member) && is_record_column_value<Value>::value;
+        }
+
+        template<class Record, size_t... I>
+        constexpr bool has_reflected_record_columns(std::index_sequence<I...>) {
+            return sizeof...(I) != 0 &&
+                (is_reflected_record_column<reflected_members<Record>[I]>() && ...);
+        }
+
+        template<class Record, class Bind, size_t... I>
+        void bind_inferred_columns(Bind bind, std::index_sequence<I...>) {
+            bind(column(reflected_column_name<reflected_members<Record>[I]>(),
+                &[:reflected_members<Record>[I]:])...);
+        }
     }
 
     /** Override the header used for one member of a reflected record. */
@@ -352,4 +464,42 @@ namespace csv {
             name.empty() ? std::string() : std::string(name.data(), name.size()));
     }
 #endif
+
+    namespace internals {
+        template<class Record>
+        constexpr bool supports_record_read() {
+#ifdef CSV_HAS_REFLECTION
+            if constexpr (!std::is_class_v<Record> || std::is_const_v<Record> ||
+                std::is_volatile_v<Record>) {
+                return false;
+            } else if constexpr (has_record_traits<Record>::value) {
+                return true;
+            } else if constexpr (!requires { sizeof(Record); }) {
+                return false;
+            } else if constexpr (std::is_convertible_v<Record&, CSVRow&>) {
+                // Keep the ordinary CSVRow overload for callers already using it.
+                return false;
+            } else {
+                return has_reflected_record_columns<Record>(
+                    std::make_index_sequence<reflected_members<Record>.size()>{});
+            }
+#else
+            return std::is_class<Record>::value && !std::is_const<Record>::value &&
+                !std::is_volatile<Record>::value && has_record_traits<Record>::value;
+#endif
+        }
+
+        template<class Record, class Bind>
+        void bind_record_columns(Bind bind) {
+#ifdef CSV_HAS_REFLECTION
+            if constexpr (!has_record_traits<Record>::value) {
+                bind_inferred_columns<Record>(bind,
+                    std::make_index_sequence<reflected_members<Record>.size()>{});
+            } else
+#endif
+            {
+                record_traits<Record>::columns(bind);
+            }
+        }
+    }
 }

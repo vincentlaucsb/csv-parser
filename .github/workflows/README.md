@@ -66,6 +66,12 @@ exception-mode and compatibility jobs test the generated header. Generation and
 release publication do not repeat that consumer test matrix or require particular
 functions to stitch, include counts, or namespace counts.
 
+The [explicit error workflow](explicit-errors.yml) also uses GCC 16.2.0 on Linux
+with `-std=c++26 -freflection`. It runs the linked reflection tests for filename
+and stream readers and compiles a multi-translation-unit consumer that requires
+reflection support in the generated header and exercises `std::vector` and
+`std::deque` construction.
+
 Release publication checks out the requested tag, generates once, writes a
 SHA-256 checksum, and uploads the header, checksum and stitching report.
 Documentation uses the same action. The Python package and publishing workflow

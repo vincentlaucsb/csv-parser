@@ -53,7 +53,7 @@ namespace csv {
     public:
         /**
          * An input iterator capable of handling large files.
-         * @note Created by CSVReader::begin() and CSVReader::end().
+         * @note Created by CSVReader::begin() and CSVReader::end(), and by rows().
          *
          * @par Iterating over a file
          * @snippet tests/test_csv_iterator.cpp CSVReader Iterator 1
@@ -68,43 +68,84 @@ namespace csv {
          *       for the full rationale.
          */
 #if CSV_EXCEPTIONS_ENABLED
-        class iterator {
+        template<class T>
+        class row_iterator {
         public:
-            #ifndef DOXYGEN_SHOULD_SKIP_THIS
-            using value_type = CSVRow;
+#ifndef DOXYGEN_SHOULD_SKIP_THIS
+            using value_type = T;
             using difference_type = std::ptrdiff_t;
-            using pointer = CSVRow * ;
-            using reference = CSVRow & ;
+            using pointer = T*;
+            using reference = T&;
             using iterator_category = std::input_iterator_tag;
-            #endif
+#endif
 
-            iterator() = default;
-            iterator(CSVReader* reader) : daddy(reader) {}
-            iterator(CSVReader*, CSVRow&&);
+            row_iterator() = default;
+            row_iterator(CSVReader* reader) : reader_(reader) {}
+            row_iterator(CSVReader* reader, T&& row)
+                : reader_(reader), row_(std::move_if_noexcept(row)) {}
 
-            /** Access the CSVRow held by the iterator */
-            CONSTEXPR_14 reference operator*() { return this->row; }
-            CONSTEXPR_14 reference operator*() const { return const_cast<reference>(this->row); }
+            /** Access the cached row. Advancing the iterator invalidates the reference. */
+            CONSTEXPR_14 reference operator*() { return row_; }
+            CONSTEXPR_14 reference operator*() const { return row_; }
+            CSV_FORCE_INLINE pointer operator->() { return std::addressof(row_); }
+            CSV_FORCE_INLINE pointer operator->() const { return std::addressof(row_); }
 
-            /** Return a pointer to the CSVRow the iterator has stopped at */
-            CONSTEXPR_14 pointer operator->() { return &(this->row); }
-            CONSTEXPR_14 pointer operator->() const { return const_cast<pointer>(&(this->row)); }
-
-            iterator& operator++();   /**< Pre-increment iterator */
-            iterator operator++(int); /**< Post-increment iterator */
-
-            /** Returns true if iterators were constructed from the same CSVReader
-             *  and point to the same row
-             */
-            CONSTEXPR bool operator==(const iterator& other) const noexcept {
-                return (this->daddy == other.daddy) && (this->i == other.i);
+            /** Advance to the next row, fetching it from the reader as needed. */
+            CSV_FORCE_INLINE row_iterator& operator++() {
+                if (!reader_->read_row(row_))
+                    reader_ = nullptr;
+                return *this;
             }
 
-            CONSTEXPR bool operator!=(const iterator& other) const noexcept { return !operator==(other); }
+            /** Advance while returning a copy of the iterator and its previous row.
+             *  A previous row's borrowed text remains valid through this advance.
+             */
+            row_iterator operator++(int) {
+                auto previous = *this;
+                if (internals::supports_record_read<T>() && reader_->record_views_) {
+                    auto& retain = reader_->record_views_->retain_previous;
+                    struct ResetRetention {
+                        bool& retain;
+                        ~ResetRetention() { retain = false; }
+                    } reset{retain};
+                    retain = true;
+                    ++*this;
+                } else {
+                    ++*this;
+                }
+                return previous;
+            }
+
+            CONSTEXPR bool operator==(const row_iterator& other) const noexcept {
+                return reader_ == other.reader_;
+            }
+
+            CONSTEXPR bool operator!=(const row_iterator& other) const noexcept { return !operator==(other); }
         private:
-            CSVReader * daddy = nullptr;  // Pointer to parent
-            CSVRow row;                   // Current row
-            size_t i = 0;               // Index of current row
+            CSVReader* reader_ = nullptr;
+            mutable T row_{};
+        };
+
+        using iterator = row_iterator<CSVRow>;
+
+        /** Single-pass range borrowing a reader and consuming its rows. */
+        template<class T>
+        class row_range {
+        public:
+            explicit row_range(CSVReader& reader) noexcept : reader_(&reader) {}
+
+            row_iterator<T> begin() const {
+                row_iterator<T> first(reader_);
+                ++first;
+                return first;
+            }
+
+            row_iterator<T> end() const noexcept(std::is_nothrow_default_constructible<T>::value) {
+                return {};
+            }
+
+        private:
+            CSVReader* reader_;
         };
 #endif
 
@@ -332,28 +373,12 @@ namespace csv {
          */
         template<class... T>
         bool try_read_row(CSVBinding<T...>& binding, CSVError& error) {
-            error.clear();
             if (!binding.matches(col_names))
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,
                     "This column binding does not belong to the reader.");
-            if (error_) { error = error_; return false; }
-            if (active_plan_.get() != binding.plan_.get()) {
-                CSVRow row;
-                if (read_buffered_row_for_binding(row)) {
-                    if (!binding.convert_ordinary(physical_record_, row, error_)) { error = error_; return false; }
-                    ++_n_rows;
-                    return true;
-                }
-                if (error_) { error = error_; return false; }
-                activate_binding(binding);
-            }
-            const bool ok =
-#if CSV_ENABLE_THREADS
-                active_queue_ ? read_threaded_binding(binding) :
-#endif
-                read_serial_binding(binding);
-            if (!ok) error = error_;
-            return ok;
+            return try_read_binding(binding, error, [&binding](typename CSVBinding<T...>::Record& row) {
+                binding.publish_values(row, &binding.published_, nullptr, binding.destinations_);
+            });
         }
 
 #if CSV_EXCEPTIONS_ENABLED
@@ -364,7 +389,33 @@ namespace csv {
             internals::throw_error(error);
             return read;
         }
+
+        /** Consume the next row into the mapped members of `record`. */
+        template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0>
+        bool read_row(Record& record) {
+            CSVError error;
+            const bool read = try_read_row(record, error);
+            internals::throw_error(error);
+            return read;
+        }
 #endif
+
+        /** Consume the next row into the mapped members of `record`.
+         *
+         *  Specialize csv::record_traits to map members. With C++26 reflection
+         *  enabled, a record without a specialization maps its direct data members
+         *  by name. All of those members must be writable public fields of supported
+         *  types. Returns false with a clear error at ordinary EOF.
+         *  Failure and EOF preserve the destination. String views published by
+         *  this overload stay valid until the next successful direct record read
+         *  from this reader or until its state is destroyed.
+         */
+        template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0>
+        bool try_read_row(Record& record, CSVError& error) {
+            if ((!record_binding_ || record_binding_->type != record_type<Record>()) &&
+                !configure_record_binding<Record>(error)) return false;
+            return record_binding_->read(*this, std::addressof(record), error);
+        }
 
         /** Read up to `max_rows` rows into a caller-owned batch buffer.
          *
@@ -389,8 +440,21 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         bool read_chunk(std::vector<CSVRow>& out, size_t max_rows);
+
+        /** Read the first available row and return an iterator positioned on it. */
         iterator begin();
+
+        /** Return the past-the-end iterator. */
         CSV_CONST iterator end() const noexcept;
+
+        /** Consume rows as `T` through a single-pass range. The reader must outlive
+         *  the range and its iterators. Conversion follows the corresponding
+         *  read_row() overload. `T` must be default-constructible and copyable.
+         *  In `*it++`, borrowed text refers to the previous record and remains valid
+         *  until the next successful direct record read or until reader state is destroyed.
+         */
+        template<class T = CSVRow>
+        row_range<T> rows() & noexcept { return row_range<T>(*this); }
 #endif
         /** Clear out and read a batch. Failure may leave a successfully consumed prefix.
          *  max_rows must be nonzero. Inspect error even when out contains rows.
@@ -512,12 +576,122 @@ namespace csv {
         std::shared_ptr<void> active_queue_;
         bool (*next_offset_)(void*, size_t&) = nullptr;
         size_t physical_record_ = 0;
+        struct RecordBinding {
+            explicit RecordBinding(const void* record_type) : type(record_type) {}
+            virtual ~RecordBinding() = default;
+            virtual bool read(CSVReader&, void*, CSVError&) = 0;
+            const void* const type;
+        };
+
+        // Retain only the last implicit mapping. Published views survive a change
+        // of mapping until a new direct record is successfully published.
+        std::unique_ptr<RecordBinding> record_binding_;
+        struct RecordViews {
+            std::vector<std::string> current;
+            std::vector<std::string> previous;
+            bool retain_previous = false;
+        };
+        std::unique_ptr<RecordViews> record_views_;
+
+        template<class Record>
+        static const void* record_type() noexcept {
+            static char identity;
+            return &identity;
+        }
+
+        template<class Row, class... T>
+        struct TypedRecordBinding final : RecordBinding {
+            explicit TypedRecordBinding(T Row::*... members)
+                : RecordBinding(record_type<Row>()), members_(members...) {}
+
+            bool read(CSVReader& reader, void* destination, CSVError& error) override {
+                return reader.try_read_binding(binding_, error,
+                    [this, &reader, destination](typename CSVBinding<T...>::Record& row) {
+                        std::vector<std::string>* published = nullptr;
+                        constexpr size_t views = CSVBinding<T...>::view_count;
+                        if (views) {
+                            if (!reader.record_views_) reader.record_views_.reset(new RecordViews);
+                            auto& storage = *reader.record_views_;
+                            if (storage.retain_previous) {
+                                // Postfix needs the old bytes through this successful read.
+                                if (storage.previous.size() < views) storage.previous.resize(views);
+                                storage.current.swap(storage.previous);
+                            }
+                            published = &storage.current;
+                        }
+                        binding_.publish_values(row, published, static_cast<Row*>(destination), members_);
+                    });
+            }
+
+            CSVBinding<T...> binding_;
+            std::tuple<T Row::*...> members_;
+        };
+
+        template<class Row>
+        struct RecordBinder {
+            const internals::ColNamesPtr& schema;
+            std::unique_ptr<RecordBinding>& binding;
+            CSVError& error;
+
+            template<class... Owner, class... T>
+            void operator()(const internals::RecordColumn<Owner, T>&... columns) const {
+                if (error) return;
+                if (binding) {
+                    internals::fail_static(error, CSVErrorCode::InvalidArgument,
+                        "A record mapping must bind its columns in one call.");
+                    return;
+                }
+                // The constructor accepts only member pointers implicitly convertible to Row's.
+                std::unique_ptr<TypedRecordBinding<Row, T...>> candidate(
+                    new TypedRecordBinding<Row, T...>(columns.member...));
+                if (candidate->binding_.configure(schema, error, columns...))
+                    binding = std::move(candidate);
+            }
+        };
+
+        template<class Row>
+        bool configure_record_binding(CSVError& error) {
+            error.clear();
+            if (error_) { error = error_; return false; }
+            std::unique_ptr<RecordBinding> candidate;
+            internals::bind_record_columns<Row>(RecordBinder<Row>{col_names, candidate, error});
+            if (error) return false;
+            if (!candidate)
+                return internals::fail_static(error, CSVErrorCode::InvalidArgument,
+                    "A record mapping must bind at least one column.");
+            record_binding_ = std::move(candidate);
+            return true;
+        }
+
         bool accept_width(size_t width, csv::string_view raw);
         CSV_FORCE_INLINE bool matches_nonempty_width(size_t width) const noexcept {
             return width == n_cols && width != 0;
         }
         void finish_bound_read();
         bool read_buffered_row_for_binding(CSVRow& row);
+
+        template<class Binding, class Publish>
+        bool try_read_binding(Binding& binding, CSVError& error, const Publish& publish) {
+            error.clear();
+            if (error_) { error = error_; return false; }
+            if (active_plan_.get() != binding.plan_.get()) {
+                CSVRow row;
+                if (read_buffered_row_for_binding(row)) {
+                    if (!binding.convert_ordinary(physical_record_, row, error_, publish)) { error = error_; return false; }
+                    ++_n_rows;
+                    return true;
+                }
+                if (error_) { error = error_; return false; }
+                activate_binding(binding);
+            }
+            const bool ok =
+#if CSV_ENABLE_THREADS
+                active_queue_ ? read_threaded_binding(binding, publish) :
+#endif
+                read_serial_binding(binding, publish);
+            if (!ok) error = error_;
+            return ok;
+        }
 
 #if CSV_ENABLE_THREADS
         template<class Binding>
@@ -541,8 +715,8 @@ namespace csv {
             active_plan_ = binding.plan_;
         }
 
-        template<class Binding>
-        bool read_serial_binding(Binding& binding) {
+        template<class Binding, class Publish>
+        bool read_serial_binding(Binding& binding, const Publish& publish) {
             auto sink = binding.serial_sink();
             while (parser->next_bound(_chunk_size, sink)) {
                 ++physical_record_;
@@ -553,7 +727,7 @@ namespace csv {
                         continue;
                     }
                 }
-                if (!binding.commit(physical_record_, binding.staged_, error_)) return false;
+                if (!binding.commit(physical_record_, binding.staged_, error_, publish)) return false;
                 ++_n_rows;
                 return true;
             }
@@ -562,8 +736,8 @@ namespace csv {
         }
 
 #if CSV_ENABLE_THREADS
-        template<class Binding>
-        bool read_threaded_binding(Binding& binding) {
+        template<class Binding, class Publish>
+        bool read_threaded_binding(Binding& binding, const Publish& publish) {
             auto& queue = *static_cast<BoundQueue<Binding>*>(active_queue_.get());
             for (;;) {
                 while (!queue.has_rows()) {
@@ -583,7 +757,7 @@ namespace csv {
                         continue;
                     }
                 }
-                if (!binding.commit(physical_record_, row, error_)) return false;
+                if (!binding.commit(physical_record_, row, error_, publish)) return false;
                 ++_n_rows;
                 return true;
             }
@@ -634,6 +808,8 @@ namespace csv {
             active_queue_ = std::move(other.active_queue_);
             next_offset_ = other.next_offset_;
             physical_record_ = other.physical_record_;
+            record_binding_ = std::move(other.record_binding_);
+            record_views_ = std::move(other.record_views_);
             this->_format = std::move(other._format);
             this->error_ = std::move(other.error_);
             this->col_names = std::move(other.col_names);

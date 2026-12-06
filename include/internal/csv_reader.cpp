@@ -123,6 +123,7 @@ namespace csv {
         this->col_names->set_policy(this->_format.get_column_name_policy());
         this->col_names->set_col_names(names);
         this->n_cols = names.size();
+        record_binding_.reset();
     }
 #ifdef _MSC_VER
 #pragma endregion Format and header helpers

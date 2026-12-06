@@ -242,6 +242,15 @@ driver's active input window. The retained window lets a new binding or
 ordinary read resume at the first unread record, including on non-seekable
 streams.
 
+Direct typed reads retain the latest record mapping on `CSVReader` and share
+the bound-read machinery and active queue. The mapping stores member pointers
+and publishes into the destination supplied with each call. Typed iterators
+use direct typed reads and consume the same cursor. Reader-owned storage for
+published views lets them survive mapping changes until the next successful
+direct typed read. Typed postfix increment uses a second publication slot to
+keep the previous record's text alive through the advance. Slots are swapped
+only after conversion succeeds, so failure and EOF preserve the published text.
+
 ## 4. Key Invariants
 
 ### Internal folders map to internal namespaces
