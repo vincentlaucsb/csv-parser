@@ -149,10 +149,10 @@ All benchmarks shown are warm cache runs to focus on parser/CPU performance rath
 
 #### Compared to other libraries
 
-![CSV file to native structs, ranked by throughput for clean, quoted, and multiline input](docs/assets/file-to-native-structs.svg)
+![CSV file to native structs, ranked by throughput on one 2.19 GB quoted file](docs/assets/file-to-native-structs.svg)
 
-Each reader loads 2.5 million records into a vector of native structs. Longer
-bars mean more gigabytes read per second. Results use nine warm-cache Google
+Each reader loads the same **2.19 GB CSV file** into a vector of 25 million
+native structs. Bars show median throughput over nine warm-cache Google
 Benchmark runs on an Intel Core i5-12400. [Measurements and reproduction steps](benchmarks/README.md#file-to-native-structs)
 
 For broader comparison data, including ETL and round-trip workloads against

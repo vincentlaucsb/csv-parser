@@ -179,8 +179,8 @@ payloads because that library does not support quoted line breaks.
 
 ### File to native structs
 
-The top-level README ranks file-to-struct throughput in decimal GB/s within
-each input profile. Each bar is the input byte count divided by the median
+The top-level README ranks file-to-struct throughput on one 2.19 GB CSV in
+decimal GB/s. Each bar is the input byte count divided by the median
 wall time in seconds and by 1,000,000,000. The times come from the
 `csv_parser_multi_pass_bench` Google Benchmark executable.
 
@@ -197,15 +197,41 @@ The Release build used MSVC 19.51 with C++23 for the Glaze-enabled executable,
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
 [`574a9fe`](https://github.com/ben-strasser/fast-cpp-csv-parser/tree/574a9fe4d323ba63416877a4a5fe59088d37aa34).
 
-The graph uses the same three 2.5-million-row files as the standalone comparison.
+The deterministic fixture has **25,000,000 rows and 2,186,286,530 bytes**.
+We chose the standard-width quoted profile by its middle file size at a fixed
+row count. At 2.5 million rows, clean, quoted, and multiline averaged 59, 86,
+and 89 input bytes per record, respectively. The larger quoted file averages
+87 bytes per record and includes commas and doubled quotes in the retained
+string. All four readers can consume it unchanged.
+
 Each case ran once to warm the cache, then nine measured repetitions ran in
-randomized order within each file. The JSON contains every repetition, the
-reported median, and the retained row count. Timing includes file open, parsing,
-string ownership, and reader teardown. It pauses before the vector and its strings
-are destroyed. Strasser's reader ends each record at a physical line break,
-so it has no multiline result. [Clean](results/2500000_rows/clean/native_structs.json)
-· [Quoted](results/2500000_rows/quoted/native_structs.json)
-· [Multiline](results/2500000_rows/multiline/native_structs.json)
+randomized order. Timing includes file open, parsing, string ownership, and
+reader teardown. It pauses before the vector and its strings are destroyed.
+Every configuration returned 25 million rows with the same order-sensitive
+checksum, `2409521572366396405`. The CSV's SHA-256 is
+`142fa31521ff90f758b700f28162ead88445cbc6327dd4a53277779e4cc57637`.
+[Google Benchmark results](results/25000000_rows/quoted/native_structs.json)
+
+| Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
+|---|---:|---:|---:|---:|
+| csv-parser, 12 workers | 4.148 | 0.527 | 0.497–0.547 | 3.7% |
+| csv-parser, 4 workers | 6.159 | 0.355 | 0.320–0.412 | 8.0% |
+| rust-csv, 1 thread | 7.935 | 0.276 | 0.231–0.315 | 11.4% |
+| fast-cpp-csv-parser, 1 thread | 8.130 | 0.269 | 0.233–0.286 | 7.2% |
+| Glaze, 1 thread | 10.350 | 0.211 | 0.195–0.236 | 7.4% |
+| csv-parser, 1 thread | 10.480 | 0.209 | 0.192–0.221 | 4.3% |
+
+Relative run-to-run variation (sample standard deviation of throughput divided
+by its mean) was lower for five of six configurations than in the earlier
+215 MB quoted run. The 12-worker result went from 15.5% to 3.7%. Rust went
+from 7.3% to 11.4%. File size and measurement session both changed.
+
+#### Earlier 2.5-million-row results
+
+The smaller fixtures also measure clean records and quoted fields with embedded
+newlines. Strasser's reader ends each record at a physical line break, so it
+has no multiline result. [Clean](results/2500000_rows/clean/native_structs.json)
+· [Quoted](results/2500000_rows/quoted/native_structs.json) · [Multiline](results/2500000_rows/multiline/native_structs.json)
 
 Median throughput in GB/s, using the full input file size:
 
@@ -218,33 +244,28 @@ Median throughput in GB/s, using the full input file size:
 | Glaze, 1 thread | 0.260 | 0.220 | 0.224 |
 | csv-parser, 1 thread | 0.240 | 0.212 | 0.234 |
 
-To repeat the measurements, generate the CSV files as shown under
-[Reproduce the comparison](#reproduce-the-comparison), then run the following
-from the repository root in PowerShell.
+#### Reproduce the README graph
+
+From the repository root in PowerShell, generate the quoted file and run the
+existing Google Benchmark collection cases.
 
 ```powershell
 cmake -S benchmarks -B build/google-structs -DCSV_BENCH_RUST_CSV=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build/google-structs --config Release --target csv_parser_multi_pass_bench
 $exe = "build/google-structs/Release/csv_parser_multi_pass_bench.exe"
-foreach ($profile in "clean", "quoted", "multiline") {
-    $file = "build/rust-comparison-data/bench_8col_${profile}_2500000_rows_standard.csv"
-    $out = "build/chart-results/$profile"
-    New-Item -ItemType Directory -Force $out | Out-Null
-    $filter = if ($profile -eq "multiline") { "^BM_(csv_parser|rust_csv|glaze)_collect_trade" } else { "collect_trade" }
-    $peers = @("glaze")
-    if ($profile -ne "multiline") { $peers += "strasser" }
-    foreach ($peer in $peers) {
-        & $exe --verify-trade-peer $peer $file
-        if ($LASTEXITCODE -ne 0) { throw "Invalid $peer output on $profile" }
-    }
-    & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x $file | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Warmup failed on $profile" }
-    & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x --benchmark_repetitions=9 `
-      --benchmark_enable_random_interleaving=true --benchmark_display_aggregates_only=true `
-      "--benchmark_context=profile=$profile,input_bytes=$((Get-Item $file).Length),fixture_rows=2500000" `
-      --benchmark_out_format=json "--benchmark_out=$out/native_structs.json" $file
-    if ($LASTEXITCODE -ne 0) { throw "Measurement failed on $profile" }
+$file = "build/rust-comparison-data/bench_8col_quoted_25000000_rows_standard.csv"
+python benchmarks/scripts/generate_8col_dataset.py $file --rows 25000000 --profile quoted --row-shape standard
+foreach ($peer in "glaze", "strasser") {
+    & $exe --verify-trade-peer $peer $file
+    if ($LASTEXITCODE -ne 0) { throw "Invalid $peer output" }
 }
+& $exe --benchmark_filter=collect_trade --benchmark_min_time=1x $file | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Warmup failed" }
+& $exe --benchmark_filter=collect_trade --benchmark_min_time=1x --benchmark_repetitions=9 `
+  --benchmark_enable_random_interleaving=true --benchmark_display_aggregates_only=true `
+  "--benchmark_context=profile=quoted,input_bytes=$((Get-Item $file).Length),fixture_rows=25000000" `
+  --benchmark_out_format=json --benchmark_out=build/native_structs.json $file
+if ($LASTEXITCODE -ne 0) { throw "Measurement failed" }
 ```
 
 To render the graph, build its small C++23 renderer against the svgplot revision
@@ -256,11 +277,19 @@ git clone https://github.com/vincentlaucsb/svgplot.git build/svgplot
 git -C build/svgplot checkout d7790cb59742d68b4907faa4ddaef1f6f152a3f3
 cl /nologo /EHsc /std:c++latest /Ibuild/svgplot/include /Ibuild/svgplot/third_party/svg `
   benchmarks/scripts/render_native_structs_chart.cpp /Fobuild/render_chart.obj /Febuild/render_chart.exe
-python benchmarks/scripts/generate_native_structs_chart.py build/render_chart.exe --results build/chart-results
+python benchmarks/scripts/generate_native_structs_chart.py build/render_chart.exe --results build/native_structs.json
 ```
 
 Omit `--results` to regenerate the README image from the committed Google
-Benchmark JSON. The standalone collection and ID throughput measurements follow.
+Benchmark JSON. To reproduce the checksum for Rust and each C++ worker count,
+build the standalone executables below and use the same 25-million-row file.
+
+```powershell
+benchmarks/rust-csv/target/release/rust-csv-bench.exe collect $file 1
+foreach ($workers in 1, 4, 12) {
+    build/rust-comparison/Release/csv_parser_collection_bench.exe collect $file $workers
+}
+```
 
 ### Standalone workloads
 

@@ -284,16 +284,18 @@ namespace {
             throw std::runtime_error("Trade verification engine was not built: " + std::string(engine));
         }
 
-        const auto baseline = csv_bench::collect_trades(path, csv_bench::trade_collection_format(1), 1);
         const auto peer = collect(path);
+        csv::CSVReader reader(path, csv_bench::trade_collection_format(1));
+        csv_bench::check_workers(reader, 1);
+        auto baseline = reader.rows<csv_bench::Trade>();
         const auto values_match = [](const csv_bench::Trade& lhs, const csv_bench::Trade& rhs) {
-            return lhs.note == rhs.note && lhs.quantity == rhs.quantity && lhs.amount == rhs.amount;
+            return lhs.note == rhs.note && lhs.quantity == rhs.quantity && lhs.amount == rhs.amount &&
+                std::bit_cast<std::uint64_t>(lhs.amount) == std::bit_cast<std::uint64_t>(rhs.amount);
         };
-        const auto checksum = csv_bench::trade_checksum(peer);
-        if (!std::equal(baseline.begin(), baseline.end(), peer.begin(), peer.end(), values_match) ||
-                csv_bench::trade_checksum(baseline) != checksum) {
+        if (!std::equal(baseline.begin(), baseline.end(), peer.begin(), peer.end(), values_match)) {
             throw std::runtime_error("Trade verification failed for " + std::string(engine));
         }
+        const auto checksum = csv_bench::trade_checksum(peer);
         std::cout << "{\"rows\":" << peer.size() << ",\"checksum\":" << checksum << "}\n";
     }
 #endif
