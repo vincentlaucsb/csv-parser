@@ -21,7 +21,7 @@
 
 namespace csv {
     namespace internals {
-        constexpr const int UNINITIALIZED_FIELD = -1;
+        constexpr size_t UNINITIALIZED_FIELD = static_cast<size_t>(-1);
 
         /** Helper constexpr function to initialize an array with all the elements set to value. */
         template<typename OutArray, typename T = typename OutArray::type>
@@ -139,19 +139,25 @@ namespace csv {
         };
 
         struct ParserChunkResult {
+            enum : size_t { no_row = static_cast<size_t>(-1) };
+
             ParserChunkResult() noexcept = default;
             ParserChunkResult(
                 ParserDFAState initial_state,
                 ParserDFAState ending_state,
-                size_t complete_prefix_length
+                size_t complete_prefix_length,
+                size_t first_row_raw_end = no_row
             ) noexcept
                 : initial_state(initial_state),
                   ending_state(ending_state),
-                  complete_prefix_length(complete_prefix_length) {}
+                  complete_prefix_length(complete_prefix_length),
+                  first_row_raw_end(first_row_raw_end) {}
 
             ParserDFAState initial_state;
             ParserDFAState ending_state;
             size_t complete_prefix_length = 0;
+            /** Window-relative end of the first emitted row, excluding its terminator. */
+            size_t first_row_raw_end = no_row;
         };
 
         struct CSVParseWindowResult {
@@ -180,157 +186,26 @@ namespace csv {
          */
         struct PermissiveParsePolicy {
             void begin_chunk(const RawCSVDataPtr&) noexcept {}
-            void begin_row(const CSVRow&) noexcept {}
             void push_field(const RawCSVField&) noexcept {}
             void end_row(const CSVRow&) noexcept {}
         };
 
-        /** Default field policy for the CSVRow path.
-         *
-         *  Owns RawCSVData/RawCSVFieldList setup and appends RawCSVField metadata
-         *  exactly as the historical parser core did.
-         */
-        template<bool EagerClassify = false, bool CompactStorage = false>
-        struct CSVRowFieldPolicy {
-            void begin_chunk(
-                RawCSVDataPtr& data_ptr,
-                RawCSVFieldList*& fields,
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags,
-                bool has_ws_trimming,
-                const ColNamesPtr& col_names
-            ) const {
-                IF_CONSTEXPR (CompactStorage) {
-                    data_ptr = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), PAGE_SIZE);
-                } else {
-                    data_ptr = std::make_shared<RawCSVData>();
-                }
-                data_ptr->parse_flags = parse_flags;
-                data_ptr->ws_flags = ws_flags;
-                data_ptr->has_ws_trimming = has_ws_trimming;
-                data_ptr->col_names = col_names;
-                fields = &(data_ptr->fields);
+        inline size_t compact_doubled_quotes(
+            csv::string_view field,
+            char* out,
+            const ParseFlagMap& parse_flags
+        ) noexcept {
+            size_t length = 0;
+            size_t i = 0;
+            while (i < field.size()) {
+                const bool doubled_quote = parse_flags[field[i] + CHAR_OFFSET] == ParseFlags::QUOTE
+                    && i + 1 < field.size()
+                    && parse_flags[field[i + 1] + CHAR_OFFSET] == ParseFlags::QUOTE;
+                out[length++] = field[i];
+                i += doubled_quote ? 2 : 1;
             }
-
-            const RawCSVField& push_field(
-                RawCSVData& data,
-                RawCSVFieldList& fields,
-                size_t row_start,
-                int field_start,
-                size_t field_length,
-                bool field_has_double_quote
-            ) const {
-                const size_t raw_start = field_start == UNINITIALIZED_FIELD
-                    ? 0
-                    : static_cast<size_t>(field_start);
-                size_t stored_start = raw_start;
-                size_t stored_length = field_length;
-                bool is_realized = false;
-
-                if (field_has_double_quote) {
-                    stored_start = this->append_realized_quoted_field(
-                        data,
-                        row_start + raw_start,
-                        field_length,
-                        stored_length
-                    );
-                    is_realized = true;
-                }
-
-                fields.emplace_back(
-                    stored_start,
-                    stored_length,
-                    is_realized
-                );
-                this->append_scalar(
-                    data,
-                    fields[fields.size() - 1],
-                    row_start,
-                    std::integral_constant<bool, EagerClassify>()
-                );
-                return fields[fields.size() - 1];
-            }
-
-        private:
-            void append_scalar(
-                RawCSVData&,
-                const RawCSVField&,
-                size_t,
-                std::false_type
-            ) const {}
-
-            void append_scalar(
-                RawCSVData& data,
-                const RawCSVField& field,
-                size_t row_start,
-                std::true_type
-            ) const {
-                csv::string_view field_str;
-                if (field.has_realized_storage()) {
-                    field_str = data.quote_arena.view(field.start, field.length);
-                }
-                else {
-                    field_str = csv::string_view(data.data).substr(row_start + field.start, field.length);
-                }
-
-                if (data.has_ws_trimming) {
-                    field_str = internals::get_trimmed(field_str, data.ws_flags);
-                }
-
-                data.field_scalars.emplace_back(internals::classify_field_scalar(field_str));
-            }
-
-            CSVChunkIndex append_realized_quoted_field(
-                RawCSVData& data,
-                size_t field_start,
-                size_t field_length,
-                size_t& realized_length
-            ) const {
-                using internals::ParseFlags;
-
-                const csv::string_view field_str = csv::string_view(data.data).substr(field_start, field_length);
-                // Allocate the original length as an upper bound, then compact doubled
-                // quotes in one pass. Wasting a byte per escaped quote pair is cheaper
-                // than scanning quote-heavy fields twice in the parser hot path.
-                auto allocation = data.quote_arena.allocate_contiguous(field_str.size());
-                char* out = allocation.data;
-                size_t i = 0;
-                while (i < field_str.size()) {
-                    const bool doubled_quote = data.parse_flags[field_str[i] + CHAR_OFFSET] == ParseFlags::QUOTE
-                        && i + 1 < field_str.size()
-                        && data.parse_flags[field_str[i + 1] + CHAR_OFFSET] == ParseFlags::QUOTE;
-                    *(out++) = field_str[i];
-                    i += doubled_quote ? 2 : 1;
-                }
-
-                realized_length = static_cast<size_t>(out - allocation.data);
-                return allocation.offset;
-            }
-        };
-
-        /** Default row policy for the CSVRow path. */
-        struct CSVRowRowPolicy {
-            CSVRow make_initial_row(const RawCSVDataPtr& data_ptr) const {
-                return CSVRow(data_ptr);
-            }
-
-            CSVRow make_next_row(
-                const RawCSVDataPtr& data_ptr,
-                size_t data_pos,
-                size_t fields_size
-            ) const {
-                return CSVRow(data_ptr, data_pos, fields_size);
-            }
-
-            void finalize_row(
-                CSVRow& row,
-                const RawCSVFieldList& fields,
-                size_t raw_end
-            ) const {
-                row.row_length = fields.size() - row.fields_start;
-                row.data_end = raw_end;
-            }
-        };
+            return length;
+        }
 
         inline void csv_push_row(RowCollection& sink, CSVRow&& row) {
             sink.push_back(std::move(row));
@@ -340,11 +215,13 @@ namespace csv {
             sink.push_back(std::move(row));
         }
 
-        inline void csv_append_rows(RowCollection& sink, std::vector<CSVRow>&& rows) {
+        template<class Row>
+        inline void csv_append_rows(internals::ThreadSafeDeque<Row>& sink, std::vector<Row>&& rows) {
             sink.append_rows(std::move(rows));
         }
 
-        inline void csv_append_rows(std::vector<CSVRow>& sink, std::vector<CSVRow>&& rows) {
+        template<class Row>
+        inline void csv_append_rows(std::vector<Row>& sink, std::vector<Row>&& rows) {
             if (rows.empty()) {
                 return;
             }
@@ -355,16 +232,95 @@ namespace csv {
             }
         }
 
-        template<
-            typename RowSink = RowCollection,
-            typename ParsePolicy = PermissiveParsePolicy,
-            typename FieldPolicy = CSVRowFieldPolicy<false>,
-            typename RowPolicy = CSVRowRowPolicy>
-        class CSVParserCore {
+        /** Store the completed fields in chunk-owned storage, then publish a CSVRow view. */
+        template<typename RowSink, bool EagerClassify, typename ParsePolicy, bool CompactStorage = false>
+        class CSVRowOutput {
         public:
-            CSVParserCore() = default;
+            using Sink = RowSink;
 
-            CSVParserCore(
+            void set_output(Sink& output) noexcept { output_ = &output; }
+            Sink& output() noexcept { return *output_; }
+            void release_chunk() noexcept { data_.reset(); }
+
+            void begin_chunk(
+                csv::string_view bytes,
+                std::shared_ptr<void> owner,
+                size_t source_start,
+                const ParseFlagMap& parse_flags,
+                const WhitespaceMap& ws_flags,
+                bool has_ws_trimming,
+                const ColNamesPtr& col_names
+            ) {
+                IF_CONSTEXPR (CompactStorage) {
+                    data_ = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), PAGE_SIZE);
+                } else {
+                    data_ = std::make_shared<RawCSVData>();
+                }
+                data_->parse_flags = parse_flags;
+                data_->ws_flags = ws_flags;
+                data_->has_ws_trimming = has_ws_trimming;
+                data_->col_names = col_names;
+                data_->_data = std::move(owner);
+                data_->data = bytes;
+                data_->source_start = source_start;
+                data_->fields.reserve_for_source_size(bytes.size());
+                IF_CONSTEXPR (EagerClassify) {
+                    data_->field_scalars.reserve_for_source_size(bytes.size());
+                }
+                data_->quote_arena.reserve_for_source_size(bytes.size());
+                policy_.begin_chunk(data_);
+            }
+
+            void push_field(size_t row_start, size_t, size_t field_start, size_t length, bool doubled_quote) {
+                if (doubled_quote) {
+                    // Allocate the original length as an upper bound, then compact doubled
+                    // quotes in one pass. Wasting a byte per escaped quote pair is cheaper
+                    // than scanning quote-heavy fields twice in the parser hot path.
+                    const auto field = csv::string_view(data_->data).substr(row_start + field_start, length);
+                    const auto allocation = data_->quote_arena.allocate_contiguous(length);
+                    length = compact_doubled_quotes(field, allocation.data, data_->parse_flags);
+                    field_start = allocation.offset;
+                }
+                auto& fields = data_->fields;
+                fields.emplace_back(field_start, length, doubled_quote);
+                const auto& stored = fields[fields.size() - 1];
+                IF_CONSTEXPR (EagerClassify) {
+                    const auto text = doubled_quote
+                        ? data_->quote_arena.view(stored.start, stored.length)
+                        : csv::string_view(data_->data).substr(row_start + stored.start, stored.length);
+                    data_->field_scalars.emplace_back(classify_field_scalar(
+                        data_->has_ws_trimming ? get_trimmed(text, data_->ws_flags) : text));
+                }
+                policy_.push_field(stored);
+            }
+
+            void end_row(size_t row_start, size_t raw_end, size_t field_count) {
+                CSVRow row(data_, row_start, data_->fields.size() - field_count, field_count);
+                row.data_end = raw_end;
+                policy_.end_row(row);
+                if (output_) csv_push_row(*output_, std::move(row));
+            }
+
+        private:
+            Sink* output_ = nullptr;
+            RawCSVDataPtr data_;
+            ParsePolicy policy_;
+        };
+
+        /** Shared byte scanner, with synchronous field and record hooks on its output policy.
+         *
+         *  Field offsets are relative to their record, while record offsets are relative
+         *  to the window. The caller keeps the bytes alive through the scan. An
+         *  output policy that publishes views must retain the owner with those results.
+         */
+        template<typename OutputPolicy>
+        class CSVScanner {
+        public:
+            using RowSink = typename OutputPolicy::Sink;
+
+            CSVScanner() = default;
+
+            CSVScanner(
                 const CSVFormat& source_format,
                 const ColNamesPtr& col_names
             ) : col_names_(col_names) {
@@ -377,43 +333,29 @@ namespace csv {
                 has_ws_trimming_ = !source_format.trim_chars.empty();
             }
 
-            CSVParserCore(
+            CSVScanner(
                 const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags
+                const WhitespaceMap& ws_flags,
+                OutputPolicy output_policy = OutputPolicy()
             ) : parse_flags_(parse_flags),
-                ws_flags_(ws_flags) {
+                ws_flags_(ws_flags),
+                output_policy_(std::move(output_policy)) {
                 const char d = internals::infer_delimiter(parse_flags);
                 simd_sentinels_ = SentinelVecs(d, internals::infer_quote_char(parse_flags, d));
                 has_ws_trimming_ = std::any_of(ws_flags.begin(), ws_flags.end(), [](bool b) { return b; });
             }
 
-            CSVParserCore(
+            CSVScanner(
                 const ParseFlagMap& parse_flags,
                 const WhitespaceMap& ws_flags,
                 const ColNamesPtr& col_names
-            ) : CSVParserCore(parse_flags, ws_flags) {
+            ) : CSVScanner(parse_flags, ws_flags) {
                 this->col_names_ = col_names;
             }
 
-            ~CSVParserCore() {}
-
             /** Indicate the last block of data has been parsed. */
             void end_feed() {
-                using internals::ParseFlags;
-
-                bool empty_last_field = this->data_ptr_
-                    && this->data_ptr_->_data
-                    && !this->data_ptr_->data.empty()
-                    && (parse_flag(this->data_ptr_->data.back()) == ParseFlags::DELIMITER
-                        || parse_flag(this->data_ptr_->data.back()) == ParseFlags::QUOTE);
-
-                if (this->field_length_ > 0 || empty_last_field) {
-                    this->push_field();
-                }
-
-                if (this->current_row_.size() > 0) {
-                    this->push_row(this->data_ptr_ ? this->data_ptr_->data.size() : this->current_row_start());
-                }
+                this->finish_eof();
             }
 
             CONSTEXPR_17 ParseFlags parse_flag(const char ch) const noexcept {
@@ -425,12 +367,14 @@ namespace csv {
             }
 
             void set_output(RowSink& output) noexcept {
-                this->output_ = &output;
+                this->output_policy_.set_output(output);
             }
 
             RowSink& output() noexcept {
-                return *this->output_;
+                return this->output_policy_.output();
             }
+
+            OutputPolicy& output_policy() noexcept { return this->output_policy_; }
 
             /** Seed the DFA state for the next parse call. */
             void reset_with_initial_state(ParserDFAState state) noexcept {
@@ -499,12 +443,32 @@ namespace csv {
                 RowSink& output,
                 const ParserChunkOptions& options
             ) {
-                this->output_ = &output;
+                this->set_output(output);
                 return this->parse_prepared_chunk(
                     chunk,
                     std::move(owner),
                     options
                 );
+            }
+
+            /** Parse at most max_rows records, including an unterminated record at EOF. */
+            ParserChunkResult parse_prefix(
+                csv::string_view chunk,
+                std::shared_ptr<void> owner,
+                RowSink& output,
+                const ParserChunkOptions& options,
+                size_t max_rows,
+                bool source_exhausted
+            ) {
+                this->set_output(output);
+                this->prepare_chunk(chunk, std::move(owner), options);
+                if (max_rows != 0) {
+                    this->parse<true>(max_rows);
+                    if (source_exhausted && max_rows != 0) {
+                        this->finish_eof();
+                    }
+                }
+                return this->finish_parse(options.initial_state);
             }
 
         protected:
@@ -530,12 +494,7 @@ namespace csv {
 
             /** @name Current Parser State */
             ///@{
-            CSVRow current_row_;
-            RawCSVDataPtr data_ptr_ = nullptr;
             ColNamesPtr col_names_ = nullptr;
-            RawCSVFieldList* fields_ = nullptr;
-            int field_start_ = UNINITIALIZED_FIELD;
-            size_t field_length_ = 0;
 
             /** Precomputed SIMD broadcast vectors for find_next_non_special. */
             SentinelVecs simd_sentinels_;
@@ -544,23 +503,55 @@ namespace csv {
             ParseFlagMap parse_flags_;
             ///@}
 
-            /** Parse the current chunk of data and return the completed-row prefix length. */
-            size_t parse() {
-                using internals::ParseFlags;
+            const WhitespaceMap& whitespace_flags() const noexcept {
+                return this->ws_flags_;
+            }
 
-                const ParserDFAState start_state = this->initial_state_;
-                this->quote_escape_ = start_state.quote_escape;
-                this->pending_quote_ = start_state.pending_quote;
-                this->pending_linefeed_ = start_state.pending_linefeed;
-                this->data_pos_ = 0;
-                this->current_row_start() = 0;
+        private:
+            /** An array where the (i + 128)th slot determines whether ASCII character i should
+             *  be trimmed.
+             */
+            WhitespaceMap ws_flags_;
 
-                auto& in = this->data_ptr_->data;
+            /** True when at least one whitespace trim character is configured.
+             *  Used to skip trim loops entirely in the common no-trim case.
+             */
+            bool has_ws_trimming_ = false;
+            bool quote_escape_ = false;
+            bool pending_quote_ = false;
+            bool pending_linefeed_ = false;
+            bool field_has_double_quote_ = false;
+            ParserDFAState initial_state_;
+            ParserDFAState ending_state_;
+
+            /** Where we are in the current data block. */
+            size_t data_pos_ = 0;
+
+            csv::string_view bytes_;
+            OutputPolicy output_policy_;
+            size_t row_start_ = 0;
+            size_t field_count_ = 0;
+            size_t first_row_raw_end_ = ParserChunkResult::no_row;
+            size_t field_start_ = UNINITIALIZED_FIELD;
+            size_t field_length_ = 0;
+            bool start_boundary_pending_ = false;
+
+            CONSTEXPR_17 bool ws_flag(const char ch) const noexcept {
+                return ws_flags_.data()[ch + CHAR_OFFSET];
+            }
+
+            template<bool Bounded>
+            void parse(size_t& remaining_rows) {
+                const auto& in = this->bytes_;
 
                 // Resolve any pending state from the previous chunk in speculative parsing
-                this->resolve_pending_linefeed_at_start(in);
-                this->resolve_pending_quote_at_start(in);
+                if (this->start_boundary_pending_) {
+                    this->resolve_pending_linefeed_at_start(in);
+                    this->resolve_pending_quote_at_start(in);
+                    this->start_boundary_pending_ = false;
+                }
 
+                // BEGIN PROTECTED DFA LOOP (checked by csv_parser_dfa_loop)
                 while (this->data_pos_ < in.size()) {
                     const size_t raw_end = this->data_pos_;
                     switch (compound_parse_flag(in[this->data_pos_])) {
@@ -574,6 +565,9 @@ namespace csv {
                             this->pending_linefeed_ = true;
                             this->data_pos_++;
                             this->finish_row(raw_end);
+                            IF_CONSTEXPR (Bounded) {
+                                if (--remaining_rows == 0) return;
+                            }
                             break;
                         }
                         else if (parse_flag(in[this->data_pos_ + 1]) == ParseFlags::NEWLINE) {
@@ -585,6 +579,9 @@ namespace csv {
                     case ParseFlags::NEWLINE:
                         this->data_pos_++;
                         this->finish_row(raw_end);
+                        IF_CONSTEXPR (Bounded) {
+                            if (--remaining_rows == 0) return;
+                        }
                         break;
 
                     case ParseFlags::NOT_SPECIAL:
@@ -594,7 +591,7 @@ namespace csv {
                     case ParseFlags::QUOTE_ESCAPE_QUOTE:
                         if (data_pos_ + 1 == in.size()) {
                             this->pending_quote_ = true;
-                            return this->finish_parse(this->current_row_start());
+                            return;
                         }
                         else if (data_pos_ + 1 < in.size()) {
                             auto next_ch = parse_flag(in[data_pos_ + 1]);
@@ -620,7 +617,7 @@ namespace csv {
                             quote_escape_ = true;
                             data_pos_++;
                             if (field_start_ == UNINITIALIZED_FIELD && data_pos_ < in.size() && !ws_flag(in[data_pos_]))
-                                field_start_ = (int)(data_pos_ - current_row_start());
+                                field_start_ = data_pos_ - this->row_start_;
                             break;
                         }
 
@@ -629,63 +626,7 @@ namespace csv {
                         break;
                     }
                 }
-
-                return this->finish_parse(this->current_row_start());
-            }
-
-            /** Create a new RawCSVDataPtr for a new chunk of data. */
-            void reset_data_ptr() {
-                this->field_policy_.begin_chunk(
-                    this->data_ptr_,
-                    this->fields_,
-                    this->parse_flags_,
-                    this->ws_flags_,
-                    this->has_ws_trimming_,
-                    this->col_names_
-                );
-            }
-
-            const WhitespaceMap& whitespace_flags() const noexcept {
-                return this->ws_flags_;
-            }
-
-            void emit_row(CSVRow&& row) {
-                if (this->output_) {
-                    csv_push_row(*this->output_, std::move(row));
-                }
-            }
-
-        private:
-            /** An array where the (i + 128)th slot determines whether ASCII character i should
-             *  be trimmed.
-             */
-            WhitespaceMap ws_flags_;
-
-            /** True when at least one whitespace trim character is configured.
-             *  Used to skip trim loops entirely in the common no-trim case.
-             */
-            bool has_ws_trimming_ = false;
-            bool quote_escape_ = false;
-            bool pending_quote_ = false;
-            bool pending_linefeed_ = false;
-            bool field_has_double_quote_ = false;
-            ParserDFAState initial_state_;
-            ParserDFAState ending_state_;
-
-            /** Where we are in the current data block. */
-            size_t data_pos_ = 0;
-
-            RowSink* output_ = nullptr;
-            ParsePolicy policy_;
-            FieldPolicy field_policy_;
-            RowPolicy row_policy_;
-
-            CONSTEXPR_17 bool ws_flag(const char ch) const noexcept {
-                return ws_flags_.data()[ch + CHAR_OFFSET];
-            }
-
-            size_t& current_row_start() {
-                return this->current_row_.data_start;
+                // END PROTECTED DFA LOOP
             }
 
             void resolve_pending_quote_at_start(csv::string_view in) {
@@ -725,16 +666,16 @@ namespace csv {
                 this->pending_linefeed_ = false;
                 if (this->parse_flag(in[this->data_pos_]) == ParseFlags::NEWLINE) {
                     this->data_pos_++;
-                    this->current_row_start() = this->data_pos_;
+                    this->row_start_ = this->data_pos_;
                 }
             }
 
             void parse_field() noexcept {
                 using internals::ParseFlags;
-                auto& in = this->data_ptr_->data;
+                const auto& in = this->bytes_;
 
                 if (field_start_ == UNINITIALIZED_FIELD)
-                    field_start_ = (int)(data_pos_ - current_row_start());
+                    field_start_ = data_pos_ - row_start_;
 
 #if !defined(CSV_NO_SIMD)
                 data_pos_ = find_next_non_special(in, data_pos_, this->simd_sentinels_);
@@ -743,50 +684,78 @@ namespace csv {
                 while (data_pos_ < in.size() && compound_parse_flag(in[data_pos_]) == ParseFlags::NOT_SPECIAL)
                     data_pos_++;
 
-                field_length_ = data_pos_ - (field_start_ + current_row_start());
+                field_length_ = data_pos_ - (field_start_ + row_start_);
             }
 
             /** Finish parsing the current field. */
             void push_field() {
-                const RawCSVField& field = this->field_policy_.push_field(
-                    *this->data_ptr_,
-                    *this->fields_,
-                    this->current_row_start(),
-                    this->field_start_,
-                    this->field_length_,
-                    this->field_has_double_quote_
+                const size_t field_start = this->field_start_ == UNINITIALIZED_FIELD
+                    ? 0
+                    : this->field_start_;
+                this->output_policy_.push_field(
+                    this->row_start_, this->field_count_, field_start,
+                    this->field_length_, this->field_has_double_quote_
                 );
-
-                this->policy_.push_field(field);
-                current_row_.row_length++;
-
-                field_has_double_quote_ = false;
-                field_start_ = UNINITIALIZED_FIELD;
-                field_length_ = 0;
+                ++this->field_count_;
+                this->field_has_double_quote_ = false;
+                this->field_start_ = UNINITIALIZED_FIELD;
+                this->field_length_ = 0;
             }
 
-            /** Finish parsing the current record and reset row-local state. */
             void finish_row(size_t raw_end) {
                 if (this->field_length_ > 0
                     || this->field_start_ != UNINITIALIZED_FIELD
-                    || !this->current_row_.empty()) {
+                    || this->field_count_ != 0) {
+                    this->push_field();
+                }
+                this->emit_row(raw_end, this->data_pos_);
+            }
+
+            void emit_row(size_t raw_end, size_t next_start) {
+                this->output_policy_.end_row(this->row_start_, raw_end, this->field_count_);
+                if (this->first_row_raw_end_ == ParserChunkResult::no_row) {
+                    this->first_row_raw_end_ = raw_end;
+                }
+                this->field_count_ = 0;
+                this->row_start_ = next_start;
+            }
+
+            void finish_eof() {
+                const bool empty_last_field = this->row_start_ < this->bytes_.size()
+                    && (parse_flag(this->bytes_.back()) == ParseFlags::DELIMITER
+                        || parse_flag(this->bytes_.back()) == ParseFlags::QUOTE);
+
+                if (this->field_length_ > 0 || empty_last_field) {
                     this->push_field();
                 }
 
-                this->push_row(raw_end);
-                this->current_row_ = this->row_policy_.make_next_row(
-                    this->data_ptr_,
-                    this->data_pos_,
-                    this->fields_->size()
-                );
-                this->policy_.begin_row(this->current_row_);
+                if (this->field_count_ != 0) {
+                    this->data_pos_ = this->bytes_.size();
+                    this->emit_row(this->data_pos_, this->data_pos_);
+                }
             }
 
-            /** Finish parsing the current row. */
-            void push_row(size_t raw_end) {
-                this->row_policy_.finalize_row(this->current_row_, *this->fields_, raw_end);
-                this->policy_.end_row(this->current_row_);
-                this->emit_row(std::move(current_row_));
+            void prepare_chunk(
+                csv::string_view chunk,
+                std::shared_ptr<void> owner,
+                const ParserChunkOptions& options
+            ) {
+                this->bytes_ = chunk;
+                this->data_pos_ = 0;
+                this->row_start_ = 0;
+                this->field_count_ = 0;
+                this->field_start_ = UNINITIALIZED_FIELD;
+                this->field_length_ = 0;
+                this->field_has_double_quote_ = false;
+                this->first_row_raw_end_ = ParserChunkResult::no_row;
+                this->quote_escape_ = options.initial_state.quote_escape;
+                this->pending_quote_ = options.initial_state.pending_quote;
+                this->pending_linefeed_ = options.initial_state.pending_linefeed;
+                this->start_boundary_pending_ = true;
+                this->output_policy_.begin_chunk(
+                    chunk, std::move(owner), options.source_start, this->parse_flags_,
+                    this->ws_flags_, this->has_ws_trimming_, this->col_names_
+                );
             }
 
             ParserChunkResult parse_prepared_chunk(
@@ -794,36 +763,26 @@ namespace csv {
                 std::shared_ptr<void> owner,
                 const ParserChunkOptions& options
             ) {
-                this->field_start_ = UNINITIALIZED_FIELD;
-                this->field_length_ = 0;
-                this->field_has_double_quote_ = false;
-                this->reset_data_ptr();
-                this->data_ptr_->_data = std::move(owner);
-                this->data_ptr_->data = chunk;
-                this->data_ptr_->source_start = options.source_start;
-                this->data_ptr_->fields.reserve_for_source_size(chunk.size());
-                this->data_ptr_->field_scalars.reserve_for_source_size(chunk.size());
-                this->data_ptr_->quote_arena.reserve_for_source_size(chunk.size());
-                this->initial_state_ = options.initial_state;
-                this->current_row_ = this->row_policy_.make_initial_row(this->data_ptr_);
-                this->policy_.begin_chunk(this->data_ptr_);
-                this->policy_.begin_row(this->current_row_);
-
-                const size_t complete_prefix_length = this->parse();
-                return ParserChunkResult(options.initial_state, this->ending_state_, complete_prefix_length);
+                this->prepare_chunk(chunk, std::move(owner), options);
+                size_t remaining_rows = 0;
+                this->parse<false>(remaining_rows);
+                return this->finish_parse(options.initial_state);
             }
 
             ParserDFAState current_dfa_state() const noexcept {
                 return ParserDFAState{ this->quote_escape_, this->pending_quote_, this->pending_linefeed_ };
             }
 
-            size_t finish_parse(size_t remainder) {
+            ParserChunkResult finish_parse(ParserDFAState start_state) {
                 this->ending_state_ = this->current_dfa_state();
                 this->initial_state_ = this->ending_state_.pending_linefeed
                     ? this->ending_state_
                     : ParserDFAState{};
-                return remainder;
+                return ParserChunkResult(start_state, this->ending_state_, this->row_start_, this->first_row_raw_end_);
             }
         };
+
+        template<typename Sink = RowCollection, bool EagerClassify = false, typename ParsePolicy = PermissiveParsePolicy>
+        using CSVParserCore = CSVScanner<CSVRowOutput<Sink, EagerClassify, ParsePolicy>>;
     }
 }

@@ -93,16 +93,26 @@ namespace csv {
 
             T pop_front() noexcept {
                 std::lock_guard<std::mutex> lock{ this->_lock };
-                T item = std::move(this->batches_.front()[this->front_index_]);
-                this->front_index_++;
-                this->size_--;
-                this->discard_exhausted_front_batch();
+                return this->pop_front_locked();
+            }
 
-                if (this->size_ == 0) {
-                    this->_is_empty.store(true, std::memory_order_release);
+            /** Pop the next item and transfer any remaining items in its batch.
+             *
+             *  When transferring a batch, index points to its first unread item.
+             *  A singleton pop leaves both output arguments untouched.
+             */
+            T pop_front_with_batch(std::vector<T>& batch, size_t& index) noexcept {
+                std::lock_guard<std::mutex> lock{ this->_lock };
+                if (this->batches_.front().size() - this->front_index_ == 1) {
+                    return this->pop_front_locked();
                 }
-
-                return item;
+                batch = std::move(this->batches_.front());
+                index = this->front_index_ + 1;
+                this->size_ -= batch.size() - this->front_index_;
+                this->batches_.pop_front();
+                this->front_index_ = 0;
+                this->mark_empty_if_drained();
+                return std::move(batch[index - 1]);
             }
 
             /** Copy the front item without removing it.
@@ -138,9 +148,7 @@ namespace csv {
                     max_items
                 );
 
-                if (this->size_ == 0) {
-                    this->_is_empty.store(true, std::memory_order_release);
-                }
+                this->mark_empty_if_drained();
 
                 return drain_count;
             }
@@ -216,6 +224,21 @@ namespace csv {
             std::deque<std::vector<T>> batches_;
             size_t front_index_ = 0;
             size_t size_ = 0;
+
+            T pop_front_locked() noexcept {
+                T item = std::move(this->batches_.front()[this->front_index_]);
+                this->front_index_++;
+                this->size_--;
+                this->discard_exhausted_front_batch();
+                this->mark_empty_if_drained();
+                return item;
+            }
+
+            void mark_empty_if_drained() noexcept {
+                if (this->size_ == 0) {
+                    this->_is_empty.store(true, std::memory_order_release);
+                }
+            }
 
             void discard_exhausted_front_batch() noexcept {
                 while (!this->batches_.empty() && this->front_index_ >= this->batches_.front().size()) {

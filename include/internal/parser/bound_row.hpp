@@ -1,0 +1,77 @@
+#pragma once
+
+#include "core.hpp"
+
+namespace csv {
+    namespace internals {
+        namespace parser {
+            /** Synchronous callbacks into the binding's typed staging storage. */
+            struct BoundRowSink {
+                const std::vector<size_t>& columns;
+                void* context;
+                void (*begin)(void*);
+                void (*field)(void*, size_t slot, csv::string_view);
+                void (*row)(void*, size_t width, csv::string_view raw, size_t source_offset);
+            };
+
+            class BoundOutput {
+            public:
+                using Sink = BoundRowSink;
+
+                void set_output(Sink& sink) noexcept { sink_ = &sink; }
+                Sink& output() noexcept { return *sink_; }
+
+                void begin_chunk(csv::string_view bytes, std::shared_ptr<void>, size_t source_start,
+                    const ParseFlagMap& parse_flags, const WhitespaceMap& ws_flags,
+                    bool has_ws_trimming, const ColNamesPtr&) {
+                    bytes_ = bytes;
+                    source_start_ = source_start;
+                    parse_flags_ = &parse_flags;
+                    ws_flags_ = has_ws_trimming ? &ws_flags : nullptr;
+                    slot_ = 0;
+                    started_ = false;
+                }
+
+                void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
+                    if (slot_ == sink_->columns.size() || sink_->columns[slot_] != column) return;
+                    begin_row();
+                    auto field = bytes_.substr(row_start + start, length);
+                    if (doubled) {
+                        unescaped_.resize(length);
+                        auto* out = unescaped_.data();
+                        field = csv::string_view(out, compact_doubled_quotes(field, out, *parse_flags_));
+                    }
+                    if (ws_flags_) field = get_trimmed(field, *ws_flags_);
+                    // The callback consumes the text before the next field reuses the scratch.
+                    sink_->field(sink_->context, slot_, field);
+                    ++slot_;
+                }
+
+                void end_row(size_t start, size_t end, size_t width) {
+                    begin_row();
+                    sink_->row(sink_->context, width, bytes_.substr(start, end - start), source_start_ + start);
+                    slot_ = 0;
+                    started_ = false;
+                }
+
+            private:
+                void begin_row() {
+                    if (started_) return;
+                    sink_->begin(sink_->context);
+                    started_ = true;
+                }
+
+                Sink* sink_ = nullptr;
+                csv::string_view bytes_;
+                size_t source_start_ = 0;
+                const ParseFlagMap* parse_flags_ = nullptr;
+                const WhitespaceMap* ws_flags_ = nullptr;
+                size_t slot_ = 0;
+                bool started_ = false;
+                std::vector<char> unescaped_;
+            };
+
+            using BoundScanner = CSVScanner<BoundOutput>;
+        }
+    }
+}

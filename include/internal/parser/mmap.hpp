@@ -15,10 +15,8 @@ namespace csv {
          *  re-align each memory map to the beginning of a CSV row.
          *
          *  @par Head buffer
-         *  CSVReader may prime a pre-read head buffer used for format guessing
-         *  via prime_head_for_reuse(). When provided, the first next() call
-         *  parses that buffer directly, then resumes mmap reads from the proper
-         *  file offset while preserving chunk-boundary remainder semantics.
+         *  The first window reuses the pre-read head buffer used for format
+         *  guessing. Subsequent windows map from the next unread record.
          */
         class MmapParser : public CSVParserDriverBase {
         public:
@@ -35,23 +33,11 @@ namespace csv {
                 return this->head_;
             }
 
-            void next(size_t bytes) override;
-
         private:
-            /** Parse a loaded window and rewind mmap_pos to its incomplete tail.
-             *  Returns whether the window completed at least one row.
-             */
-            bool finalize_loaded_chunk(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                size_t length,
-                size_t chunk_size
-            );
+            CSVSourceWindow load_window(const CSVSourceWindow& remainder,
+                size_t requested_size, size_t serial_chunk_size) override;
 
-            size_t read_window_size(size_t chunk_size) const noexcept;
-
-            std::string _filename;
-            size_t mmap_pos = 0;
+            std::string filename_;
             std::string head_;
         };
         }

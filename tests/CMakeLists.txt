@@ -1,3 +1,8 @@
+add_test(NAME csv_parser_dfa_loop
+    COMMAND "${CMAKE_COMMAND}"
+        "-DCSV_PARSER_CORE=${CSV_INCLUDE_DIR}internal/parser/core.hpp"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_parser_dfa_loop.cmake")
+
 include(FetchContent)
 
 FetchContent_Declare(
@@ -120,6 +125,7 @@ add_test(NAME csv_error_api_smoke COMMAND csv_error_api_smoke)
 # Category suites run their checked cases in both compiler modes. Exception-only
 # cases in these files remain guarded; additional legacy-only files follow below.
 add_csv_parser_test_target(csv_test
+    test_bound_reads.cpp
     test_csv_field.cpp
     test_csv_format.cpp
     test_csv_row.cpp

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <exception>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <unordered_map>
@@ -24,8 +25,10 @@
 #include "../csv_exceptions.hpp"
 #include "../csv_format.hpp"
 #include "core.hpp"
+#include "bound_row.hpp"
 #include "../csv_row.hpp"
 #include "../speculative/diagnostics.hpp"
+#include "../speculative/parallel_parser.hpp"
 
 namespace csv {
     namespace internals {
@@ -143,6 +146,21 @@ namespace csv {
     namespace internals {
         namespace parser {
 
+        struct CSVSourceWindow {
+            csv::string_view bytes;
+            std::shared_ptr<void> owner;
+            size_t offset = 0;
+            bool exhausted = false;
+            bool head = false;
+        };
+
+#if CSV_ENABLE_THREADS
+        using ParseBoundWindow = std::function<speculative::ParallelCSVParseResult(
+            const CSVSourceWindow&, const ParseFlagMap&, const WhitespaceMap&,
+            const std::shared_ptr<parallel::IndexedTaskPool>&,
+            const std::vector<speculative::SpeculativeParseChunk>&)>;
+#endif
+
         class ICSVParseOrchestrator {
         public:
             virtual ~ICSVParseOrchestrator() {}
@@ -162,6 +180,14 @@ namespace csv {
                 bool source_exhausted,
                 RowCollection& output, CSVError& error
             ) = 0;
+
+            virtual CSVParseWindowResult parse_header(
+                const CSVSourceWindow&, size_t limit, RowCollection&, CSVError&) = 0;
+            virtual CSVParseWindowResult parse_bound(const CSVSourceWindow&, BoundRowSink&, CSVError&) = 0;
+#if CSV_ENABLE_THREADS
+            virtual CSVParseWindowResult parse_bound_window(
+                const CSVSourceWindow&, size_t, const ParseBoundWindow&, CSVError&) = 0;
+#endif
         };
 
         inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
@@ -199,7 +225,42 @@ namespace csv {
             ResolvedFormat get_resolved_format() { return this->format; }
 
             /** Parse the next block of data */
-            virtual void next(size_t bytes) = 0;
+            virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
+
+            void next_header(size_t bytes, size_t limit);
+            bool next_bound(size_t bytes, BoundRowSink& sink);
+#if CSV_ENABLE_THREADS
+            csv::string_view bound_text(size_t offset, size_t length) const;
+            void resume_at_record(size_t offset);
+
+            template<class Plan, class Record>
+            void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output) {
+                using Parser = BoundChunkParser<Plan, Record>;
+                using Rows = std::vector<Record>;
+                next_bound_window(bytes,
+                    [&plan, &output](const CSVSourceWindow& window, const ParseFlagMap& flags,
+                        const WhitespaceMap& whitespace, const std::shared_ptr<parallel::IndexedTaskPool>& pool,
+                        const std::vector<speculative::SpeculativeParseChunk>& chunks)
+                        -> speculative::ParallelCSVParseResult {
+                        if (!chunks.empty()) {
+                            speculative::ParallelChunkParser<Parser, Rows, const Plan*> parser(
+                                flags, whitespace, pool, &plan);
+                            return parser.parse_chunks(chunks, output, window.exhausted);
+                        }
+                        Parser parser(flags, whitespace, &plan);
+                        Rows rows;
+                        const auto parsed = parser.parse_chunk(
+                            window.bytes, window.owner, rows, ParserChunkOptions({}, window.offset));
+                        if (window.exhausted) parser.end_feed();
+                        csv_append_rows(output, std::move(rows));
+                        speculative::ParallelCSVParseResult result;
+                        result.complete_prefix_length = window.exhausted
+                            ? window.bytes.size() : parsed.complete_prefix_length;
+                        result.ending_state = parsed.ending_state;
+                        return result;
+                    });
+            }
+#endif
 
             virtual SpeculativeParseDiagnostics speculative_diagnostics() const noexcept {
                 return this->parse_orchestrator_
@@ -236,6 +297,25 @@ namespace csv {
             virtual std::string& get_csv_head() = 0;
 
             void resolve_format_from_head(const CSVFormat& format);
+
+            virtual CSVSourceWindow load_window(const CSVSourceWindow& remainder,
+                size_t requested_size, size_t serial_chunk_size) = 0;
+
+        private:
+            template<class Parse>
+            bool read_bound_window(size_t bytes, const Parse& parse, bool retain_completed);
+#if CSV_ENABLE_THREADS
+            void next_bound_window(size_t bytes, const ParseBoundWindow& parse);
+#endif
+            bool prepare_window(size_t bytes);
+            void consume_window(size_t consumed, bool refill);
+
+#if CSV_ENABLE_THREADS
+            csv::string_view bound_window_;
+            size_t bound_window_offset_ = 0;
+#endif
+            CSVSourceWindow window_;
+            bool refill_window_ = true;
         };
         }
     }

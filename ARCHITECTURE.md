@@ -15,6 +15,8 @@ Operational/testing guidance:
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation
 
 Notes:
+- The protected DFA switch in `include/internal/parser/core.hpp` owns byte-level transitions. See [the agent guidance](AGENTS.md#protected-parser-dfa-loop) for its bug-fix-only rule.
+- [Read performance priorities](AGENTS.md#read-performance-priorities) govern tradeoffs between parallel and single-threaded throughput.
 - Internal architecture content lives under include/internal to stay close to implementation.
 - Detailed file map, parser data flow, and component relationship diagrams are maintained in include/internal/ARCHITECTURE.md.
 - Unicode BOM ownership and source-offset invariants are maintained in include/internal/ARCHITECTURE.md.

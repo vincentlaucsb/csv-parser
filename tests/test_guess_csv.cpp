@@ -169,3 +169,32 @@ TEST_CASE("Format guessing translates errors only at the public boundary", "[exp
 #endif
     }
 }
+
+TEST_CASE("Format guessing counts the trailing empty field at EOF", "[guess_format]") {
+    const std::string sample = "left|\"escaped\"\"quote\"|";
+    CSVError error;
+    CSVFormat format;
+    REQUIRE(format.try_delimiter({',', '|'}, error));
+
+    auto check_header = [&](const std::unique_ptr<CSVReader>& reader) {
+        REQUIRE_FALSE(error);
+        REQUIRE(reader);
+        const std::vector<std::string> expected = {"left", "escaped\"quote", ""};
+        REQUIRE(reader->get_col_names() == expected);
+    };
+
+    SECTION("Memory-mapped file") {
+        FileGuard file("tests/data/fake_data/guess_format_trailing_empty_field.csv");
+        { std::ofstream out(file.filename, std::ios::binary); out << sample; }
+        const auto guessed = try_guess_format(file.filename, error, {',', '|'});
+        REQUIRE_FALSE(error);
+        REQUIRE(guessed.delim == '|');
+        REQUIRE(guessed.n_cols == 3);
+        check_header(CSVReader::try_open(file.filename, error, format));
+    }
+
+    SECTION("Stream") {
+        std::istringstream stream(sample);
+        check_header(CSVReader::try_open(stream, error, format));
+    }
+}

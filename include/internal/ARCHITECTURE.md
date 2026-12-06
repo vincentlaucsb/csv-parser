@@ -70,9 +70,14 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 
 ### Parsing core
 
-- CSVParserCore
-  - Templated, non-virtual byte parser core in parser/core.hpp.
-  - Owns DFA state, field/row construction, and concrete row-sink emission.
+- CSVScanner and CSVParserCore
+  - The byte scanner owns DFA state, physical field count, and record offsets.
+    It reports completed fields and records to a compile-time output policy.
+    Keep the tested byte transitions in the switch. The [DFA maintenance rule](../../AGENTS.md#protected-parser-dfa-loop)
+    applies across serial and speculative reads.
+  - CSVParserCore builds CSVRow views. For a binding, the same scanner converts
+    each selected field into the declared destination type as it finishes that
+    field. A serial read stages a single record and borrows the current input window.
   - Receives source windows after leading BOM handling by the orchestrator.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
@@ -90,7 +95,8 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Compatibility include for speculative chunk helpers.
 
 - speculative/chunks.hpp
-  - Row-fragment repair primitives and chunk parser shell used by speculative parsing.
+  - Chunk results carry an output-specific batch and raw prefix/suffix fragments.
+    Corrected chunks and assembled records use the same parser as worker output.
 
 - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp
   - Speculative scanner, row-fragment validation/repair, and optional threaded chunk parser.
@@ -98,7 +104,11 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Compiled out when `CSV_ENABLE_THREADS=0`.
 
 - parser/orchestrator.hpp
-  - Chooses serial CSVParserCore parsing or speculative parallel parsing for a byte window.
+  - Chooses serial or speculative execution from the same format and window
+    criteria for ordinary and bound records. Speculative workers fill their
+    existing chunk vectors with the requested record type. Validation and
+    repair precede transfer of each vector into the shared queue implementation.
+    Only the caller commits a validated record to its destination variables.
   - Owns Unicode BOM handling: scans the first source window once, rejects UTF-16/UTF-32,
     and hands parsers a BOM-free view while reporting completed prefixes in source bytes.
 
@@ -211,6 +221,13 @@ Operationally:
    disabled. In thread-enabled builds this runtime opt-out still uses
    `ThreadSafeDeque<CSVRow>` internally; replacing it with `SingleThreadDeque`
    would be a small optimization, not a semantic difference.
+
+Threaded bound reads use the same scheduler and queue as ordinary reads. Scalar
+destinations occupy their native types in each worker record. Selected text is
+owned by that record until the caller accepts it. A bound record also carries
+its byte offset and raw length. The source driver owns the active input window,
+so a change of binding or a switch to ordinary reads can resume from the first
+unread record, including on non-seekable streams.
 
 ## 4. Key Invariants
 

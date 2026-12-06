@@ -14,6 +14,32 @@ Architectural overview for AI assistants working with this codebase.
 
 This guard exists to prevent stale-in-repo amalgamated headers and to force use of the canonical generated distribution.
 
+## Protected parser DFA loop
+
+Preserve the byte-scanning loop and its `switch (compound_parse_flag(...))` in
+`include/internal/parser/core.hpp`. Its case bodies, ordering, fallthrough,
+lookahead, and cursor advances have been tested for correctness and throughput.
+Keep field and record output behind the existing compile-time policy boundary
+introduced to decouple the scanner from `CSVRow`.
+
+Change the loop only to fix a demonstrated parser bug. Add a regression test
+that fails on the old loop, keep the fix local to the failing transition, and
+compare single-threaded and speculative read throughput. Feature work,
+optimization, cleanup, deduplication, and method-length requests all work
+around this loop. In particular, keep the transitions in the switch even
+when a general style rule would suggest extracting handlers. This rule also
+applies to delegated work and code review. The `csv_parser_dfa_loop` CTest
+checks the loop against its reviewed source. Update its fingerprint only
+alongside the bug fix and its regression test.
+
+## Read performance priorities
+
+Aim for high throughput on both parallel and single-threaded reads. Evaluate
+parser optimizations on the same representative inputs in both modes and
+report both results. When measurements show a tradeoff, parallel throughput
+takes precedence. Quantify any serial regression and look for ways to recover
+it while preserving the parallel gain.
+
 ## Critical: Two Independent Code Paths
 
 The `CSVReader` class has **two completely different implementations**:

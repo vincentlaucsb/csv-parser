@@ -13,6 +13,41 @@ The library supports both low-level batch control and a higher-level chunked
 parallel helper. Which one you choose mainly depends on whether you need to
 mutate a batch before analysis.
 
+## Reading selected columns into variables
+
+Use a binding for a fixed set of destinations. The reader resolves column names
+once, including when it infers the delimiter and header. The same binding works
+on files and streams and follows the reader's speculative parsing settings.
+
+```cpp
+csv::CSVReader reader("trades.csv");
+std::string symbol;
+int quantity;
+double price;
+auto trade = reader.bind_columns(csv::column("symbol", symbol),
+                                 csv::column("quantity", quantity),
+                                 csv::column("Unit Price ($)", price));
+while (reader.read_row(trade)) {
+    book.add(symbol, quantity, price);
+}
+```
+
+Use `reader.bind_columns(symbol, quantity, price)` for the first three physical
+columns or `reader.bind_columns(csv::column(4, price), csv::column(0, symbol))`
+for sparse zero-based positions. Positional reads also consume the resolved
+header. Configure `CSVFormat::no_header()` to read the first record as data.
+Bindings and ordinary rows consume the same single-pass cursor.
+
+In explicit-error builds, use `reader.try_bind_columns(error, ...)` and
+`reader.try_read_row(binding, error)`. A false read with a clear error means EOF.
+A CSV conversion failure preserves every destination. Keep the destinations
+alive while reading. A bound string view remains valid until the next successful
+read into its binding, or until the binding is replaced or destroyed.
+
+With C++26 reflection enabled, `reader.bind_record(trade)` binds the public
+data members of a mutable struct by name. To override a vendor header, pass
+`csv::rename<^^Trade::price>("Unit Price ($)")` as a second argument.
+
 ## Two Common ETL Shapes
 
 ### 1. Read chunk -> build a batch `DataFrame` -> edit -> analyze

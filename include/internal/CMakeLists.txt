@@ -9,7 +9,10 @@ target_sources(csv
 		csv_format.cpp
 		csv_exceptions.hpp
 		csv_error.hpp
+		csv_binding.hpp
+		reader_queue.hpp
 		parser/core.hpp
+		parser/bound_row.hpp
 		parser/driver.hpp
 		parser/driver.cpp
 		parser/guessing.cpp

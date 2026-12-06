@@ -86,6 +86,11 @@ if(NOT FAST_CPP_CSV_PARSER_INCLUDE_DIR AND CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER)
 endif()
 
 if(FAST_CPP_CSV_PARSER_INCLUDE_DIR)
+    add_executable(bound_read_bench bound_read_bench.cpp)
+    target_compile_definitions(bound_read_bench PRIVATE CSV_IO_NO_THREAD)
+    target_include_directories(bound_read_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
+    target_link_libraries(bound_read_bench PRIVATE csv benchmark::benchmark)
+
     add_executable(fast_cpp_csv_parser_read_bench fast_cpp_csv_parser_read_bench.cpp)
     target_include_directories(fast_cpp_csv_parser_read_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
     target_link_libraries(fast_cpp_csv_parser_read_bench PRIVATE benchmark::benchmark)

@@ -365,8 +365,9 @@ namespace csv {
             const auto trim = format.get_trim_chars();
             const auto flags = quoting ? internals::make_parse_flags(delimiter, quote)
                                        : internals::make_parse_flags(delimiter);
-            internals::CSVParserCore<Page, internals::PermissiveParsePolicy,
-                internals::CSVRowFieldPolicy<false, true>> core(
+            // Random page reads use page-sized field storage, even for small requests.
+            using PageOutput = internals::CSVRowOutput<Page, false, internals::PermissiveParsePolicy, true>;
+            internals::CSVScanner<PageOutput> core(
                 flags, internals::make_ws_flags(trim.data(), trim.size()), names);
             core.parse_chunk(csv::string_view(*bytes), bytes, rows, start);
             if (open_quote) {

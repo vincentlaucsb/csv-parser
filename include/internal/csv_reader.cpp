@@ -48,37 +48,9 @@ namespace csv {
 #endif
     bool CSVReader::check_for_rows() {
         if (error_) return false;
-        if (!this->records->empty()) return true;
+        if (!ordinary_rows_empty()) return true;
 
-        if (this->read_scheduler_.wait_if_active(
-            [this] { return this->records->is_waitable(); },
-            [this] { this->records->wait(); }
-        )) {
-            return true;
-        }
-
-        this->read_scheduler_.join();
-        this->read_scheduler_.rethrow_exception_if_any();
-        if (parser->error()) {
-            error_ = parser->error();
-            return false;
-        }
-
-        if (this->parser->eof()) return false;
-
-        if (this->_read_requested && this->records->empty()) {
-            return internals::fail(error_, CSVErrorCode::RowTooLarge,
-                internals::make_row_larger_than_chunk_message(this->_chunk_size));
-        }
-
-        this->read_scheduler_.run(
-            [this] { this->read_csv(this->_chunk_size); },
-            [this] { this->records->notify_all(); }
-        );
-        this->read_scheduler_.rethrow_exception_if_any();
-        // The parser may still be running. Inspect its error only after join().
-        this->_read_requested = true;
-        return true;
+        return request_rows(*records, [this] { parser->next(_chunk_size); });
     }
 
 #ifdef _MSC_VER
@@ -105,6 +77,7 @@ namespace csv {
         }
 
         this->parser = std::move(parser_impl);
+        this->parser->set_output(*records);
         this->initial_read();
     }
 
@@ -123,44 +96,23 @@ namespace csv {
     void CSVReader::initial_read() {
         // Issue #337: A single read window may end before the header row when
         // earlier rows are long, so keep reading until the header is consumed.
+        size_t remaining = _format.header < 0 ? 0 : static_cast<size_t>(_format.header) + 1;
         do {
-            const int trimmed_before = this->header_rows_trimmed_;
-            this->read_scheduler_.run([this] { this->read_csv(this->_chunk_size); });
-            this->read_scheduler_.join();
-            this->read_scheduler_.rethrow_exception_if_any();
+            parser->next_header(_chunk_size, remaining);
             if (parser->error()) {
                 error_ = parser->error();
                 return;
             }
-
-            // trim_header() drains the queue until the header is consumed, so an
-            // untrimmed header with no progress means the read produced no rows.
-            if (!this->header_trimmed && !this->parser->eof()
-                && this->header_rows_trimmed_ == trimmed_before) {
+            if (remaining && records->empty() && !parser->eof()) {
                 internals::fail(error_, CSVErrorCode::RowTooLarge,
                     internals::make_row_larger_than_chunk_message(this->_chunk_size));
                 return;
             }
-        } while (!this->header_trimmed && !this->parser->eof());
-    }
-
-    void CSVReader::trim_header() {
-        if (!this->header_trimmed) {
-            // The rows up to and including the header may arrive over several
-            // reads, so track progress instead of assuming one read holds them all.
-            while (this->header_rows_trimmed_ <= this->_format.header && !this->records->empty()) {
-                if (this->header_rows_trimmed_ == this->_format.header && this->col_names->empty()) {
-                    this->set_col_names(this->records->pop_front());
-                }
-                else {
-                    this->records->pop_front();
-                }
-
-                this->header_rows_trimmed_++;
+            while (remaining && !records->empty()) {
+                CSVRow row = records->pop_front();
+                if (--remaining == 0 && col_names->empty()) set_col_names(row);
             }
-
-            this->header_trimmed = this->header_rows_trimmed_ > this->_format.header;
-        }
+        } while (remaining && !parser->eof());
     }
 
     /** Install the active column names for this reader. */
@@ -177,37 +129,27 @@ namespace csv {
 #ifdef _MSC_VER
 #pragma region Reading helpers
 #endif
-    bool CSVReader::row_is_returnable(const CSVRow& candidate) {
-        // Any queued record proves that the previous source window made
-        // progress, even when policy filtering excludes the record.
-        this->_read_requested = false;
-
+    bool CSVReader::accept_width(size_t width, csv::string_view raw) {
         const auto policy = this->_format.variable_column_policy;
-        const size_t next_row_size = candidate.size();
-
-        if (policy == VariableColumnPolicy::KEEP_NON_EMPTY && next_row_size == 0) {
-            return false;
+        if (policy == VariableColumnPolicy::KEEP_NON_EMPTY) return width != 0;
+        if (width == n_cols) return true;
+        if (policy == VariableColumnPolicy::THROW) {
+            return internals::fail(error_, CSVErrorCode::RowLengthMismatch,
+                internals::make_prefixed_message(width < n_cols ? internals::ERROR_ROW_TOO_SHORT
+                    : internals::ERROR_ROW_TOO_LONG, raw));
         }
+        return policy != VariableColumnPolicy::IGNORE_ROW;
+    }
 
-        if (next_row_size != this->n_cols &&
-            (policy == VariableColumnPolicy::THROW || policy == VariableColumnPolicy::IGNORE_ROW)) {
-            if (policy == VariableColumnPolicy::THROW) {
-                if (candidate.size() < this->n_cols) {
-                    return internals::fail(error_, CSVErrorCode::RowLengthMismatch,
-                        internals::make_prefixed_message(internals::ERROR_ROW_TOO_SHORT, candidate.raw_str()));
-                }
-
-                return internals::fail(error_, CSVErrorCode::RowLengthMismatch,
-                    internals::make_prefixed_message(internals::ERROR_ROW_TOO_LONG, candidate.raw_str()));
-            }
-
-            return false;
-        }
-
-        return true;
+    bool CSVReader::row_is_returnable(const CSVRow& candidate) {
+        // Even a filtered row proves the previous source window made progress.
+        _read_requested = false;
+        return (candidate.size() == n_cols && !candidate.empty())
+            || accept_width(candidate.size(), candidate.raw_str());
     }
 
     bool CSVReader::accept_row(CSVRow&& candidate, CSVRow* single_row, std::vector<CSVRow>* batch_rows) {
+        ++physical_record_;
         if (!this->row_is_returnable(candidate)) {
             return false;
         }
@@ -225,6 +167,12 @@ namespace csv {
     }
 
     void CSVReader::drain_rows_into_chunk(std::vector<CSVRow>& out, size_t max_rows) {
+        if (records->has_detached_rows()) {
+            while (records->has_detached_rows() && out.size() < max_rows && !error_)
+                accept_row(records->pop(), nullptr, &out);
+            return;
+        }
+
         std::vector<CSVRow> drained;
         drained.reserve(max_rows - out.size());
         this->records->drain_front(drained, max_rows - out.size());
@@ -234,6 +182,20 @@ namespace csv {
             if (error_) break;
         }
     }
+
+    void CSVReader::finish_bound_read() {
+#if CSV_ENABLE_THREADS
+        if (active_queue_) {
+            read_scheduler_.join();
+            read_scheduler_.rethrow_exception_if_any();
+            size_t offset = 0;
+            if (next_offset_(active_queue_.get(), offset)) parser->resume_at_record(offset);
+            active_queue_.reset();
+            _read_requested = false;
+        }
+#endif
+        active_plan_.reset();
+    }
 #ifdef _MSC_VER
 #pragma endregion Reading helpers
 #endif
@@ -242,59 +204,25 @@ namespace csv {
 #pragma region Worker reading methods
 #endif
 
-    /**
-     * Read a chunk of CSV data.
-     *
-     * @note This method may run on a worker thread or synchronously on the caller
-     *       thread when CSVFormat::threading(false) is active. Only one read_csv()
-     *       invocation should be active at a time.
-     *
-     * @see csv::internals::CSVReadScheduler
-     * @see CSVReader::read_row()
-     */
     bool CSVReader::read_csv(size_t bytes) {
-        // SCHEDULED READ FUNCTION: Runs asynchronously when runtime threading
-        // is enabled, or synchronously when CSVFormat::threading(false) is active.
-        //
-        // Threading model:
-        // 1. notify_all() - signals read_row() that worker is active
-        // 2. parser->next() - reads and parses bytes (10MB chunks)
-        // 3. kill_all() - signals read_row() that worker is done
-        //
-        // Operational errors stay on the source adapter until the consumer joins.
-        // In exception-enabled builds, CSVReadScheduler catches exceptions and rethrows
-        // them on the consumer thread. Bug #282 fixed cases where worker
-        // exceptions were swallowed, causing std::terminate().
-        
-        // Tell read_row() to listen for CSV rows
-        this->records->notify_all();
-
-        CSV_TRY {
-            this->parser->set_output(*this->records);
-            this->parser->next(bytes);
-
-            if (!parser->error() && !this->header_trimmed) {
-                this->trim_header();
-            }
-        }
-        CSV_CATCH((...), {
-            this->records->kill_all();
-            throw;
-        })
-
-        // Tell read_row() to stop waiting
-        this->records->kill_all();
-
+        // Protected entry point for derived readers. Preserve worker completion
+        // notification on both normal and exceptional exits.
+        if (active_plan_) finish_bound_read();
+        publish_rows(*records, [this, bytes] {
+            parser->set_output(*records);
+            parser->next(bytes);
+        });
         return true;
     }
 
     bool CSVReader::try_read_row(CSVRow& row, CSVError& error) {
         error.clear();
+        if (active_plan_) finish_bound_read();
         while (this->check_for_rows()) {
-            if (this->records->empty())
+            if (ordinary_rows_empty())
                 continue;
-                
-            if (this->accept_row(this->records->pop_front(), &row, nullptr))
+
+            if (this->accept_row(records->pop(), &row, nullptr))
                 return true;
         }
 
@@ -304,6 +232,7 @@ namespace csv {
 
     bool CSVReader::try_has_next_row(CSVError& error) {
         error.clear();
+        if (active_plan_) finish_bound_read();
         while (this->check_for_rows()) {
             CSVRow candidate;
             if (!this->records->try_copy_front(candidate)) {
@@ -320,10 +249,11 @@ namespace csv {
             }
 
             // Keep this lookahead loop separate from try_read_row(): only callers
-            // requesting a peek should pay for the locked front-row copy. Under
-            // CSVReader's single-consumer contract, the copied front remains the
-            // queue front until this discard.
-            this->records->pop_front();
+            // requesting a peek should pay for a front-row copy. Under the
+            // single-consumer contract, the copied front remains first until
+            // this discard, including when it belongs to a detached batch.
+            records->pop();
+            ++physical_record_;
         }
 
         error = error_;
@@ -337,10 +267,11 @@ namespace csv {
         if (max_rows == 0) {
             return internals::fail_static(error, CSVErrorCode::InvalidArgument, "read_chunk() requires a non-zero row count.");
         }
+        if (active_plan_) finish_bound_read();
 
         while (out.size() < max_rows) {
             if (check_for_rows()) {
-                if (this->records->empty()) {
+                if (ordinary_rows_empty()) {
                     continue;
                 }
 

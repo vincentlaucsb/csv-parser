@@ -100,6 +100,97 @@ namespace csv {
             const ColNamesPtr& col_names
         ) : CSVParserCore<>(source_format, col_names) {}
 
+        bool CSVParserDriverBase::prepare_window(size_t bytes) {
+            if (eof_ || error_) return false;
+            if (refill_window_) {
+                window_ = load_window(window_, parse_orchestrator_->read_window_size(bytes), bytes);
+                refill_window_ = false;
+            }
+            return !error_;
+        }
+
+        void CSVParserDriverBase::consume_window(size_t consumed, bool refill) {
+            window_.bytes.remove_prefix(consumed);
+            window_.offset += consumed;
+            if (window_.exhausted && (window_.bytes.empty() || refill)) {
+                eof_ = true;
+            }
+            refill_window_ = refill || window_.bytes.empty();
+        }
+
+        void CSVParserDriverBase::next(size_t bytes) {
+            const bool retained = !refill_window_;
+            if (!prepare_window(bytes)) return;
+            const bool retry = retained || window_.head;
+            const auto result = parse_orchestrator_->parse_window(
+                window_.bytes, window_.owner, window_.offset, bytes, window_.exhausted, output(), error_);
+            if (error_) return;
+            consume_window(result.complete_prefix_length, true);
+            // The reused head or the suffix following a bounded read may be
+            // shorter than the requested window. Retry from the incomplete record.
+            if (retry && !result.completed_row() && !eof_) next(bytes);
+        }
+
+        void CSVParserDriverBase::next_header(size_t bytes, size_t limit) {
+            const bool retained = !refill_window_;
+            if (!prepare_window(bytes)) return;
+            const bool retry = retained || window_.head;
+            const auto result = parse_orchestrator_->parse_header(window_, limit, output(), error_);
+            if (error_) return;
+            const bool refill = limit != 0 && !result.completed_row();
+            consume_window(result.complete_prefix_length, refill);
+            if (retry && refill && !eof_) next_header(bytes, limit);
+        }
+
+        template<class Parse>
+        bool CSVParserDriverBase::read_bound_window(size_t bytes, const Parse& parse, bool retain_completed) {
+            while (!eof_ && !error_) {
+                const bool retained = !refill_window_;
+                if (!prepare_window(bytes)) return false;
+                const bool retry = retained || window_.head;
+                const auto result = parse(window_);
+                if (error_) return false;
+                const bool produced = result.completed_row();
+                // The window owner stays here until the next read, including at EOF.
+                consume_window(result.complete_prefix_length, !produced || !retain_completed);
+                if (produced) return true;
+                if (!retry && !eof_ && result.complete_prefix_length == 0) {
+                    fail(error_, CSVErrorCode::RowTooLarge, make_row_larger_than_chunk_message(bytes));
+                }
+            }
+            return false;
+        }
+
+        bool CSVParserDriverBase::next_bound(size_t bytes, BoundRowSink& sink) {
+            return read_bound_window(bytes, [&](const CSVSourceWindow& window) {
+                return parse_orchestrator_->parse_bound(window, sink, error_);
+            }, true);
+        }
+
+#if CSV_ENABLE_THREADS
+        void CSVParserDriverBase::next_bound_window(size_t bytes, const ParseBoundWindow& parse) {
+            read_bound_window(bytes, [&](const CSVSourceWindow& window) {
+                // The driver owns this window until its last queued record has been consumed.
+                // Switching bindings can restart at the first unread record, even on a pipe.
+                bound_window_ = window.bytes;
+                bound_window_offset_ = window.offset;
+                return parse_orchestrator_->parse_bound_window(window, bytes, parse, error_);
+            }, false);
+        }
+
+        csv::string_view CSVParserDriverBase::bound_text(size_t offset, size_t length) const {
+            return bound_window_.substr(offset - bound_window_offset_, length);
+        }
+
+        void CSVParserDriverBase::resume_at_record(size_t offset) {
+            window_.bytes = bound_window_.substr(offset - bound_window_offset_);
+            window_.offset = offset;
+            eof_ = false;
+            refill_window_ = false;
+            parse_orchestrator_->reset_with_initial_state({});
+        }
+#endif
+
         void CSVParserDriverBase::resolve_format_from_head(const CSVFormat& source_format) {
             auto head = this->get_csv_head();
             if (error_) return;

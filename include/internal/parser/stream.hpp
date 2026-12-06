@@ -12,23 +12,17 @@ namespace csv {
          *  non-seekable sources such as pipes and decompression filters.
          *
          *  @par Chunk boundary handling
-         *  parse() returns the byte offset of the start of the last incomplete
-         *  row in the current chunk (the "remainder"). Rather than seeking back
-         *  to re-read those bytes (which requires a seekable stream), they are
-         *  saved in `leftover_` and prepended to the next chunk. This is
-         *  semantically identical to the old seek-back approach but works on
-         *  any istream and avoids the syscall overhead of seekg().
+         *  The unconsumed tail of each window is prepended to the next read.
+         *  Retaining the tail avoids seeking and preserves incomplete records.
          *
          *  @par Format resolution
          *  The constructor reads a head buffer from the stream via get_csv_head()
          *  and passes it to resolve_format_from_head(), which infers the delimiter
          *  and header row when not explicitly set. The head bytes are stored in
-         *  `leftover_` so the first next() call re-parses them without re-reading.
+         *  `head_` so the first window can reuse them.
          */
         template<typename TStream>
         class StreamParser : public CSVParserDriverBase {
-            using RowCollection = ThreadSafeDeque<CSVRow>;
-
         public:
             StreamParser(
                 TStream& source,
@@ -69,79 +63,8 @@ namespace csv {
             ~StreamParser() {}
 
             std::string& get_csv_head() override {
-                leftover_ = get_csv_head_stream(this->source_, this->error_);
-                return this->leftover_;
-            }
-
-            void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT) override {
-                if (this->eof() || this->error_) return;
-
-                auto chunk_owner = std::make_shared<std::string>();
-                auto& chunk = *chunk_owner;
-
-                // Prepend leftover bytes from the previous chunk's incomplete
-                // trailing row, then read enough bytes to fill the orchestrator
-                // window. The window grows to chunk_size * worker_count only
-                // when speculative parsing is active.
-                chunk = std::move(leftover_);
-                const size_t requested_window_size = this->parse_orchestrator_->read_window_size(bytes);
-                const size_t stream_window_cap = bytes > CSV_STREAM_WINDOW_SIZE_MAX
-                    ? bytes
-                    : CSV_STREAM_WINDOW_SIZE_MAX;
-                const size_t window_size = std::min(requested_window_size, stream_window_cap);
-                const size_t read_size = chunk.size() < window_size
-                    ? window_size - chunk.size()
-                    : bytes;
-                std::unique_ptr<char[]> buf(new char[read_size]);
-#if !CSV_EXCEPTIONS_ENABLED
-                if (source_.exceptions() != std::ios::goodbit) {
-                    fail_static(this->error_, CSVErrorCode::InvalidArgument,
-                        "Explicit CSV reads require a non-throwing stream exception mask.");
-                    return;
-                }
-#endif
-                CSV_TRY {
-                    source_.read(buf.get(), static_cast<std::streamsize>(read_size));
-                }
-                CSV_CATCH((const std::ios_base::failure&), {
-                    if (!source_.eof() || source_.bad()) {
-                        fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                        return;
-                    }
-                })
-
-                const size_t n = static_cast<size_t>(source_.gcount());
-
-                if (n > 0) chunk.append(buf.get(), n);
-
-                // Check for real I/O errors only (bad bit indicates unrecoverable error).
-                // failbit alone is not fatal - it's set on EOF or when requesting bytes
-                // beyond available data, which is normal behavior for stringstreams.
-                if (source_.bad() || (source_.fail() && !source_.eof())) {
-                    fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                    return;
-                }
-
-                const bool source_exhausted = source_.eof() || chunk.empty();
-                const CSVParseWindowResult result = this->parse_orchestrator_->parse_window(
-                    chunk,
-                    chunk_owner,
-                    this->stream_pos_,
-                    bytes,
-                    source_exhausted,
-                    this->output(), this->error_
-                );
-                if (this->error_) return;
-
-                if (source_exhausted) {
-                    this->eof_ = true;
-                }
-                else {
-                    // Save the tail bytes that begin an incomplete row so they
-                    // are prepended to the next chunk (see class-level comment).
-                    leftover_ = chunk.substr(result.complete_prefix_length);
-                    this->stream_pos_ += result.complete_prefix_length;
-                }
+                head_ = get_csv_head_stream(this->source_, this->error_);
+                return head_;
             }
 
             void reset_with_initial_state(ParserDFAState state) noexcept {
@@ -164,11 +87,69 @@ namespace csv {
             }
 
         private:
-            // Bytes from the previous chunk that form the start of an incomplete
-            // row, plus the initial head buffer on the first call.
-            std::string leftover_;
-            size_t stream_pos_ = 0;
+            CSVSourceWindow load_window(const CSVSourceWindow& remainder,
+                size_t requested_size, size_t serial_chunk_size) override {
+                CSVSourceWindow window;
+                window.offset = remainder.offset;
+                auto owner = std::make_shared<std::string>();
+                auto& chunk = *owner;
+                chunk.swap(head_);
+                if (!remainder.bytes.empty()) {
+                    chunk.assign(remainder.bytes.data(), remainder.bytes.size());
+                }
 
+                const size_t window_size = std::min(requested_size,
+                    std::max(serial_chunk_size, CSV_STREAM_WINDOW_SIZE_MAX));
+                const size_t tail_size = chunk.size();
+                const size_t read_size = tail_size < window_size
+                    ? window_size - tail_size
+                    : serial_chunk_size;
+                if (read_size != 0 && !source_.eof() && !read_window_bytes(chunk, read_size)) {
+                    return window;
+                }
+                // EOF can coexist with a bad bit set by the caller.
+                if (source_.bad()) {
+                    fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
+                    return window;
+                }
+                window.exhausted = source_.eof() || chunk.empty();
+                window.bytes = chunk;
+                window.owner = std::move(owner);
+                return window;
+            }
+
+            bool read_window_bytes(std::string& chunk, size_t read_size) {
+#if !CSV_EXCEPTIONS_ENABLED
+                if (source_.exceptions() != std::ios::goodbit) {
+                    fail_static(this->error_, CSVErrorCode::InvalidArgument,
+                        "Explicit CSV reads require a non-throwing stream exception mask.");
+                    return false;
+                }
+#endif
+                std::unique_ptr<char[]> buffer(new char[read_size]);
+                CSV_TRY {
+                    source_.read(buffer.get(), static_cast<std::streamsize>(read_size));
+                }
+                CSV_CATCH((const std::ios_base::failure&), {
+                    if (!source_.eof() || source_.bad()) {
+                        fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
+                        return false;
+                    }
+                })
+
+                const size_t n = static_cast<size_t>(source_.gcount());
+                chunk.append(buffer.get(), n);
+
+                // failbit is expected when a read reaches EOF.
+                if (source_.fail() && !source_.eof()) {
+                    fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
+                    return false;
+                }
+
+                return true;
+            }
+
+            std::string head_;
             TStream& source_;
         };
         }

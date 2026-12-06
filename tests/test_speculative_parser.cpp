@@ -2,11 +2,13 @@
 #include "internal/csv_row.hpp"
 #include "internal/parser/mmap.hpp"
 #include "internal/parser/stream.hpp"
+#include "internal/speculative/parallel_parser.hpp"
 #include "internal/speculative/scanner.hpp"
 #include "internal/speculative/validator.hpp"
 #include "shared/file_guard.hpp"
 
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 using namespace csv;
@@ -729,6 +731,113 @@ TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[
     REQUIRE(rows[1][1].get<std::string>() == std::string((internals::CSV_CHUNK_SIZE_FLOOR * 2) + 128, 'z'));
     REQUIRE(rows[1][2] == "done");
 }
+namespace {
+    struct TypedTestRecord {
+        std::string text;
+        int number = -1;
+        size_t width = 0;
+        size_t source_offset = 0;
+        size_t raw_length = 0;
+    };
+
+    struct TypedTestPlan {
+        std::vector<size_t> columns;
+
+        void begin(TypedTestRecord& row) const { row = TypedTestRecord(); }
+
+        void field(TypedTestRecord& row, size_t slot, csv::string_view text) const {
+            if (slot == 0) row.text.assign(text.data(), text.size());
+            if (slot == 1) convert_field_span(text, row.number);
+        }
+    };
+
+    using TypedTestParallelParser = ParallelChunkParser<
+        BoundChunkParser<TypedTestPlan, TypedTestRecord>, std::vector<TypedTestRecord>, const TypedTestPlan*>;
+}
+
+TEST_CASE("Typed speculative repair preserves serial values and record boundaries", "[raw_csv_parse][speculative]") {
+    auto bytes = std::make_shared<std::string>(
+        "\"skip\"\"me\",\"first\nsecond\"\"!\", 10 \r\n"
+        "next,last,20\r\n"
+        "short\n"
+        "final,last,30"
+    );
+    const auto flags = make_parse_flags(',', '"');
+    const auto ws = make_ws_flags(std::vector<char>{' '});
+    const TypedTestPlan plan{{1, 2, (std::numeric_limits<size_t>::max)()}};
+    constexpr size_t source_start = 73;
+    auto chunks = make_speculative_parse_chunks(*bytes, bytes, 17, SpeculativeScanner(flags), source_start);
+    // The second chunk starts inside the selected multiline field.
+    chunks[1].speculation.assumed_start_state = ParserDFAState();
+
+    TypedTestParallelParser parallel(flags, ws, 2, &plan);
+    ThreadSafeDeque<TypedTestRecord> released;
+    const auto result = parallel.parse_chunks(chunks, released);
+    REQUIRE(result.repair_count > 0);
+    REQUIRE(result.complete_prefix_length == bytes->size());
+
+    BoundChunkParser<TypedTestPlan, TypedTestRecord> serial(flags, ws, &plan);
+    std::vector<TypedTestRecord> serial_rows;
+    serial.parse_chunk(*bytes, bytes, serial_rows, ParserChunkOptions({}, source_start));
+    serial.end_feed();
+    REQUIRE(serial_rows.size() == 4);
+    REQUIRE(serial_rows[0].text == "first\nsecond\"!");
+    REQUIRE(serial_rows[0].number == 10);
+    REQUIRE(serial_rows[2].width == 1);
+    REQUIRE(serial_rows[2].text.empty());
+    REQUIRE(serial_rows[3].number == 30);
+
+    REQUIRE(released.size() == serial_rows.size());
+    CSVParserCore<std::vector<CSVRow>> replay(flags, ws);
+    for (const auto& expected : serial_rows) {
+        const auto row = released.pop_front();
+        REQUIRE(row.width == expected.width);
+        REQUIRE(row.source_offset == expected.source_offset);
+        REQUIRE(row.raw_length == expected.raw_length);
+        REQUIRE(row.text == expected.text);
+        REQUIRE(row.number == expected.number);
+        std::vector<CSVRow> rows;
+        const auto remaining = csv::string_view(*bytes).substr(row.source_offset - source_start);
+        replay.parse_prefix(remaining, bytes, rows, ParserChunkOptions({}, row.source_offset), 1, true);
+        REQUIRE(rows.size() == 1);
+        REQUIRE(rows[0].size() == row.width);
+        REQUIRE(rows[0].byte_offset() == row.source_offset);
+        if (row.width > 1) REQUIRE(rows[0][1] == csv::string_view(row.text));
+    }
+    REQUIRE(released.empty());
+}
+
+TEST_CASE("Speculative fragment repair retains a blank record at a window boundary",
+    "[raw_csv_parse][speculative]") {
+    auto bytes = std::make_shared<std::string>("a\n\nb");
+    const auto flags = make_parse_flags(',', '"');
+    const auto chunks = make_speculative_parse_chunks(*bytes, bytes, 2, SpeculativeScanner(flags));
+
+    SECTION("Ordinary rows") {
+        ParallelCSVParser<> parallel(flags, WhitespaceMap{}, 2);
+        std::vector<CSVRow> rows;
+        parallel.parse_chunks(chunks, rows);
+        REQUIRE(rows.size() == 3);
+        REQUIRE(rows[1].size() == 0);
+        REQUIRE(rows[1].byte_offset() == 2);
+        REQUIRE(rows[2].raw_str() == "b");
+    }
+
+    SECTION("Typed records") {
+        const TypedTestPlan plan{{0}};
+        TypedTestParallelParser parallel(flags, WhitespaceMap{}, 2, &plan);
+        ThreadSafeDeque<TypedTestRecord> rows;
+        parallel.parse_chunks(chunks, rows);
+        REQUIRE(rows.size() == 3);
+        REQUIRE(rows.pop_front().text == "a");
+        const auto blank = rows.pop_front();
+        REQUIRE(blank.width == 0);
+        REQUIRE(blank.source_offset == 2);
+        REQUIRE(blank.raw_length == 0);
+        REQUIRE(rows.pop_front().text == "b");
+    }
+}
+
 #endif
 
 TEST_CASE("StreamParser stays serial when runtime threading is disabled", "[raw_csv_parse][stream]") {

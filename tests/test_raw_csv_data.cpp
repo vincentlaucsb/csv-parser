@@ -49,11 +49,7 @@ TEST_CASE("CSVParserCore default field policy leaves scalar sidecar empty", "[ra
 
     std::vector<CSVRow> rows;
     auto chunk = std::make_shared<std::string>("1,true,1970-01-02T00:00:00.123Z\n");
-    CSVParserCore<
-        std::vector<CSVRow>,
-        CaptureChunkPolicy,
-        CSVRowFieldPolicy<false>,
-        CSVRowRowPolicy> parser(
+    CSVParserCore<std::vector<CSVRow>, false, CaptureChunkPolicy> parser(
             internals::make_parse_flags(',', '"'),
             internals::WhitespaceMap()
         );
@@ -78,11 +74,7 @@ TEST_CASE("CSVParserCore eager field policy classifies final logical field views
     auto chunk = std::make_shared<std::string>(
         "plain,\"quoted\",\"a\"\"b\", true ,,123,-4.5,1970-01-02T00:00:00.123Z\n"
     );
-    CSVParserCore<
-        std::vector<CSVRow>,
-        CaptureChunkPolicy,
-        CSVRowFieldPolicy<true>,
-        CSVRowRowPolicy> parser(
+    CSVParserCore<std::vector<CSVRow>, true, CaptureChunkPolicy> parser(
             internals::make_parse_flags(',', '"'),
             internals::make_ws_flags({ ' ' })
         );
@@ -163,6 +155,46 @@ TEST_CASE("Raw parser can emit rows into a vector sink", "[raw_csv_parse]") {
     REQUIRE(parsed_rows[0][0] == "A");
     REQUIRE(parsed_rows[1][1] == "2");
     REQUIRE(parsed_rows[2][2] == "6");
+}
+
+TEST_CASE("Bounded scanner stops at complete record boundaries", "[raw_csv_parse][parser_core]") {
+    auto chunk = std::make_shared<std::string>("A,B\r\n1,\"two\n\"\"lines\"\r\n3,");
+    std::vector<CSVRow> rows;
+    CSVParserCore<std::vector<CSVRow>> parser(make_parse_flags(',', '"'), WhitespaceMap());
+
+    const ParserChunkOptions options(ParserDFAState{}, 100);
+    const auto empty = parser.parse_prefix(*chunk, chunk, rows, options, 0, true);
+    REQUIRE(empty.complete_prefix_length == 0);
+    REQUIRE(empty.first_row_raw_end == ParserChunkResult::no_row);
+    REQUIRE(rows.empty());
+
+    csv::string_view remaining(*chunk);
+    const auto header = parser.parse_prefix(remaining, chunk, rows, options, 1, true);
+    REQUIRE(header.complete_prefix_length == 5);
+    REQUIRE(header.first_row_raw_end == 3);
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows.back()[1] == "B");
+
+    remaining.remove_prefix(header.complete_prefix_length);
+    const size_t quoted_offset = options.source_start + header.complete_prefix_length;
+    const auto quoted = parser.parse_prefix(
+        remaining, chunk, rows, ParserChunkOptions({}, quoted_offset), 1, true);
+    REQUIRE(quoted.complete_prefix_length == remaining.size() - 2);
+    REQUIRE(quoted.first_row_raw_end == quoted.complete_prefix_length - 2);
+    REQUIRE(rows.size() == 2);
+    REQUIRE(rows.back().byte_offset() == 105);
+    REQUIRE(rows.back()[1] == "two\n\"lines");
+
+    remaining.remove_prefix(quoted.complete_prefix_length);
+    const size_t eof_offset = quoted_offset + quoted.complete_prefix_length;
+    const auto eof = parser.parse_prefix(
+        remaining, chunk, rows, ParserChunkOptions({}, eof_offset), 1, true);
+    REQUIRE(eof.complete_prefix_length == remaining.size());
+    REQUIRE(eof.first_row_raw_end == remaining.size());
+    REQUIRE(rows.size() == 3);
+    REQUIRE(rows.back().size() == 2);
+    REQUIRE(rows.back()[0] == "3");
+    REQUIRE(rows.back()[1] == "");
 }
 
 TEST_CASE("Raw parser without output sink ignores emitted rows", "[raw_csv_parse][parser_core][policy]") {

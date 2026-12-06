@@ -223,7 +223,7 @@ this->_cond.wait(lock, [this] {
 t=0:   Consumer: read_row() → records->empty() == true
        Consumer: is_waitable() == true → go to wait()
 
-t=1:   Producer: read_csv() worker thread starts
+t=1:   Producer: scheduled read begins
        Producer: notify_all() → _is_waitable = true, signal
 
 t=2:   Producer: parser->next() reads and parses 2 rows
@@ -264,12 +264,12 @@ t=5:   Consumer: pop_front() → returns row1
 
 | Component | Where | What |
 |-----------|-------|------|
-| **Consumer** | [csv_reader.cpp](../csv_reader.cpp) | `read_row()` flow on main thread |
-| **Consumer** | [csv_reader.cpp](../csv_reader.cpp) | Empty/is_waitable checks and wait() call |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | `read_csv()` worker lifecycle |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | notify_all() at cycle start |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | parser->next() push cycle |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | kill_all() terminal signal |
+| **Consumer** | [csv_reader.cpp](csv_reader.cpp) | `read_row()` flow on main thread |
+| **Consumer** | [csv_reader.hpp](csv_reader.hpp) | Shared request_rows wait protocol |
+| **Producer** | [csv_reader.hpp](csv_reader.hpp) | `publish_rows()` worker lifecycle |
+| **Producer** | [csv_reader.hpp](csv_reader.hpp) | notify_all() at cycle start |
+| **Producer** | [csv_reader.cpp](csv_reader.cpp) | parser->next() push cycle |
+| **Producer** | [csv_reader.hpp](csv_reader.hpp) | kill_all() terminal signal |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | push_back() producer path |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | pop_front() consumer path |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | try_copy_front() synchronized lookahead |

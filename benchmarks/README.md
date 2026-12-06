@@ -46,6 +46,13 @@ All tables below use **median real time** from the Google Benchmark output.
 
 ## Scope
 
+- `bound_read_bench` compares positional rows, bound reads, and Strasser using
+  the same caller-owned destination types on a single thread. The three workloads
+  select city/quantity/amount, note/quantity/amount, or all eight columns. Run on
+  the clean and quoted fixtures with the same command-line flags as the other
+  read benchmarks. The row count and checksum let you compare results across
+  modes for each workload.
+
 - `csv_parser_read_bench`: read benchmarks for this library, using the filename
   constructor and therefore the native mmap parser where supported.
 - `csv_parser_multi_pass_bench`: single-parser-worker materialization and
@@ -131,6 +138,7 @@ Example run:
 build/benchmarks/Release/csv_parser_read_bench.exe --benchmark_format=json data/bench_8col_500k.csv
 build/benchmarks/Release/csv_parser_multi_pass_bench.exe --benchmark_format=json data/bench_8col_500k.csv
 build/benchmarks/Release/csv_parser_fast_cpp_read_bench.exe --benchmark_format=json data/bench_8col_500k.csv
+build/benchmarks/Release/bound_read_bench.exe --benchmark_format=json data/bench_8col_500k.csv
 build/benchmarks/Release/fast_cpp_csv_parser_read_bench.exe --benchmark_format=json data/bench_8col_500k.csv
 build/benchmarks/Release/fast_cpp_csv_parser_multi_pass_bench.exe --benchmark_format=json data/bench_8col_500k.csv
 build/benchmarks/Release/glaze_csv_multi_pass_bench.exe --benchmark_format=json data/bench_8col_500k.csv
@@ -426,6 +434,8 @@ Each profile directory may contain:
 - `csv_parser_fast_cpp_read_bench.json` where applicable; includes the
   side-by-side csv-parser, fast-cpp-csv-parser, and Glaze read comparison when
   those dependencies are available
+- `bound_read_bench.json` for clean and quoted profiles when fast-cpp-csv-parser
+  is available
 - `fast_cpp_csv_parser_read_bench.json` where applicable
 - `fast_cpp_csv_parser_multi_pass_bench.json` where applicable
 - `glaze_csv_read_bench.json` where applicable
