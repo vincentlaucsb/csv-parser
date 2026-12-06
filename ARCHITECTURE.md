@@ -16,6 +16,8 @@ Operational/testing guidance:
 
 Notes:
 - The protected DFA switch in `include/internal/parser/core.hpp` owns byte-level transitions. See [the agent guidance](AGENTS.md#protected-parser-dfa-loop) for its bug-fix-only rule.
+- The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
+- The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
 - Internal architecture content lives under include/internal to stay close to implementation.
 - Detailed file map, parser data flow, and component relationship diagrams are maintained in include/internal/ARCHITECTURE.md.

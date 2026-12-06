@@ -75,9 +75,9 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     It reports completed fields and records to a compile-time output policy.
     Keep the tested byte transitions in the switch. The [DFA maintenance rule](../../AGENTS.md#protected-parser-dfa-loop)
     applies across serial and speculative reads.
-  - CSVParserCore builds CSVRow views. For a binding, the same scanner converts
-    each selected field into the declared destination type as it finishes that
-    field. A serial read stages a single record and borrows the current input window.
+  - CSVParserCore uses the row output policy to build CSVRow views. The bound
+    output policy stages typed values for selected fields as the scanner
+    completes them.
   - Receives source windows after leading BOM handling by the orchestrator.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
@@ -222,12 +222,25 @@ Operationally:
    `ThreadSafeDeque<CSVRow>` internally; replacing it with `SingleThreadDeque`
    would be a small optimization, not a semantic difference.
 
-Threaded bound reads use the same scheduler and queue as ordinary reads. Scalar
-destinations occupy their native types in each worker record. Selected text is
-owned by that record until the caller accepts it. A bound record also carries
-its byte offset and raw length. The source driver owns the active input window,
-so a change of binding or a switch to ordinary reads can resume from the first
-unread record, including on non-seekable streams.
+### Bound reads
+
+The reader resolves the CSV format before configuring a binding. Named
+selectors resolve against the reader's column names. Positional selectors
+address zero-based physical columns. Both consume the same data records as
+ordinary reads, including the first record when configured with `no_header()`.
+
+A bound read stages only selected fields and applies the reader's row-width
+policy. The caller's destinations are updated in binding argument order after
+validation and conversion succeed.
+
+Background bound reads use the reader's scheduler and a separate reader-owned
+typed queue. The reader retains the conversion plan for the worker, which can
+stage records independently of the binding and caller destinations. A staged
+record owns its selected text and carries its source offset and raw length.
+Serial bound reads stage one record at a time while borrowing the source
+driver's active input window. The retained window lets a new binding or
+ordinary read resume at the first unread record, including on non-seekable
+streams.
 
 ## 4. Key Invariants
 

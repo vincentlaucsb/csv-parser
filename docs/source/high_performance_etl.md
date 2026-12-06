@@ -5,6 +5,7 @@
 This page covers the highest-leverage ETL-oriented APIs in `csv-parser`:
 
 - `csv::CSVReader::read_chunk()`
+- `csv::CSVReader::bind_columns()` and bound `read_row()`
 - `csv::DataFrame`
 - `csv::DataFrameExecutor`
 - `csv::chunk_parallel_apply()`
@@ -15,32 +16,41 @@ mutate a batch before analysis.
 
 ## Reading selected columns into variables
 
-Use a binding for a fixed set of destinations. The reader resolves column names
-once, including when it infers the delimiter and header. The same binding works
-on files and streams and follows the reader's speculative parsing settings.
+Use a binding for a fixed set of destinations, such as the members of your
+own C++11 struct. The reader resolves column names once using the same format
+resolution as ordinary row reads. The same binding API works on files and
+streams and follows the reader's speculative parsing settings.
 
 ```cpp
 csv::CSVReader reader("trades.csv");
-std::string symbol;
-int quantity;
-double price;
-auto trade = reader.bind_columns(csv::column("symbol", symbol),
-                                 csv::column("quantity", quantity),
-                                 csv::column("Unit Price ($)", price));
-while (reader.read_row(trade)) {
-    book.add(symbol, quantity, price);
+struct Trade {
+    std::string symbol;
+    int quantity;
+    double price;
+};
+Trade trade{};
+auto binding = reader.bind_columns(csv::column("symbol", trade.symbol),
+                                   csv::column("quantity", trade.quantity),
+                                   csv::column("Unit Price ($)", trade.price));
+while (reader.read_row(binding)) {
+    // Process trade.
 }
 ```
 
-Use `reader.bind_columns(symbol, quantity, price)` for the first three physical
-columns or `reader.bind_columns(csv::column(4, price), csv::column(0, symbol))`
-for sparse zero-based positions. Positional reads also consume the resolved
-header. Configure `CSVFormat::no_header()` to read the first record as data.
+Pass the destination members directly to `bind_columns()` for the first
+physical columns in order, or use `csv::column(index, destination)` for sparse
+zero-based positions. Named and positional reads share the reader's header
+and delimiter resolution. Named bindings resolve once against the reader's
+inferred or explicitly supplied column names. Positional reads skip the
+inferred header just as ordinary reads do. Configure `CSVFormat::no_header()`
+to read the first record as data. Use `CSVFormat::column_names(...)` to
+supply names for named bindings on headerless input.
 Bindings and ordinary rows consume the same single-pass cursor.
 
 In explicit-error builds, use `reader.try_bind_columns(error, ...)` and
 `reader.try_read_row(binding, error)`. A false read with a clear error means EOF.
-A CSV conversion failure preserves every destination. Keep the destinations
+A successful read commits staged values in binding argument order. A CSV
+conversion or width error preserves every destination. Keep the destinations
 alive while reading. A bound string view remains valid until the next successful
 read into its binding, or until the binding is replaced or destroyed.
 

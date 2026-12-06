@@ -26,6 +26,7 @@
       - [While Loop](#while-loop)
     - [Memory-Mapped I/O and Streams](#memory-mapped-io-and-streams)
     - [Indexing by Column Names](#indexing-by-column-names)
+    - [Reading Into Typed Fields](#reading-into-typed-fields)
     - [Numeric, Boolean, and Timestamp Conversions](#numeric-boolean-and-timestamp-conversions)
     - [Converting to JSON](#converting-to-json)
     - [Specifying the CSV Format](#specifying-the-csv-format)
@@ -397,6 +398,50 @@ for (const auto& row : reader) {
 ...
 ```
 
+### Reading Into Typed Fields
+
+Bind selected CSV columns directly to variables or struct members when you
+know the destination types. This example works in C++11 and later.
+
+```cpp
+#include <csv.hpp>
+#include <iostream>
+#include <string>
+
+struct Trade {
+    std::string symbol;
+    int quantity;
+    double price;
+};
+
+int main() {
+    csv::CSVReader reader("trades.csv");
+    Trade trade{};
+    auto binding = reader.bind_columns(csv::column("symbol", trade.symbol),
+                                       csv::column("quantity", trade.quantity),
+                                       csv::column("Unit Price ($)", trade.price));
+    while (reader.read_row(binding)) {
+        std::cout << trade.symbol << ' ' << trade.quantity << ' '
+                  << trade.price << '\n';
+    }
+}
+```
+
+Use `reader.bind_columns(trade.symbol, trade.quantity, trade.price)` for the
+first three physical columns, or use `csv::column(index, destination)` for
+specific zero-based positions. File and stream readers use the same header
+and delimiter inference as ordinary reads. Named bindings resolve once
+against the reader's inferred or explicitly supplied column names.
+Positional bindings skip the inferred header just as ordinary reads do.
+For headerless input, use `CSVFormat::no_header()` to read the first record
+as data, or use `CSVFormat::column_names(...)` to also supply names for
+named bindings.
+
+Each read stages the selected values before updating the destinations in
+binding argument order. A CSV conversion or width error preserves every
+destination. See the [ETL guide](docs/source/high_performance_etl.md) for
+explicit-error calls and string-view lifetimes.
+
 ### Numeric, Boolean, and Timestamp Conversions
 CSV fields are heterogeneous, and this library provides several conversion APIs besides treating everything as a string.
 
@@ -723,6 +768,8 @@ Use the optional [indexed editor](docs/source/indexed_editor.md) to browse and
 edit a seekable CSV without retaining every decoded cell in memory. The editor
 can return the first page while the rest of the file remains unindexed. Saving
 copies unchanged record ranges and encodes only affected records.
+Enable `CSV_BUILD_INDEXED_EDITOR` in a source build, link `csv_indexed`, and
+include `<csv_indexed.hpp>`.
 
 ### High Performance Extract-Transform-Load with the DataFrame
 
