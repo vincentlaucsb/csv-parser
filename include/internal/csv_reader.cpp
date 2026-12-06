@@ -46,11 +46,13 @@ namespace csv {
 #ifdef _MSC_VER
 #pragma region Reading helpers
 #endif
-    bool CSVReader::check_for_rows() {
-        if (error_) return false;
-        if (!ordinary_rows_empty()) return true;
-
-        return request_rows(*records, [this] { parser->next(_chunk_size); });
+    bool CSVReader::wait_for_rows() {
+        // A request can complete without a row. Only the consumer removes rows,
+        // so once one is available the caller can safely consume it.
+        do {
+            if (!request_rows(*records, [this] { parser->next(_chunk_size); })) return false;
+        } while (!records->has_rows());
+        return true;
     }
 
 #ifdef _MSC_VER
@@ -141,35 +143,16 @@ namespace csv {
         return policy != VariableColumnPolicy::IGNORE_ROW;
     }
 
-    bool CSVReader::row_is_returnable(const CSVRow& candidate) {
-        // Even a filtered row proves the previous source window made progress.
-        _read_requested = false;
-        return (candidate.size() == n_cols && !candidate.empty())
-            || accept_width(candidate.size(), candidate.raw_str());
-    }
-
-    bool CSVReader::accept_row(CSVRow&& candidate, CSVRow* single_row, std::vector<CSVRow>* batch_rows) {
-        ++physical_record_;
-        if (!this->row_is_returnable(candidate)) {
-            return false;
-        }
-
-        if (single_row != nullptr) {
-            *single_row = std::move(candidate);
-        } else if (batch_rows != nullptr) {
-            batch_rows->push_back(std::move(candidate));
-        } else {
-            return false;
-        }
-
-        this->_n_rows++;
-        return true;
-    }
-
     void CSVReader::drain_rows_into_chunk(std::vector<CSVRow>& out, size_t max_rows) {
+        const auto append = [this, &out](CSVRow&& row) {
+            if (accept_ordinary_row(row)) {
+                out.push_back(std::move(row));
+                ++_n_rows;
+            }
+        };
         if (records->has_detached_rows()) {
             while (records->has_detached_rows() && out.size() < max_rows && !error_)
-                accept_row(records->pop(), nullptr, &out);
+                append(records->pop());
             return;
         }
 
@@ -178,7 +161,7 @@ namespace csv {
         this->records->drain_front(drained, max_rows - out.size());
 
         for (size_t i = 0; i < drained.size(); ++i) {
-            this->accept_row(std::move(drained[i]), nullptr, &out);
+            append(std::move(drained[i]));
             if (error_) break;
         }
     }
@@ -195,6 +178,23 @@ namespace csv {
         }
 #endif
         active_plan_.reset();
+    }
+
+    bool CSVReader::read_buffered_row_for_binding(CSVRow& row) {
+        finish_bound_read();
+        if (_read_requested || records->is_waitable()) {
+            read_scheduler_.join();
+            read_scheduler_.rethrow_exception_if_any();
+        }
+        while (records->has_rows()) {
+            CSVRow candidate = records->pop();
+            if (accept_ordinary_row(candidate)) {
+                row = std::move(candidate);
+                return true;
+            }
+            if (error_) return false;
+        }
+        return false;
     }
 #ifdef _MSC_VER
 #pragma endregion Reading helpers
@@ -219,11 +219,12 @@ namespace csv {
         error.clear();
         if (active_plan_) finish_bound_read();
         while (this->check_for_rows()) {
-            if (ordinary_rows_empty())
-                continue;
-
-            if (this->accept_row(records->pop(), &row, nullptr))
+            CSVRow candidate = records->pop();
+            if (accept_ordinary_row(candidate)) {
+                row = std::move(candidate);
+                ++_n_rows;
                 return true;
+            }
         }
 
         error = error_;
@@ -271,17 +272,8 @@ namespace csv {
 
         while (out.size() < max_rows) {
             if (check_for_rows()) {
-                if (ordinary_rows_empty()) {
-                    continue;
-                }
-
-                const size_t before_size = out.size();
                 this->drain_rows_into_chunk(out, max_rows);
                 if (error_) { error = error_; return false; }
-
-                if (out.size() == before_size) {
-                    continue;
-                }
             }
             else { error = error_; return !error && !out.empty(); }
         }

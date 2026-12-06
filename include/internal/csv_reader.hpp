@@ -337,33 +337,21 @@ namespace csv {
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,
                     "This column binding does not belong to the reader.");
             if (error_) { error = error_; return false; }
-            bool ok;
             if (active_plan_.get() != binding.plan_.get()) {
-                finish_bound_read();
-                if (_read_requested || records->is_waitable()) {
-                    read_scheduler_.join();
-                    read_scheduler_.rethrow_exception_if_any();
-                }
-                while (records->has_rows()) {
-                    CSVRow row = records->pop();
-                    ++physical_record_;
-                    if (!row_is_returnable(row)) {
-                        if (error_) { error = error_; return false; }
-                        continue;
-                    }
+                CSVRow row;
+                if (read_buffered_row_for_binding(row)) {
                     if (!binding.convert_ordinary(physical_record_, row, error_)) { error = error_; return false; }
                     ++_n_rows;
                     return true;
                 }
+                if (error_) { error = error_; return false; }
+                activate_binding(binding);
             }
+            const bool ok =
 #if CSV_ENABLE_THREADS
-            if (_format.is_threading_enabled()) ok = read_threaded_binding(binding);
-            else
+                active_queue_ ? read_threaded_binding(binding) :
 #endif
-            {
-                if (!active_plan_) active_plan_ = binding.plan_;
-                ok = read_serial_binding(binding);
-            }
+                read_serial_binding(binding);
             if (!ok) error = error_;
             return ok;
         }
@@ -520,11 +508,38 @@ namespace csv {
         // A binding determines T at runtime. Only a change of read mode needs
         // type erasure; producing and consuming records both use ReaderQueue<T>.
         std::shared_ptr<const void> active_plan_;
+        // A queue is installed with the plan only for background bound reads.
         std::shared_ptr<void> active_queue_;
         bool (*next_offset_)(void*, size_t&) = nullptr;
         size_t physical_record_ = 0;
         bool accept_width(size_t width, csv::string_view raw);
+        CSV_FORCE_INLINE bool matches_nonempty_width(size_t width) const noexcept {
+            return width == n_cols && width != 0;
+        }
         void finish_bound_read();
+        bool read_buffered_row_for_binding(CSVRow& row);
+
+#if CSV_ENABLE_THREADS
+        template<class Binding>
+        using BoundQueue = internals::ReaderQueue<typename Binding::Record>;
+#endif
+
+        template<class Binding>
+        void activate_binding(const Binding& binding) {
+#if CSV_ENABLE_THREADS
+            if (_format.is_threading_enabled()) {
+                using Queue = BoundQueue<Binding>;
+                active_queue_ = std::make_shared<Queue>();
+                next_offset_ = [](void* ptr, size_t& offset) {
+                    auto& queue = *static_cast<Queue*>(ptr);
+                    if (!queue.has_rows()) return false;
+                    offset = queue.pop().source_offset;
+                    return true;
+                };
+            }
+#endif
+            active_plan_ = binding.plan_;
+        }
 
         template<class Binding>
         bool read_serial_binding(Binding& binding) {
@@ -532,7 +547,7 @@ namespace csv {
             while (parser->next_bound(_chunk_size, sink)) {
                 ++physical_record_;
                 const size_t width = binding.staged_.width;
-                if (width != n_cols || width == 0) {
+                if (!matches_nonempty_width(width)) {
                     if (!accept_width(width, binding.raw_)) {
                         if (error_) return false;
                         continue;
@@ -549,40 +564,29 @@ namespace csv {
 #if CSV_ENABLE_THREADS
         template<class Binding>
         bool read_threaded_binding(Binding& binding) {
-            using Record = typename Binding::Record;
-            using Queue = internals::ReaderQueue<Record>;
-            if (!active_queue_) {
-                active_queue_ = std::make_shared<Queue>();
-                active_plan_ = binding.plan_;
-                next_offset_ = [](void* ptr, size_t& offset) {
-                    auto& queue = *static_cast<Queue*>(ptr);
-                    if (!queue.has_rows()) return false;
-                    offset = queue.pop().source_offset;
-                    return true;
-                };
-            }
-            auto& queue = *static_cast<Queue*>(active_queue_.get());
-            while (!error_) {
-                if (!queue.has_rows()) {
+            auto& queue = *static_cast<BoundQueue<Binding>*>(active_queue_.get());
+            for (;;) {
+                while (!queue.has_rows()) {
                     // Both objects outlive the worker. The binding and its
                     // caller-owned destinations can be moved or destroyed independently.
                     if (!request_rows(queue, [this, &queue] {
                         const auto& plan = *static_cast<const typename Binding::Plan*>(active_plan_.get());
                         parser->next_bound_window(_chunk_size, plan, queue);
-                    })) break;
-                    continue;
+                    })) return false;
                 }
                 auto row = queue.pop();
                 ++physical_record_;
                 _read_requested = false;
-                if (row.width != n_cols || row.width == 0) {
-                    if (!accept_width(row.width, parser->bound_text(row.source_offset, row.raw_length))) continue;
+                if (!matches_nonempty_width(row.width)) {
+                    if (!accept_width(row.width, parser->bound_text(row.source_offset, row.raw_length))) {
+                        if (error_) return false;
+                        continue;
+                    }
                 }
                 if (!binding.commit(physical_record_, row, error_)) return false;
                 ++_n_rows;
                 return true;
             }
-            return false;
         }
 #endif
 
@@ -685,21 +689,27 @@ namespace csv {
         /** Mark parser progress and apply variable-column policy.
          *  A THROW-policy mismatch records a terminal error in error_.
          */
-        bool row_is_returnable(const CSVRow& candidate);
+        CSV_FORCE_INLINE bool row_is_returnable(const CSVRow& candidate) {
+            // Even a filtered row proves the previous source window made progress.
+            _read_requested = false;
+            const size_t width = candidate.size();
+            return matches_nonempty_width(width) || accept_width(width, candidate.raw_str());
+        }
 
-        /** Apply variable-column policy to a parsed row and emit it if accepted. */
-        bool accept_row(CSVRow&& candidate, CSVRow* single_row, std::vector<CSVRow>* batch_rows);
-        bool ordinary_rows_empty() const noexcept {
-            return !records->has_rows();
+        /** Count a consumed physical record and apply the variable-column policy. */
+        CSV_FORCE_INLINE bool accept_ordinary_row(const CSVRow& candidate) {
+            ++physical_record_;
+            return row_is_returnable(candidate);
         }
 
         /**
-         * Try to pull more rows from the queue, returning false if we're done.
-         * 
-         * Returns true if parsing is still parsing, or the queue has hot and fresh
-         * rows ready.
+         * Wait for a row to become available, returning false at EOF or on error.
          */
-        bool check_for_rows();
+        CSV_FORCE_INLINE bool check_for_rows() {
+            return !error_ && (records->has_rows() || wait_for_rows());
+        }
+
+        bool wait_for_rows();
 
         /** Drain as many already-queued rows as possible into a caller-owned chunk buffer.
          *
