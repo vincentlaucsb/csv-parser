@@ -1,4 +1,5 @@
 *
 !*/
 !*.json
+!rust-csv-samples.csv
 !.gitignore

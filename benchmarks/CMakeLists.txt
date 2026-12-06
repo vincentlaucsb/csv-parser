@@ -9,7 +9,7 @@ option(CSV_BENCH_FETCH_GOOGLE_BENCHMARK "Fetch Google Benchmark if it is not ins
 option(CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER "Fetch fast-cpp-csv-parser if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_RAPIDCSV "Fetch rapidcsv if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
-option(CSV_BENCH_SMOKE_ONLY "Build only the csv-parser diagnostic smoke target" OFF)
+option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
 
 set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "" CACHE PATH "Path containing fast-cpp-csv-parser csv.h")
 set(RAPIDCSV_INCLUDE_DIR "" CACHE PATH "Path containing rapidcsv.h")
@@ -28,6 +28,11 @@ target_link_libraries(csv_parser_msvc_smoke PRIVATE csv)
 
 add_executable(csv_parser_indexed_bench csv_parser_indexed_bench.cpp)
 target_link_libraries(csv_parser_indexed_bench PRIVATE csv_indexed)
+
+if(CSV_ENABLE_EXCEPTIONS AND CSV_COMPILER_HAS_EXCEPTIONS)
+    add_executable(csv_parser_collection_bench csv_parser_collection_bench.cpp)
+    target_link_libraries(csv_parser_collection_bench PRIVATE csv)
+endif()
 
 if(CSV_BENCH_SMOKE_ONLY)
     return()

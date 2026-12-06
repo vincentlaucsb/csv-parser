@@ -1,0 +1,9 @@
+[package]
+name = "rust-csv-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+csv = "=1.4.0"
+serde = { version = "=1.0.228", features = ["derive"] }

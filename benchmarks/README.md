@@ -42,7 +42,8 @@ The short version:
 - `csv-parser` beats `rapidcsv` for both DataFrame load and edited load+save
   workflows at 500K and 5M rows.
 
-All tables below use **median real time** from the Google Benchmark output.
+The fast-cpp-csv-parser, Glaze, and rapidcsv tables use median real time from
+Google Benchmark. The rust-csv comparison measures wall time inside each executable.
 
 ## Scope
 
@@ -173,6 +174,87 @@ copies the exact input CSV locally to
 By default it runs `clean`, `quoted`, and `multiline` payloads at 500K rows and
 5M rows. The helper skips the `fast-cpp-csv-parser` benchmarks on `multiline`
 payloads because that library does not support quoted line breaks.
+
+## csv-parser vs rust-csv
+
+- **ID aggregation.** C++ binds the named `id` column to a 64-bit integer. Rust
+  looks up `id` in the header once and reuses a `ByteRecord`, converting just that
+  field. Both compute the row count, minimum, maximum, and sum. The vehicle file
+  has 426,880 data rows, 26 columns, and 1,447,955,215 bytes.
+  [Craigslist Used Cars dataset](https://www.kaggle.com/austinreese/craigslist-carstrucks-data/version/7)
+- **Owned collection.** Each `Trade` keeps the decoded `note` string, an integer
+  `quantity`, and a double `amount`. C++ constructs a `std::vector<Trade>` from
+  move iterators over `reader.rows<Trade>()`. Rust uses Serde and collects the
+  deserialized records into a `Vec<Trade>`. Both vectors grow as records arrive.
+  The quoted and multiline profiles put the escapes and line breaks in `note`,
+  so the benchmark pays to decode and retain them. [rust-csv](https://github.com/BurntSushi/rust-csv)
+
+### Throughput
+
+The unit is decimal GB/s of input, computed from file size divided by median
+elapsed seconds. Each configuration ran once to warm the file cache and eight
+more times for measurement. The runner rotated and reversed the executable order
+within each workload. Timings include opening the file, processing the header,
+reading all records, and closing the reader. Collection timing also includes vector
+growth and string ownership. Checksum calculation and vector destruction happen
+after the timer stops.
+
+The machine ran Windows 11 on an Intel Core i5-12400 (6 cores, 12 logical CPUs).
+C++ used MSVC 19.51 in C++20 Release mode with AVX2 and memory-mapped input.
+Rust used rustc 1.95.0, Cargo's default release profile, and the buffered file reader
+in `csv` 1.4.0. Both single-thread cases read on the calling thread. The parallel
+columns use C++ speculative parsing with a configured pool of 4 or 12 workers.
+The benchmark sets the speculative file-size threshold to zero so shorter custom
+fixtures can also use those workers. Every published file exceeds the library's
+default 50 MiB threshold. The runner checks the speculative chunk count after each read.
+
+| Workload | Input | rust-csv, 1 thread | csv-parser, 1 thread | csv-parser, 4 workers | csv-parser, 12 workers |
+|---|---|---:|---:|---:|---:|
+| ID aggregation | Vehicles | 1.024 | 1.164 | 2.495 | 3.782 |
+| ID aggregation | Clean | 0.610 | 0.424 | 0.887 | 1.269 |
+| ID aggregation | Quoted | 0.625 | 0.463 | 1.101 | 1.278 |
+| ID aggregation | Multiline | 0.642 | 0.479 | 0.871 | 1.377 |
+| Owned collection | Clean | 0.292 | 0.231 | 0.392 | 0.460 |
+| Owned collection | Quoted | 0.330 | 0.249 | 0.459 | 0.586 |
+| Owned collection | Multiline | 0.333 | 0.253 | 0.442 | 0.541 |
+
+On the vehicle file, single-threaded C++ finished ahead in all eight paired runs.
+Its median was 1.244 s against Rust's 1.414 s, or 14% more throughput. The
+12-worker median was 0.383 s. On the three generated files, Rust led both
+single-threaded workloads. Four C++ workers overtook Rust on all three, including
+collection with embedded newlines. With 12 workers, C++ collected 1.58–1.77×
+as many input bytes per second as single-threaded Rust.
+
+The Python runner independently reads each input with the standard-library CSV reader.
+It verifies the ID aggregates and an order-sensitive checksum over every retained
+string, quantity, and double. The raw samples include elapsed seconds, input bytes,
+validated results, execution order, and C++ chunk counts. [Raw samples](results/rust-csv-samples.csv)
+
+### Reproduce the comparison
+
+From the repository root, build the two executables and generate the three
+2.5-million-row inputs. Only this comparison needs Cargo.
+
+```powershell
+cmake -S benchmarks -B build/rust-comparison -DCSV_BENCH_SMOKE_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/rust-comparison --config Release --target csv_parser_collection_bench
+cargo build --release --locked --manifest-path benchmarks/rust-csv/Cargo.toml
+
+$data = "build/rust-comparison-data"
+foreach ($profile in "clean", "quoted", "multiline") {
+    python benchmarks/scripts/generate_8col_dataset.py `
+      "$data/bench_8col_${profile}_2500000_rows_standard.csv" --rows 2500000 --profile $profile
+}
+python benchmarks/scripts/compare_rust_csv.py `
+  --cpp build/rust-comparison/Release/csv_parser_collection_bench.exe `
+  --rust benchmarks/rust-csv/target/release/rust-csv-bench.exe `
+  --vehicles "path/to/vehicles.csv" --data-dir $data --output build/rust-comparison-samples.csv
+```
+
+With a single-config CMake generator, the C++ executable is directly under
+`build/rust-comparison`. Use the native executable paths on your platform.
+`--rows`, `--runs`, and `--workers` override the generated input size, measured
+repetitions, and C++ worker counts. The Rust reader always runs on one thread.
 
 ## csv-parser vs fast-cpp-csv-parser
 
@@ -404,7 +486,7 @@ Some representative median ratios:
 - Google Benchmark adds its own harness overhead, so absolute runtimes here are
   not the same as a minimal hand-timed production loop. Real-world throughput is
   often somewhat better, especially for the shortest benchmarks.
-- The thread-count comparisons are Google Benchmark tests too. They are useful
+- The Strasser and Glaze thread-count comparisons are Google Benchmark tests too. They are useful
   for relative comparisons, but a dedicated application loop will usually give a
   cleaner view of peak throughput.
 - Some row-count benchmarks showed noisy count-only means on the 5M datasets, so
