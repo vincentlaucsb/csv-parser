@@ -9,6 +9,7 @@ option(CSV_BENCH_FETCH_GOOGLE_BENCHMARK "Fetch Google Benchmark if it is not ins
 option(CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER "Fetch fast-cpp-csv-parser if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_RAPIDCSV "Fetch rapidcsv if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
+option(CSV_BENCH_RUST_CSV "Include the Rust csv collection benchmark (requires Cargo)" OFF)
 option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
 
 set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "" CACHE PATH "Path containing fast-cpp-csv-parser csv.h")
@@ -59,6 +60,10 @@ target_link_libraries(csv_parser_read_bench PRIVATE csv benchmark::benchmark)
 
 add_executable(csv_parser_multi_pass_bench csv_parser_multi_pass_bench.cpp)
 target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchmark)
+
+if(CSV_BENCH_RUST_CSV)
+    include(rust-csv/benchmark.cmake)
+endif()
 
 function(csv_bench_enable_cxx23 target)
     if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.20)

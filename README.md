@@ -149,6 +149,12 @@ All benchmarks shown are warm cache runs to focus on parser/CPU performance rath
 
 #### Compared to other libraries
 
+![Median time to collect 2.5 million owned Trade structs from clean, quoted, and multiline CSV files with rust-csv and csv-parser](docs/assets/file-to-native-structs.svg)
+
+Lower is faster. Each reader opens the same file and keeps an owned string, an
+integer, and a double for every record. The bars show median wall time over nine
+warm-cache Google Benchmark runs on an Intel Core i5-12400. [Measurements and reproduction steps](benchmarks/README.md#file-to-native-structs)
+
 For broader comparison data, including ETL and round-trip workloads against
 `fast-cpp-csv-parser` and `rapidcsv`, see the
 [benchmark results](benchmarks/README.md). On modern desktop and laptop CPUs,

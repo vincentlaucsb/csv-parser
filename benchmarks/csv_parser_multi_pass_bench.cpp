@@ -1,13 +1,21 @@
 #include "bench_common.hpp"
+#include "trade_collection_bench_common.hpp"
 
 #include <csv.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+#if defined(CSV_BENCH_HAS_RUST_CSV)
+extern "C" void* rust_csv_collect_trades(const char* utf8_path, std::size_t* row_count);
+extern "C" void rust_csv_free_trades(void* trades);
+#endif
 
 namespace {
     const std::string& bench_file() {
@@ -122,9 +130,70 @@ namespace {
         csv_bench::set_bytes_processed(state, bytes);
     }
 
+    template<class Collect>
+    void benchmark_trade_collection(benchmark::State& state, Collect collect) {
+        const auto& path = bench_file();
+        const auto bytes = std::filesystem::file_size(path);
+        std::optional<std::size_t> rows;
+
+        for (auto _ : state) {
+            std::size_t collected_rows = 0;
+            {
+                auto collection = collect(path, collected_rows);
+                state.PauseTiming();
+                benchmark::DoNotOptimize(collection);
+                benchmark::ClobberMemory();
+            }
+            if (rows && *rows != collected_rows) {
+                throw std::runtime_error("Trade row count changed between iterations.");
+            }
+            rows = collected_rows;
+            state.ResumeTiming();
+        }
+
+        state.counters["rows"] = static_cast<double>(rows.value_or(0));
+        csv_bench::set_items_processed(state, rows.value_or(0));
+        csv_bench::set_bytes_processed(state, bytes);
+    }
+
+    void BM_csv_parser_collect_trade_8col(benchmark::State& state) {
+        const auto workers = static_cast<std::size_t>(state.range(0));
+        const auto format = csv_bench::trade_collection_format(workers);
+
+        benchmark_trade_collection(state, [&](const std::string& path, std::size_t& rows) {
+            auto trades = csv_bench::collect_trades(path, format, workers);
+            rows = trades.size();
+            return trades;
+        });
+    }
+
+#if defined(CSV_BENCH_HAS_RUST_CSV)
+    void BM_rust_csv_collect_trade_8col(benchmark::State& state) {
+        const auto utf8_path = std::filesystem::path(bench_file()).u8string();
+        benchmark_trade_collection(state, [&](const std::string&, std::size_t& rows) {
+            std::unique_ptr<void, decltype(&rust_csv_free_trades)> trades(
+                rust_csv_collect_trades(reinterpret_cast<const char*>(utf8_path.c_str()), &rows),
+                rust_csv_free_trades);
+            if (!trades) {
+                throw std::runtime_error("Rust CSV could not collect trades from the input file.");
+            }
+            return trades;
+        });
+    }
+#endif
+
     BENCHMARK(BM_csv_parser_materialize_csvrow_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
     BENCHMARK(BM_csv_parser_multi_pass_csvrow_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
     BENCHMARK(BM_csv_parser_materialize_and_multi_pass_csvrow_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
+    BENCHMARK(BM_csv_parser_collect_trade_8col)
+        ->Arg(1)
+#if CSV_ENABLE_THREADS
+        ->Arg(4)->Arg(12)
+#endif
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
+#if defined(CSV_BENCH_HAS_RUST_CSV)
+    BENCHMARK(BM_rust_csv_collect_trade_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
+#endif
 }
 
 CSV_BENCHMARK_MAIN()

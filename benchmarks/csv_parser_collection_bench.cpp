@@ -1,4 +1,4 @@
-#include <csv.hpp>
+#include "trade_collection_bench_common.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
-#include <iterator>
 #include <limits>
 #include <locale>
 #include <stdexcept>
@@ -16,44 +15,11 @@
 #include <vector>
 
 namespace {
-    struct Trade {
-        std::string note;
-        int quantity = 0;
-        double amount = 0;
-    };
-}
-
-template<>
-struct csv::record_traits<Trade> {
-    template<class Bind>
-    static void columns(Bind bind) {
-        bind(csv::column("note", &Trade::note),
-             csv::column("quantity", &Trade::quantity),
-             csv::column("amount", &Trade::amount));
-    }
-};
-
-namespace {
     using Clock = std::chrono::steady_clock;
+    using csv_bench::Trade;
 
     double elapsed_seconds(Clock::time_point start) {
         return std::chrono::duration<double>(Clock::now() - start).count();
-    }
-
-    csv::CSVFormat benchmark_format(std::size_t workers) {
-        csv::CSVFormat format;
-        format.delimiter(',').header_row(0)
-            .variable_columns(csv::VariableColumnPolicy::THROW)
-            .threading(workers > 1)
-            .speculative_parallel_threads(workers)
-            .speculative_parallel_min_bytes(0);
-        return format;
-    }
-
-    void check_workers(const csv::CSVReader& reader, std::size_t workers) {
-        if (reader.parse_worker_count() != workers) {
-            throw std::runtime_error("CSV reader did not activate the requested worker count.");
-        }
     }
 
     void benchmark_id(const std::string& path, const csv::CSVFormat& format, std::size_t workers) {
@@ -66,7 +32,7 @@ namespace {
         const auto start = Clock::now();
         {
             csv::CSVReader reader(path, format);
-            check_workers(reader, workers);
+            csv_bench::check_workers(reader, workers);
             std::uint64_t id = 0;
             auto binding = reader.bind_columns(csv::column("id", id));
             while (reader.read_row(binding)) {
@@ -121,17 +87,9 @@ namespace {
     }
 
     void benchmark_collect(const std::string& path, const csv::CSVFormat& format, std::size_t workers) {
-        std::vector<Trade> trades;
         std::size_t chunks = 0;
         const auto start = Clock::now();
-        {
-            csv::CSVReader reader(path, format);
-            check_workers(reader, workers);
-            auto rows = reader.rows<Trade>();
-            trades = std::vector<Trade>(
-                std::make_move_iterator(rows.begin()), std::make_move_iterator(rows.end()));
-            chunks = reader.speculative_diagnostics().chunks;
-        }
+        const auto trades = csv_bench::collect_trades(path, format, workers, &chunks);
         const auto seconds = elapsed_seconds(start);
 
         std::cout << "{\"seconds\":" << seconds << ",\"rows\":" << trades.size()
@@ -159,7 +117,7 @@ int main(int argc, char** argv) {
 
     try {
         const std::string path(argv[2]);
-        const auto format = benchmark_format(workers);
+        const auto format = csv_bench::trade_collection_format(workers);
         std::cout.imbue(std::locale::classic());
         std::cout << std::setprecision(std::numeric_limits<double>::max_digits10);
         if (mode == "id") {

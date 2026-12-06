@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lib]
+name = "rust_csv_bench_ffi"
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
 csv = "=1.4.0"
 serde = { version = "=1.0.228", features = ["derive"] }

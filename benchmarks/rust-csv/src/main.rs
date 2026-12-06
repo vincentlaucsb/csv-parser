@@ -5,14 +5,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use csv::{ByteRecord, Reader};
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct Trade {
-    note: String,
-    quantity: i32,
-    amount: f64,
-}
+use rust_csv_bench_ffi::collect_trades;
 
 fn scan_id(path: &Path) -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
@@ -53,11 +46,9 @@ fn hash_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn collect_trades(path: &Path) -> Result<(), Box<dyn Error>> {
+fn time_collect_trades(path: &Path) -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
-    let mut reader = Reader::from_path(path)?;
-    let trades = reader.deserialize().collect::<Result<Vec<Trade>, _>>()?;
-    drop(reader);
+    let trades = collect_trades(path)?;
     let seconds = start.elapsed().as_secs_f64();
 
     let mut checksum = 14_695_981_039_346_656_037_u64;
@@ -83,7 +74,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let path = Path::new(path);
     match mode.as_os_str() {
         mode if mode == OsStr::new("id") => scan_id(path),
-        mode if mode == OsStr::new("collect") => collect_trades(path),
+        mode if mode == OsStr::new("collect") => time_collect_trades(path),
         _ => Err("mode must be id or collect".into()),
     }
 }

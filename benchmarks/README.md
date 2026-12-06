@@ -177,6 +177,65 @@ payloads because that library does not support quoted line breaks.
 
 ## csv-parser vs rust-csv
 
+### File to native structs
+
+The top-level README plots median elapsed milliseconds from the existing
+`csv_parser_multi_pass_bench` Google Benchmark executable. C++ reads into
+`std::vector<Trade>` and Rust into `Vec<Trade>`. Both use the collection code
+described below. The Rust case runs in the benchmark process through a native
+library. The timer includes file open, parsing, string ownership, and reader
+teardown. It pauses before the vector and its strings are destroyed.
+
+The graph uses the same three 2.5-million-row files as the standalone comparison.
+Each case ran once to warm the cache, then nine measured repetitions ran in
+randomized order within each file. The JSON contains every repetition, the
+reported median, and the retained row count. [Clean](results/2500000_rows/clean/native_structs.json)
+· [Quoted](results/2500000_rows/quoted/native_structs.json)
+· [Multiline](results/2500000_rows/multiline/native_structs.json)
+
+| Input | rust-csv, 1 thread | csv-parser, 1 thread | csv-parser, 4 workers | csv-parser, 12 workers |
+|---|---:|---:|---:|---:|
+| Clean | 522 ms | 660 ms | 421 ms | 353 ms |
+| Quoted | 749 ms | 995 ms | 534 ms | 445 ms |
+| Multiline | 783 ms | 1,018 ms | 592 ms | 470 ms |
+
+To repeat the measurements, generate the CSV files as shown under
+[Reproduce the comparison](#reproduce-the-comparison), then run the following
+from the repository root in PowerShell.
+
+```powershell
+cmake -S benchmarks -B build/google-structs -DCSV_BENCH_RUST_CSV=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/google-structs --config Release --target csv_parser_multi_pass_bench
+$exe = "build/google-structs/Release/csv_parser_multi_pass_bench.exe"
+foreach ($profile in "clean", "quoted", "multiline") {
+    $file = "build/rust-comparison-data/bench_8col_${profile}_2500000_rows_standard.csv"
+    $out = "build/chart-results/$profile"
+    New-Item -ItemType Directory -Force $out | Out-Null
+    & $exe --benchmark_filter=collect_trade --benchmark_min_time=1x $file | Out-Null
+    & $exe --benchmark_filter=collect_trade --benchmark_min_time=1x --benchmark_repetitions=9 `
+      --benchmark_enable_random_interleaving=true --benchmark_display_aggregates_only=true `
+      "--benchmark_context=profile=$profile,input_bytes=$((Get-Item $file).Length),fixture_rows=2500000" `
+      --benchmark_out_format=json "--benchmark_out=$out/native_structs.json" $file
+}
+```
+
+To render the graph, build its small C++23 renderer against the svgplot revision
+used for the README. In a Visual Studio Developer PowerShell, run the following
+commands. [svgplot source](https://github.com/vincentlaucsb/svgplot/tree/d7790cb59742d68b4907faa4ddaef1f6f152a3f3)
+
+```powershell
+git clone https://github.com/vincentlaucsb/svgplot.git build/svgplot
+git -C build/svgplot checkout d7790cb59742d68b4907faa4ddaef1f6f152a3f3
+cl /nologo /EHsc /std:c++latest /Ibuild/svgplot/include /Ibuild/svgplot/third_party/svg `
+  benchmarks/scripts/render_native_structs_chart.cpp /Fobuild/render_chart.obj /Febuild/render_chart.exe
+python benchmarks/scripts/generate_native_structs_chart.py build/render_chart.exe --results build/chart-results
+```
+
+Omit `--results` to regenerate the README image from the committed Google
+Benchmark JSON. The standalone collection and ID throughput measurements follow.
+
+### Standalone workloads
+
 - **ID aggregation.** C++ binds the named `id` column to a 64-bit integer. Rust
   looks up `id` in the header once and reuses a `ByteRecord`, converting just that
   field. Both compute the row count, minimum, maximum, and sum. The vehicle file
