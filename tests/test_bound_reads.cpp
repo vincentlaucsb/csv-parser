@@ -1403,7 +1403,13 @@ TEST_CASE("Typed chunks preserve cursor order across speculative and serial sour
     REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     const auto validate = [&](CSVReader& reader) {
         std::vector<ChunkIdentity> rows;
-        int next = 0;
+        // Switching this scalar mapping to batches must resume at the first
+        // unread staged record, even with a worker window already queued.
+        ChunkIdentity first{};
+        REQUIRE(reader.try_read_row(first, error));
+        REQUIRE(first.id == 0);
+        REQUIRE(first.quantity == 1000000);
+        int next = 1;
         const auto check_rows = [&]() {
             for (const auto& row : rows) {
                 if (row.id != next || row.quantity != next + 1000000) {
