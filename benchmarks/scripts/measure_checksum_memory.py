@@ -72,7 +72,7 @@ def windows_peak_working_set(child):
     return counters.PeakWorkingSetSize
 
 
-def run_case(binary, fixture, case):
+def run_case_report(binary, fixture, case):
     command = [
         str(binary),
         f"--benchmark_filter=^{re.escape(case)}$",
@@ -105,9 +105,14 @@ def run_case(binary, fixture, case):
 
     if len(reports) != 1 or reports[0].get("name") != case:
         raise ValueError(f"Expected exactly one result for {case}: {diagnostics}")
-    rows, checksum, elapsed = read_sample(reports[0])
     if peak <= 0:
         raise ValueError(f"{case}: expected a positive peak resident size")
+    return reports[0], peak
+
+
+def run_case(binary, fixture, case):
+    report, peak = run_case_report(binary, fixture, case)
+    rows, checksum, elapsed = read_sample(report)
     return rows, checksum, elapsed, peak
 
 

@@ -482,6 +482,66 @@ For a multiline fixture, use `--case-filter '^(?!BM_strasser_)'` with the
 memory runner. fast-cpp-csv-parser ends a record at a physical line break and
 cannot read quoted embedded newlines.
 
+#### Comparing row and column checksum paths
+
+`read_row()` delivered the highest throughput for the published file-order
+checksum. It won all 20 paired parallel comparisons against direct
+`chunk_parallel_apply()` on the 25-million-row quoted fixture. The table
+shows medians from five shuffled rounds on the Core i5-12400. Each pass read
+2.19 GB in a fresh process after one warmup per configuration.
+
+| Checksum and read path | Parser workers | Read-ahead off, GB/s | Read-ahead on, GB/s | Peak MiB off / on |
+|---|---:|---:|---:|---:|
+| File order, row reader | 1 | 0.173 | — | 70.6 / — |
+| File order, direct chunk | 1 | 0.160 | — | 78.0 / — |
+| File order, row reader | 4 | 0.314 | 0.310 | 190.4 / 128.2 |
+| File order, direct chunk | 4 | 0.251 | 0.260 | 197.2 / 129.6 |
+| File order, row reader | 12 | 0.374 | 0.359 | 512.3 / 326.8 |
+| File order, direct chunk | 12 | 0.283 | 0.286 | 519.6 / 328.8 |
+| Per-column hashes, chunk | 4 | 0.339 | 0.341 | 192.3 / 129.9 |
+| Per-column hashes, chunk | 12 | 0.444 | 0.437 | 514.3 / 329.1 |
+
+Read-ahead remains opt-in for `chunk_parallel_apply()`. On the multiline
+fixture, it cut direct chunk time by 8.5% at four parser workers and
+increased it by 12.0% at eight. With 12 parser workers, read-ahead cut
+the time for independent column hashes by 11.3% on clean input and added
+7.4% on multiline input. Both files contained 2.5 million rows. On the large
+quoted file, read-ahead reduced the median process peak in every threaded
+configuration.
+[Quoted samples](results/chunk_apply_checksum_quoted_25m.json) ·
+[Clean samples](results/chunk_apply_checksum_clean_2_5m.json) ·
+[Multiline samples](results/chunk_apply_checksum_multiline_2_5m.json)
+
+The opt-in Google Benchmark cases run the same file-order checksum through
+`CSVReader::read_row()` and `chunk_parallel_apply()`. The direct chunk case
+keeps eight column views and visits their fields in row order. The buffered
+case first gathers field views by column. Both feed the same FNV-1a state in
+the same order as the cross-library benchmark.
+
+A separate case lets each column callback maintain its own FNV-1a state
+across chunks, then combines the eight digests in header order. A Rust
+`csv::ByteRecord` pass verifies both checksums. The runner checks the row
+count and the appropriate digest for every timed pass.
+
+The chunk cases use the default 50,000 rows per batch. At 4, 8, and 12
+parser workers, the benchmark supplies a separate executor with 4, 7, and 7
+column workers respectively. The default executor on this machine configures
+12 workers and runs eight column callbacks on the caller thread. With
+read-ahead off, it took 7.433 s to compute the independent column hashes.
+Giving that work seven executor workers reduced the time to 4.927 s.
+
+To run the comparison in PowerShell, use the Google Benchmark executable and
+quoted fixture from above. The runner enables `CSV_BENCH_CHUNK_CHECKSUM=1`
+for its child processes.
+
+```powershell
+cargo build --release --locked --manifest-path benchmarks/rust-csv/Cargo.toml --target-dir build/checksum-oracle
+$oracle = "build/checksum-oracle/release/rust-csv-bench.exe"
+python benchmarks/scripts/compare_chunk_apply_checksum.py $exe $oracle $file build/chunk-checksum.json `
+  --expected-rows 25000000 --expected-row-checksum 0xaa191d605448819e `
+  --workers 1 4 12 --ordered-chunk direct --runs 5
+```
+
 ### Standalone workloads
 
 - **ID aggregation.** C++ binds the named `id` column to a 64-bit integer. Rust

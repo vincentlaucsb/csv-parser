@@ -46,6 +46,37 @@ fn hash_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
+fn checksum_fields(path: &Path) -> Result<(), Box<dyn Error>> {
+    const FNV_OFFSET: u64 = 14_695_981_039_346_656_037;
+
+    let mut reader = Reader::from_path(path)?;
+    let mut row = ByteRecord::new();
+    let mut row_hash = FNV_OFFSET;
+    let mut columns = [FNV_OFFSET; 8];
+    let mut rows = 0_u64;
+
+    if reader.byte_headers()?.len() != columns.len() {
+        return Err("Expected eight CSV columns".into());
+    }
+
+    while reader.read_byte_record(&mut row)? {
+        for (column, field) in columns.iter_mut().zip(row.iter()) {
+            let length = (field.len() as u64).to_le_bytes();
+            row_hash = hash_bytes(hash_bytes(row_hash, &length), field);
+            *column = hash_bytes(hash_bytes(*column, &length), field);
+        }
+        rows += 1;
+    }
+
+    let column_hash = columns.into_iter().fold(FNV_OFFSET, |hash, column| {
+        hash_bytes(hash, &column.to_le_bytes())
+    });
+    println!(
+        "{{\"rows\": {rows}, \"row_checksum\": \"{row_hash:#018x}\", \"column_checksum\": \"{column_hash:#018x}\"}}"
+    );
+    Ok(())
+}
+
 fn time_collect_trades(path: &Path) -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     let trades = collect_trades(path)?;
@@ -66,7 +97,7 @@ fn time_collect_trades(path: &Path) -> Result<(), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [mode, path, workers] = args.as_slice() else {
-        return Err("usage: rust-csv-bench id|collect PATH WORKERS".into());
+        return Err("usage: rust-csv-bench id|collect|checksum-fields PATH WORKERS".into());
     };
     if workers.to_str().and_then(|value| value.parse::<u32>().ok()) != Some(1) {
         return Err("Rust CSV benchmark requires WORKERS=1".into());
@@ -75,6 +106,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match mode.as_os_str() {
         mode if mode == OsStr::new("id") => scan_id(path),
         mode if mode == OsStr::new("collect") => time_collect_trades(path),
-        _ => Err("mode must be id or collect".into()),
+        mode if mode == OsStr::new("checksum-fields") => checksum_fields(path),
+        _ => Err("mode must be id, collect, or checksum-fields".into()),
     }
 }

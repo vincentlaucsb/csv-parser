@@ -62,6 +62,7 @@ add_executable(csv_parser_multi_pass_bench
     csv_parser_multi_pass_bench.cpp
     all_columns_checksum_bench.cpp
     all_columns_checksum_peers.cpp
+    chunk_parallel_checksum_bench.cpp
 )
 target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchmark)
 
