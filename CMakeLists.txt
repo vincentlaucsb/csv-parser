@@ -225,6 +225,11 @@ elseif(CSV_BUILD_PROGRAMS)
     add_subdirectory("programs")
 endif()
 
+option(CSV_BUILD_BENCHMARK_CHARTS "Build the README benchmark chart generator" OFF)
+if(CSV_BUILD_BENCHMARK_CHARTS)
+    add_subdirectory(benchmarks/charts)
+endif()
+
 ## Tests
 option(CSV_BUILD_TESTS "Allow to disable building of tests" ON)
 

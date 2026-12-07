@@ -314,11 +314,11 @@ payloads because that library does not support quoted line breaks.
 ### File to native structs
 
 The top-level README ranks file-to-struct throughput on one 2.19 GB CSV in
-decimal GB/s. Each bar is the input byte count divided by the median
-wall time in seconds and by 1,000,000,000. The times come from the
+decimal MB/s. Each bar is the input byte count divided by the median
+wall time in seconds and by 1,000,000. The times come from the
 `csv_parser_multi_pass_bench` Google Benchmark executable.
 
-All four libraries read the same eight-column file. Each row retains an owned
+All five libraries read the same eight-column file. Each row retains an owned
 `note` string, integer `quantity`, and double `amount`.
 C++ fills a `std::vector<Trade>` and Rust a `Vec<Trade>`. csv-parser uses
 `rows<Trade>()`. rust-csv uses Serde and runs in-process through a native
@@ -327,6 +327,18 @@ other five. Its timed read includes loading the file into the buffer Glaze
 parses. Ben Strasser's fast-cpp-csv-parser resolves the three headers once
 and writes directly into the struct members passed to `read_row`. Its
 background I/O thread is disabled for the single-thread comparison.
+To qualify, each reader must decode the CSV quoting before storing the
+string in the struct. For example, the CSV field `"Phoenix ""alpha"" intake, batch 0"`
+must produce the string `Phoenix "alpha" intake, batch 0`. That decoding
+is part of the timed read.
+
+The libzsv v1.4.4 fast engine is disqualified on this fixture. The Windows
+release returned raw quoted values in the last column, including with a
+column filter initialized before parsing. The ranked libzsv result uses
+its single-threaded compatibility engine, which passed verification.
+Its row callback resolves the
+three headers once, converts the numeric fields with `std::from_chars`,
+and copies the decoded note into the destination vector.
 The Release build used MSVC 19.51 with C++23 for the Glaze-enabled executable,
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
 [`574a9fe`](https://github.com/ben-strasser/fast-cpp-csv-parser/tree/574a9fe4d323ba63416877a4a5fe59088d37aa34).
@@ -336,29 +348,32 @@ We chose the standard-width quoted profile by its middle file size at a fixed
 row count. At 2.5 million rows, clean, quoted, and multiline averaged 59, 86,
 and 89 input bytes per record, respectively. The larger quoted file averages
 87 bytes per record and includes commas and doubled quotes in the retained
-string. All four readers can consume it unchanged.
+string. All five readers can consume it unchanged.
 
-Each case ran once to warm the cache, then nine measured repetitions ran in
-randomized order. Timing includes file open, parsing, string ownership, and
-reader teardown. It pauses before the vector and its strings are destroyed.
-Every configuration returned 25 million rows with the same order-sensitive
+Each case ran once to warm the cache. Google Benchmark then randomly interleaved
+nine measured repetitions of all seven configurations in one process. csv-parser
+used its default budget of 10,000,000 bytes per parser worker and read-ahead off.
+The parallel cases used the persistent coordinator. Timing includes file open, parsing,
+string ownership, and reader teardown. It pauses before the vector and its
+strings are destroyed.
+Every ranked configuration returned 25 million rows with the same order-sensitive
 checksum, `2409521572366396405`. The CSV's SHA-256 is
 `142fa31521ff90f758b700f28162ead88445cbc6327dd4a53277779e4cc57637`.
-[Google Benchmark results](results/25000000_rows/quoted/native_structs.json)
+[Google Benchmark samples](results/25000000_rows/quoted/native_structs_per_worker.json)
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 4.148 | 0.527 | 0.497–0.547 | 3.7% |
-| csv-parser, 4 workers | 6.159 | 0.355 | 0.320–0.412 | 8.0% |
-| rust-csv, 1 thread | 7.935 | 0.276 | 0.231–0.315 | 11.4% |
-| fast-cpp-csv-parser, 1 thread | 8.130 | 0.269 | 0.233–0.286 | 7.2% |
-| Glaze, 1 thread | 10.350 | 0.211 | 0.195–0.236 | 7.4% |
-| csv-parser, 1 thread | 10.480 | 0.209 | 0.192–0.221 | 4.3% |
+| csv-parser, 12 workers | 4.117 | 0.531 | 0.489–0.565 | 5.8% |
+| csv-parser, 4 workers | 5.688 | 0.384 | 0.381–0.412 | 3.0% |
+| libzsv v1.4.4 compat, 1 thread | 6.659 | 0.328 | 0.301–0.356 | 5.6% |
+| rust-csv, 1 thread | 6.894 | 0.317 | 0.301–0.337 | 3.8% |
+| fast-cpp-csv-parser, 1 thread | 7.599 | 0.288 | 0.274–0.312 | 4.0% |
+| Glaze, 1 thread | 9.261 | 0.236 | 0.215–0.248 | 4.0% |
+| csv-parser, 1 thread | 9.662 | 0.226 | 0.219–0.240 | 2.5% |
 
-Relative run-to-run variation (sample standard deviation of throughput divided
-by its mean) was lower for five of six configurations than in the earlier
-215 MB quoted run. The 12-worker result went from 15.5% to 3.7%. Rust went
-from 7.3% to 11.4%. File size and measurement session both changed.
+The throughput CV is the sample standard deviation divided by the mean across
+the nine repetitions. The earlier run on this fixture is archived separately.
+[Earlier six configurations](results/25000000_rows/quoted/native_structs.json) · [Earlier libzsv run](results/25000000_rows/quoted/native_structs_zsv.json)
 
 #### Earlier 2.5-million-row results
 
@@ -378,18 +393,23 @@ Median throughput in GB/s, using the full input file size:
 | Glaze, 1 thread | 0.260 | 0.220 | 0.224 |
 | csv-parser, 1 thread | 0.240 | 0.212 | 0.234 |
 
-#### Reproduce the README graph
+#### Reproduce the README graphs
 
 From the repository root in PowerShell, generate the quoted file and run the
-existing Google Benchmark collection cases.
+existing Google Benchmark collection cases. Supply `$zsvInclude` and
+`$zsvLibrary` as absolute paths to the include directory and link library
+for [libzsv v1.4.4](https://github.com/liquidaty/zsv/releases/tag/v1.4.4).
+For a shared build, put its DLL beside the benchmark executable or on
+`PATH` before running it.
 
 ```powershell
-cmake -S benchmarks -B build/google-structs -DCSV_BENCH_RUST_CSV=ON -DCMAKE_BUILD_TYPE=Release
+cmake -S benchmarks -B build/google-structs -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
+  "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary" -DCMAKE_BUILD_TYPE=Release
 cmake --build build/google-structs --config Release --target csv_parser_multi_pass_bench
 $exe = "build/google-structs/Release/csv_parser_multi_pass_bench.exe"
 $file = "build/rust-comparison-data/bench_8col_quoted_25000000_rows_standard.csv"
 python benchmarks/scripts/generate_8col_dataset.py $file --rows 25000000 --profile quoted --row-shape standard
-foreach ($peer in "glaze", "strasser") {
+foreach ($peer in "glaze", "strasser", "zsv") {
     & $exe --verify-trade-peer $peer $file
     if ($LASTEXITCODE -ne 0) { throw "Invalid $peer output" }
 }
@@ -402,21 +422,57 @@ if ($LASTEXITCODE -ne 0) { throw "Warmup failed" }
 if ($LASTEXITCODE -ne 0) { throw "Measurement failed" }
 ```
 
-To render the graph, build its small C++23 renderer against the svgplot revision
-used for the README. In a Visual Studio Developer PowerShell, run the following
-commands. [svgplot source](https://github.com/vincentlaucsb/svgplot/tree/d7790cb59742d68b4907faa4ddaef1f6f152a3f3)
+The Windows measurement uses the v1.4.4 release's x64 MinGW archive. To
+link it into an MSVC benchmark, unpack the archive and set `$zsvRoot` to
+the absolute path of the unpacked directory containing `include` and `lib`.
+Run this in an x64 Visual Studio Developer PowerShell with MinGW-w64's
+`gcc` on `PATH`. The DLL wraps the upstream archive using its C exports.
 
 ```powershell
-git clone https://github.com/vincentlaucsb/svgplot.git build/svgplot
-git -C build/svgplot checkout d7790cb59742d68b4907faa4ddaef1f6f152a3f3
-cl /nologo /EHsc /std:c++latest /Ibuild/svgplot/include /Ibuild/svgplot/third_party/svg `
-  benchmarks/scripts/render_native_structs_chart.cpp /Fobuild/render_chart.obj /Febuild/render_chart.exe
-python benchmarks/scripts/generate_native_structs_chart.py build/render_chart.exe --results build/native_structs.json
+@'
+LIBRARY zsv-bench
+EXPORTS
+    zsv_new
+    zsv_delete
+    zsv_parse_more
+    zsv_finish
+    zsv_cell_count
+    zsv_get_cell
+    zsv_set_row_handler
+    zsv_abort
+'@ | Set-Content "$zsvRoot/zsv-bench.def"
+gcc -shared -static-libgcc -o "$zsvRoot/zsv-bench.dll" "$zsvRoot/zsv-bench.def" "$zsvRoot/lib/libzsv.a"
+lib.exe /nologo "/def:$zsvRoot/zsv-bench.def" /machine:x64 "/out:$zsvRoot/zsv-bench.lib"
+$zsvInclude = "$zsvRoot/include"
+$zsvLibrary = "$zsvRoot/zsv-bench.lib"
+$env:PATH = "$zsvRoot;$env:PATH"
 ```
 
-Omit `--results` to regenerate the README image from the committed Google
-Benchmark JSON. To reproduce the checksum for Rust and each C++ worker count,
-build the standalone executables below and use the same 25-million-row file.
+From the repository root, run these commands with CMake 3.20+ and a C++23
+compiler to regenerate all three README graphs from the archived samples.
+
+```sh
+cmake -S . -B build/benchmark-charts -DCSV_BUILD_BENCHMARK_CHARTS=ON -DCSV_BUILD_TESTS=OFF -DCSV_BUILD_PROGRAMS=OFF
+cmake --build build/benchmark-charts --config Release --target generate_benchmark_charts
+```
+
+The default inputs are the archived struct measurements, checksum timings and
+peak working sets, and vehicle ID aggregation samples. To render a single
+graph, run the built `render_benchmark_charts` executable from the repository
+root with `--chart structs`, `--chart checksum`, or `--chart vehicles`. Pass
+`--results FILE` to plot fresh results and `--output FILE` to choose a different
+SVG destination. The structs chart also accepts `--zsv-results FILE` when libzsv
+ran in a separate session. Each archived graph names its CPU, input drive,
+compilers, workload, and cache condition. Use `--subtitle TEXT` to describe a fresh run.
+
+The generator uses decimal MB/s if more than half the libraries in a chart
+have a best displayed throughput below 1 GB/s before rounding. Each library
+counts once, using its fastest displayed worker configuration. All other
+charts use decimal GB/s.
+
+To reproduce the checksum for Rust and
+each C++ worker count, build the standalone executables below and use the same
+25-million-row file.
 
 ```powershell
 benchmarks/rust-csv/target/release/rust-csv-bench.exe collect $file 1
@@ -427,7 +483,7 @@ foreach ($workers in 1, 4, 12) {
 
 ### Streaming checksum and peak memory
 
-Each reader opens the same 2.19 GB quoted CSV used for the README graph and
+Each reader opens the same 2.19 GB quoted CSV used for the struct comparison and
 hashes all **200 million fields** in file order. The first CSV record supplies
 the header. Each data field contributes its decoded byte length as a little-endian
 64-bit integer, followed by its decoded bytes, to one FNV-1a 64-bit checksum.
@@ -465,7 +521,7 @@ buffers, and the executable. The two memory columns show the median and largest
 of the five process peaks in MiB (1,048,576 bytes). The JSON pairs each elapsed
 time with its process peak. [All samples](results/25000000_rows/quoted/all_columns_checksum.json)
 
-Use the Release executable and fixture from **Reproduce the README graph**
+Use the Release executable and fixture from **Reproduce the README graphs**
 above. The runner discovers the checksum cases included in the build and checks
 the row count and digest after every pass.
 

@@ -158,11 +158,23 @@ All benchmarks shown are warm cache runs to focus on parser/CPU performance rath
 
 #### Compared to other libraries
 
-![CSV file to native structs, ranked by throughput on one 2.19 GB quoted file](docs/assets/file-to-native-structs.svg)
+These graphs show median input throughput in decimal MB/s or GB/s on an Intel Core i5-12400
+(6 cores, 12 logical CPUs). Each label gives the reader's thread or worker count.
 
-Each reader loads the same **2.19 GB CSV file** into a vector of 25 million
-native structs. Bars show median throughput over nine warm-cache Google
-Benchmark runs on an Intel Core i5-12400. [Measurements and reproduction steps](benchmarks/README.md#file-to-native-structs)
+![File to native structs. csv-parser with 12 workers leads at 531 MB/s.](docs/assets/file-to-native-structs.svg)
+
+Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
+retaining a decoded string, an integer, and a double per row. [Measurements and reproduction steps](benchmarks/README.md#file-to-native-structs)
+
+![Checksum of all fields. csv-parser with 12 workers leads at 391 MB/s and uses 513.3 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
+
+Each reader hashes all 200 million decoded fields in the same file, in order.
+The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/README.md#streaming-checksum-and-peak-memory)
+
+![Vehicle ID aggregation. csv-parser reaches 3.782 GB/s with 12 workers and 1.164 GB/s on one thread. rust-csv reaches 1.024 GB/s on one thread.](docs/assets/vehicle-id-aggregation.svg)
+
+On the 1.45 GB Craigslist vehicle listings file, both libraries read the ID column
+and compute the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/README.md#throughput)
 
 For broader comparison data, including ETL and round-trip workloads against
 `fast-cpp-csv-parser` and `rapidcsv`, see the

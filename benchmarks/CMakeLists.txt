@@ -10,6 +10,7 @@ option(CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER "Fetch fast-cpp-csv-parser if no incl
 option(CSV_BENCH_FETCH_RAPIDCSV "Fetch rapidcsv if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
 option(CSV_BENCH_RUST_CSV "Include rust-csv collection and checksum benchmarks (requires Cargo)" OFF)
+option(CSV_BENCH_ZSV "Include libzsv v1.4.4 in the native-struct benchmark" OFF)
 option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
 
 set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "" CACHE PATH "Path containing fast-cpp-csv-parser csv.h")
@@ -68,6 +69,17 @@ target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchma
 
 if(CSV_BENCH_RUST_CSV)
     include(rust-csv/benchmark.cmake)
+endif()
+
+if(CSV_BENCH_ZSV)
+    find_path(ZSV_INCLUDE_DIR NAMES zsv.h)
+    find_library(ZSV_LIBRARY NAMES zsv libzsv)
+    if(NOT ZSV_INCLUDE_DIR OR NOT ZSV_LIBRARY)
+        message(FATAL_ERROR "Set ZSV_INCLUDE_DIR and ZSV_LIBRARY to a compatible libzsv v1.4.4 build.")
+    endif()
+    target_include_directories(csv_parser_multi_pass_bench SYSTEM PRIVATE "${ZSV_INCLUDE_DIR}")
+    target_link_libraries(csv_parser_multi_pass_bench PRIVATE "${ZSV_LIBRARY}")
+    target_compile_definitions(csv_parser_multi_pass_bench PRIVATE CSV_BENCH_HAS_ZSV=1)
 endif()
 
 function(csv_bench_enable_cxx23 target)

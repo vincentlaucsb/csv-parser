@@ -1,0 +1,78 @@
+<svg aria-label="Aggregate vehicle listing IDs" class="ranked-chart ranked-theme-auto" height="286.0" role="img" viewBox="0.0 0.0 1098.0 286.0" width="1098.0" xmlns="http://www.w3.org/2000/svg">
+	<style type="text/css">
+		<![CDATA[
+			.ranked-chart {
+				background: var(--ranked-background);
+			}
+			.ranked-chart .ranked-bar {
+				fill: var(--ranked-bar);
+			}
+			.ranked-chart .ranked-grid {
+				stroke: var(--ranked-grid);
+			}
+			.ranked-chart .ranked-highlight {
+				fill: var(--ranked-highlight);
+			}
+			.ranked-chart .ranked-muted {
+				fill: var(--ranked-muted);
+			}
+			.ranked-chart text {
+				fill: var(--ranked-text);
+				font-family: Arial, sans-serif;
+			}
+			.ranked-chart.ranked-theme-auto {
+				--ranked-background: #ffffff;
+				--ranked-bar: #7d8590;
+				--ranked-grid: #e5e7eb;
+				--ranked-highlight: #0969da;
+				--ranked-muted: #475569;
+				--ranked-text: #111827;
+			}
+			@media (prefers-color-scheme: dark) {
+				.ranked-chart.ranked-theme-auto {
+					--ranked-background: #111827;
+					--ranked-bar: #8b949e;
+					--ranked-grid: #374151;
+					--ranked-highlight: #58a6ff;
+					--ranked-muted: #aebacd;
+					--ranked-text: #f9fafb;
+				}
+			}
+		]]>
+	</style>
+	<title>Aggregate vehicle listing IDs</title>
+	<desc>Intel Core i5-12400 · WD40EZAZ SATA HDD · Aggregate IDs in 1.45 GB vehicles.csv · warm cache · MSVC 19.51 (C++20) / rustc 1.95.0
+csv-parser (C++ · 12 workers): 3.782 GB/s
+csv-parser (C++ · 4 workers): 2.495 GB/s
+csv-parser (C++ · 1 thread): 1.164 GB/s
+rust-csv (Rust · 1 thread): 1.024 GB/s
+</desc>
+	<text class="ranked-title" font-size="22" font-weight="700" text-anchor="start" x="20.0" y="38.0">Aggregate vehicle listing IDs</text>
+	<text class="ranked-subtitle ranked-muted" font-size="13" text-anchor="start" x="20.0" y="60.0">Intel Core i5-12400 · WD40EZAZ SATA HDD · Aggregate IDs in 1.45 GB vehicles.csv · warm cache · MSVC 19.51 (C++20) / rustc 1.95.0</text>
+	<line class="ranked-grid" x1="148.0" x2="148.0" y1="76.0" y2="244.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="148.0" y="261.0">0</text>
+	<line class="ranked-grid" x1="240.5" x2="240.5" y1="76.0" y2="244.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="240.5" y="261.0">1</text>
+	<line class="ranked-grid" x1="333.0" x2="333.0" y1="76.0" y2="244.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="333.0" y="261.0">2</text>
+	<line class="ranked-grid" x1="425.5" x2="425.5" y1="76.0" y2="244.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="425.5" y="261.0">3</text>
+	<line class="ranked-grid" x1="518.0" x2="518.0" y1="76.0" y2="244.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="518.0" y="261.0">4</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="349.9" x="148.0" y="87.0" />
+	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="138.0" y="95.0">csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="138.0" y="109.0">C++ · 12 workers</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="507.9" y="101.0">3.782 GB/s</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="230.8" x="148.0" y="129.0" />
+	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="138.0" y="137.0">csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="138.0" y="151.0">C++ · 4 workers</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="388.8" y="143.0">2.495 GB/s</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="107.7" x="148.0" y="171.0" />
+	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="138.0" y="179.0">csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="138.0" y="193.0">C++ · 1 thread</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="265.7" y="185.0">1.164 GB/s</text>
+	<rect class="ranked-bar" height="20.0" width="94.7" x="148.0" y="213.0" />
+	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="138.0" y="221.0">rust-csv</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="138.0" y="235.0">Rust · 1 thread</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="252.7" y="227.0">1.024 GB/s</text>
+</svg>
