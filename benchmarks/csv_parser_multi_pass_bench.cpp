@@ -1,4 +1,5 @@
 #include "bench_common.hpp"
+#include "id_aggregation.hpp"
 #include "trade_collection_bench_common.hpp"
 
 #include <csv.hpp>
@@ -41,12 +42,7 @@ extern "C" void rust_csv_free_trades(void* trades);
 #endif
 
 #if defined(CSV_BENCH_HAS_ZSV)
-// The C headers use the C99 restrict keyword.
-#define restrict
-extern "C" {
-#include <zsv.h>
-}
-#undef restrict
+#include "zsv_bench_common.hpp"
 #endif
 
 namespace {
@@ -269,11 +265,6 @@ namespace {
 #endif
 
 #if defined(CSV_BENCH_HAS_ZSV)
-    std::string_view zsv_cell_view(zsv_parser parser, unsigned int index) {
-        const auto cell = zsv_get_cell(parser, index);
-        return {reinterpret_cast<const char*>(cell.str), cell.len};
-    }
-
     template<class Number>
     void parse_zsv_number(std::string_view field, Number& value) {
         const auto end = field.data() + field.size();
@@ -297,9 +288,9 @@ namespace {
                 throw std::runtime_error("Expected eight columns in libzsv trade row.");
             }
             csv_bench::Trade trade;
-            trade.note.assign(zsv_cell_view(input.parser, input.columns[0]));
-            parse_zsv_number(zsv_cell_view(input.parser, input.columns[1]), trade.quantity);
-            parse_zsv_number(zsv_cell_view(input.parser, input.columns[2]), trade.amount);
+            trade.note.assign(csv_bench::zsv_cell_view(input.parser, input.columns[0]));
+            parse_zsv_number(csv_bench::zsv_cell_view(input.parser, input.columns[1]), trade.quantity);
+            parse_zsv_number(csv_bench::zsv_cell_view(input.parser, input.columns[2]), trade.amount);
             input.trades.push_back(std::move(trade));
         } catch (...) {
             input.error = std::current_exception();
@@ -316,7 +307,7 @@ namespace {
             constexpr std::array<std::string_view, 3> names{"note", "quantity", "amount"};
             input.columns.fill(8);
             for (unsigned int column = 0; column < 8; ++column) {
-                const auto name = zsv_cell_view(input.parser, column);
+                const auto name = csv_bench::zsv_cell_view(input.parser, column);
                 const auto match = std::find(names.begin(), names.end(), name);
                 if (match != names.end()) {
                     auto& index = input.columns[match - names.begin()];
@@ -337,47 +328,8 @@ namespace {
     }
 
     std::vector<csv_bench::Trade> collect_zsv_trades(const std::string& path) {
-        std::FILE* stream = nullptr;
-#if defined(_MSC_VER)
-        fopen_s(&stream, path.c_str(), "rb");
-#else
-        stream = std::fopen(path.c_str(), "rb");
-#endif
-        std::unique_ptr<std::FILE, decltype(&std::fclose)> file(stream, std::fclose);
-        if (!file) {
-            throw std::runtime_error("Could not open libzsv input: " + path);
-        }
-
         ZsvTrades input;
-        zsv_opts options{};
-        // libzsv v1.4.4 keeps ZSV_MODE_COMPAT private. Force it even in a
-        // build that defaults to the fast engine.
-        constexpr unsigned char zsv_compat_engine = 255;
-        options.scan_engine = zsv_compat_engine;
-        options.stream = file.get();
-        // Keep FILE I/O in this executable when libzsv is supplied by a DLL.
-        options.read = [](void* buffer, size_t size, size_t count, void* stream) {
-            return std::fread(buffer, size, count, static_cast<std::FILE*>(stream));
-        };
-        options.ctx = &input;
-        options.row_handler = zsv_trade_header;
-        std::unique_ptr<zsv_scanner, decltype(&zsv_delete)> parser(zsv_new(&options), zsv_delete);
-        if (!parser) {
-            throw std::runtime_error("Could not initialize libzsv.");
-        }
-        input.parser = parser.get();
-        zsv_status status;
-        while ((status = zsv_parse_more(input.parser)) == zsv_status_ok) {
-        }
-        if (status == zsv_status_no_more_input && !std::ferror(file.get())) {
-            status = zsv_finish(input.parser);
-        }
-        if (input.error) {
-            std::rethrow_exception(input.error);
-        }
-        if (status != zsv_status_ok) {
-            throw std::runtime_error("libzsv could not parse trades: " + std::to_string(status));
-        }
+        csv_bench::read_zsv(path, input, zsv_trade_header);
         return std::move(input.trades);
     }
 
@@ -457,6 +409,10 @@ namespace {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "--vehicle-id") {
+            csv_bench::benchmark_vehicle_id(argv[2], argv[3]);
+            return 0;
+        }
 #if defined(CSV_BENCH_HAS_STRASSER) || defined(CSV_BENCH_HAS_GLAZE) || defined(CSV_BENCH_HAS_ZSV)
         if (argc == 4 && std::string_view(argv[1]) == "--verify-trade-peer") {
             verify_trade_peer(argv[2], argv[3]);

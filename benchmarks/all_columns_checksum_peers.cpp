@@ -8,7 +8,7 @@
 #endif
 
 #if defined(CSV_BENCH_HAS_RAPIDCSV)
-#include <rapidcsv.h>
+#include "rapidcsv_bench_common.hpp"
 #endif
 
 #include <cstddef>
@@ -16,22 +16,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-
-#if defined(CSV_BENCH_HAS_RAPIDCSV)
-namespace {
-    struct RapidcsvFieldView {
-        std::string_view text;
-    };
-}
-
-namespace rapidcsv {
-    // GetCell's custom converter can borrow the decoded field directly.
-    template<>
-    void Converter<RapidcsvFieldView>::ToVal(const std::string& field, RapidcsvFieldView& view) const {
-        view.text = field;
-    }
-}
-#endif
 
 namespace {
 #if defined(CSV_BENCH_HAS_GLAZE)
@@ -90,7 +74,7 @@ namespace {
         const auto rows = document.GetRowCount();
         for (std::size_t row = 0; row < rows; ++row) {
             for (std::size_t column = 0; column < 8; ++column) {
-                checksum.add_field(document.GetCell<RapidcsvFieldView>(column, row).text);
+                checksum.add_field(document.GetCell<csv_bench::RapidcsvFieldView>(column, row).text);
             }
         }
         return {rows, checksum.value()};

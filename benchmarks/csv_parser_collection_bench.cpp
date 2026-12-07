@@ -1,6 +1,6 @@
+#include "id_aggregation.hpp"
 #include "trade_collection_bench_common.hpp"
 
-#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -20,10 +20,7 @@ namespace {
     }
 
     void benchmark_id(const std::string& path, const csv::CSVFormat& format, std::size_t workers) {
-        std::uint64_t rows = 0;
-        std::uint64_t min_id = (std::numeric_limits<std::uint64_t>::max)();
-        std::uint64_t max_id = 0;
-        std::uint64_t sum = 0;
+        csv_bench::IdAggregation result;
         std::size_t chunks = 0;
 
         const auto start = Clock::now();
@@ -33,21 +30,13 @@ namespace {
             std::uint64_t id = 0;
             auto binding = reader.bind_columns(csv::column("id", id));
             while (reader.read_row(binding)) {
-                ++rows;
-                min_id = (std::min)(min_id, id);
-                max_id = (std::max)(max_id, id);
-                sum += id;
-                if (sum < id) {
-                    throw std::runtime_error("The id sum exceeds uint64_t.");
-                }
+                result.add(id);
             }
             chunks = reader.speculative_diagnostics().chunks;
         }
         const auto seconds = elapsed_seconds(start);
 
-        std::cout << "{\"seconds\":" << seconds << ",\"rows\":" << rows
-                  << ",\"min\":" << (rows == 0 ? 0 : min_id) << ",\"max\":" << max_id
-                  << ",\"sum\":" << sum << ",\"chunks\":" << chunks << "}\n";
+        csv_bench::print_id_aggregation(seconds, result, chunks);
     }
 
     void benchmark_collect(const std::string& path, const csv::CSVFormat& format,

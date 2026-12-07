@@ -10,7 +10,7 @@ option(CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER "Fetch fast-cpp-csv-parser if no incl
 option(CSV_BENCH_FETCH_RAPIDCSV "Fetch rapidcsv if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
 option(CSV_BENCH_RUST_CSV "Include rust-csv collection and checksum benchmarks (requires Cargo)" OFF)
-option(CSV_BENCH_ZSV "Include libzsv v1.4.4 in the native-struct benchmark" OFF)
+option(CSV_BENCH_ZSV "Include libzsv v1.4.4 in the native-struct and vehicle ID benchmarks" OFF)
 option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
 
 set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "" CACHE PATH "Path containing fast-cpp-csv-parser csv.h")
@@ -64,6 +64,7 @@ add_executable(csv_parser_multi_pass_bench
     all_columns_checksum_bench.cpp
     all_columns_checksum_peers.cpp
     chunk_parallel_checksum_bench.cpp
+    vehicle_id_peers.cpp
 )
 target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchmark)
 

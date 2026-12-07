@@ -244,12 +244,13 @@ Rankings checksum_rankings(const fs::path& path) {
     return ranks;
 }
 
-Rankings vehicle_rankings(const fs::path& path) {
+Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
     constexpr std::int64_t bytes = 1447955215;
     using Engine = std::pair<std::string, int>;
     const std::vector<std::pair<Engine, Reader>> readers{
         {{"cpp", 1}, parser_readers[0]}, {{"cpp", 4}, parser_readers[1]},
         {{"cpp", 12}, parser_readers[2]}, {{"rust", 1}, rust},
+        {{"glaze", 1}, glaze}, {{"rapidcsv", 1}, rapidcsv}, {{"zsv", 1}, zsv}, {{"strasser", 1}, strasser},
     };
     std::map<Engine, Samples> samples;
     for (const auto& [engine, reader] : readers) samples.emplace(engine, Samples{});
@@ -278,6 +279,8 @@ Rankings vehicle_rankings(const fs::path& path) {
 
     Rankings ranks;
     for (const auto& [engine, reader] : readers) {
+        // Earlier comparison archives contain only csv-parser and rust-csv.
+        if (!require_all_peers && samples.at(engine).empty() && engine.first != "cpp" && engine.first != "rust") continue;
         const auto seconds = sample_median(samples.at(engine), 1, 8,
             path_text(path) + ": expected eight vehicle ID aggregation runs per configuration");
         ranks.push_back(reader.row(static_cast<double>(bytes) / 1e9 / seconds));
@@ -376,7 +379,7 @@ int main(int argc, char** argv) try {
     constexpr auto vehicle_subtitle =
         "Intel Core i5-12400 \xC2\xB7 WD40EZAZ SATA HDD"
         " \xC2\xB7 Aggregate IDs in 1.45 GB vehicles.csv \xC2\xB7 warm cache"
-        " \xC2\xB7 MSVC 19.51 (C++20) / rustc 1.95.0";
+        " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     if (args.chart.empty() || args.chart == "structs") {
         auto ranks = struct_rankings(
             args.results.empty() ? archive / "native_structs_per_worker.json" : args.results,
@@ -390,7 +393,8 @@ int main(int argc, char** argv) try {
                     args.output.empty() ? assets / "all-fields-checksum.svg" : args.output, "Peak MiB");
     }
     if (args.chart.empty() || args.chart == "vehicles") {
-        auto ranks = vehicle_rankings(args.results.empty() ? fs::path("benchmarks/results/rust-csv-samples.csv") : args.results);
+        const bool archived = args.results.empty();
+        auto ranks = vehicle_rankings(archived ? fs::path("benchmarks/results/vehicle-id-aggregation.csv") : args.results, archived);
         write_chart(std::move(ranks), "Aggregate vehicle listing IDs", chart_subtitle(args, vehicle_subtitle),
                     args.output.empty() ? assets / "vehicle-id-aggregation.svg" : args.output);
     }

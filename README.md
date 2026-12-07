@@ -171,10 +171,10 @@ retaining a decoded string, an integer, and a double per row. [Measurements and 
 Each reader hashes all 200 million decoded fields in the same file, in order.
 The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/README.md#streaming-checksum-and-peak-memory)
 
-![Vehicle ID aggregation. csv-parser reaches 3.782 GB/s with 12 workers and 1.164 GB/s on one thread. rust-csv reaches 1.024 GB/s on one thread.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 3004.7 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
-On the 1.45 GB Craigslist vehicle listings file, both libraries read the ID column
-and compute the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/README.md#throughput)
+Six libraries read the ID column from the same 1.45 GB Craigslist file and compute
+the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/README.md#vehicle-listing-id-aggregation)
 
 For broader comparison data, including ETL and round-trip workloads against
 `fast-cpp-csv-parser` and `rapidcsv`, see the
