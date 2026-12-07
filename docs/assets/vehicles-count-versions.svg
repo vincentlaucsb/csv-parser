@@ -1,0 +1,119 @@
+<svg aria-label="vehicles.csv row and field count" role="img" viewBox="-9.2 -85.6 835.1 466.0" xmlns="http://www.w3.org/2000/svg">
+	<style type="text/css">
+		<![CDATA[
+			.legend-label {
+				fill: var(--svgplot-text);
+			}
+			.legend-marker {
+				fill: var(--svgplot-color);
+			}
+			.legend-title {
+				fill: var(--svgplot-text);
+			}
+			.line-marker {
+				fill: var(--svgplot-color);
+			}
+			.line-series {
+				fill: none;
+			}
+			.svgplot-color-0 {
+				--svgplot-color: #5c6877;
+			}
+			.svgplot-color-1 {
+				--svgplot-color: #a95d15;
+			}
+			.svgplot-color-2 {
+				--svgplot-color: #1672ad;
+			}
+			:root {
+				--svgplot-axis: #374151;
+				--svgplot-background: #ffffff;
+				--svgplot-grid: #e5e7eb;
+				--svgplot-text: #111827;
+			}
+			svg {
+				background: var(--svgplot-background);
+			}
+			text {
+				fill: var(--svgplot-text);
+				font-family: Arial, sans-serif;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--svgplot-axis: #9ca3af;
+					--svgplot-background: #111827;
+					--svgplot-grid: #374151;
+					--svgplot-text: #f9fafb;
+				}
+			}
+		]]>
+	</style>
+	<defs>
+		<symbol id="svgplot-line-marker" viewBox="0 0 6.4 6.4">
+			<circle cx="3.2" cy="3.2" r="3.2" />
+		</symbol>
+	</defs>
+	<g>
+		<svg height="372.4" viewBox="4.7 46.8 817.9 372.4" width="817.9" x="0" y="0">
+			<style type="text/css">
+				<![CDATA[
+					:root {
+					}
+				]]>
+			</style>
+			<text font-size="13" text-anchor="middle" x="425.0" y="414.0">Parser workers</text>
+			<text font-size="13" text-anchor="middle" transform="rotate(-90.0 18.0 215.0)" x="18.0" y="215.0">Median throughput (GB/s)</text>
+			<line class="axis-line" stroke="var(--svgplot-axis)" stroke-width="1.2" x1="72.0" x2="822.0" y1="364.0" y2="364.0" />
+			<line class="axis-line" stroke="var(--svgplot-axis)" stroke-width="1.2" x1="72.0" x2="72.0" y1="54.0" y2="364.0" />
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="129.7" x2="129.7" y1="54.0" y2="364.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="129.7" x2="129.7" y1="364.0" y2="369.0" />
+			<text class="x-tick" font-size="11" text-anchor="middle" x="129.7" y="385.0">1</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="302.8" x2="302.8" y1="54.0" y2="364.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="302.8" x2="302.8" y1="364.0" y2="369.0" />
+			<text class="x-tick" font-size="11" text-anchor="middle" x="302.8" y="385.0">4</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="533.5" x2="533.5" y1="54.0" y2="364.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="533.5" x2="533.5" y1="364.0" y2="369.0" />
+			<text class="x-tick" font-size="11" text-anchor="middle" x="533.5" y="385.0">8</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="764.3" x2="764.3" y1="54.0" y2="364.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="764.3" x2="764.3" y1="364.0" y2="369.0" />
+			<text class="x-tick" font-size="11" text-anchor="middle" x="764.3" y="385.0">12</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="822.0" y1="364.0" y2="364.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="364.0" y2="364.0" />
+			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="368.0">0.7</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="822.0" y1="286.5" y2="286.5" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="286.5" y2="286.5" />
+			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="290.5">1.3</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="822.0" y1="209.0" y2="209.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="209.0" y2="209.0" />
+			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="213.0">2</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="822.0" y1="131.5" y2="131.5" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="131.5" y2="131.5" />
+			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="135.5">2.6</text>
+			<line class="grid-line" stroke="var(--svgplot-grid)" stroke-width="1" x1="72.0" x2="822.0" y1="54.0" y2="54.0" />
+			<line class="tick-line" stroke="var(--svgplot-axis)" stroke-width="1" x1="67.0" x2="72.0" y1="54.0" y2="54.0" />
+			<text class="y-tick" font-size="11" text-anchor="end" x="62.0" y="58.0">3.2</text>
+			<path class="line-series svgplot-color-0" d="M 129.692308 341.181705 L 302.769231 216.637828 L 533.538462 129.713894 L 764.307692 95.561563" fill="none" stroke="var(--svgplot-color)" stroke-width="2.4" />
+			<use class="line-marker svgplot-color-0" height="6.4" href="#svgplot-line-marker" width="6.4" x="126.5" y="338.0" />
+			<use class="line-marker svgplot-color-0" height="6.4" href="#svgplot-line-marker" width="6.4" x="299.6" y="213.4" />
+			<use class="line-marker svgplot-color-0" height="6.4" href="#svgplot-line-marker" width="6.4" x="530.3" y="126.5" />
+			<use class="line-marker svgplot-color-0" height="6.4" href="#svgplot-line-marker" width="6.4" x="761.1" y="92.4" />
+			<path class="line-series svgplot-color-1" d="M 129.692308 341.299043 L 302.769231 210.525225 L 533.538462 112.156940 L 764.307692 85.560613" fill="none" stroke="var(--svgplot-color)" stroke-width="2.4" />
+			<use class="line-marker svgplot-color-1" height="6.4" href="#svgplot-line-marker" width="6.4" x="126.5" y="338.1" />
+			<use class="line-marker svgplot-color-1" height="6.4" href="#svgplot-line-marker" width="6.4" x="299.6" y="207.3" />
+			<use class="line-marker svgplot-color-1" height="6.4" href="#svgplot-line-marker" width="6.4" x="530.3" y="109.0" />
+			<use class="line-marker svgplot-color-1" height="6.4" href="#svgplot-line-marker" width="6.4" x="761.1" y="82.4" />
+			<path class="line-series svgplot-color-2" d="M 129.692308 342.620690 L 302.769231 205.608539 L 533.538462 107.485959 L 764.307692 75.379310" fill="none" stroke="var(--svgplot-color)" stroke-width="2.4" />
+			<use class="line-marker svgplot-color-2" height="6.4" href="#svgplot-line-marker" width="6.4" x="126.5" y="339.4" />
+			<use class="line-marker svgplot-color-2" height="6.4" href="#svgplot-line-marker" width="6.4" x="299.6" y="202.4" />
+			<use class="line-marker svgplot-color-2" height="6.4" href="#svgplot-line-marker" width="6.4" x="530.3" y="104.3" />
+			<use class="line-marker svgplot-color-2" height="6.4" href="#svgplot-line-marker" width="6.4" x="761.1" y="72.2" />
+		</svg>
+		<line class="legend-line svgplot-color-0" stroke="var(--svgplot-color)" stroke-linecap="round" stroke-width="2.4" x1="0.0" x2="12.0" y1="-19.0" y2="-19.0" />
+		<text class="legend-label" font-size="12" text-anchor="start" x="22.0" y="-14.0">5.0.0</text>
+		<line class="legend-line svgplot-color-1" stroke="var(--svgplot-color)" stroke-linecap="round" stroke-width="2.4" x1="74.8" x2="86.8" y1="-19.0" y2="-19.0" />
+		<text class="legend-label" font-size="12" text-anchor="start" x="96.8" y="-14.0">Per-window coordinator</text>
+		<line class="legend-line svgplot-color-2" stroke="var(--svgplot-color)" stroke-linecap="round" stroke-width="2.4" x1="267.9" x2="279.9" y1="-19.0" y2="-19.0" />
+		<text class="legend-label" font-size="12" text-anchor="start" x="289.9" y="-14.0">Persistent coordinator</text>
+	</g>
+	<text class="chart-title" font-size="20" font-weight="700" text-anchor="middle" transform="translate(409.0 -55.6)" x="0.0" y="0.0">vehicles.csv row and field count</text>
+</svg>

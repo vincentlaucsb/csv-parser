@@ -1,0 +1,1548 @@
+{
+  "file": "vehicles.csv",
+  "input_bytes": 1447955215,
+  "commits": {
+    "5.0.0": "aa2e5237c6a272cd743af25deab596d257261747"
+  },
+  "rounds": 13,
+  "rows": 426880,
+  "fields": 11098880,
+  "seed": 359,
+  "summary": [
+    {
+      "ref": "5.0.0",
+      "workers": 1,
+      "median_ms": 1597.5249,
+      "gb_per_s": 0.9063741134801717,
+      "min_ms": 1532.3073,
+      "max_ms": 1797.3332
+    },
+    {
+      "ref": "5.0.0",
+      "workers": 4,
+      "median_ms": 755.7671,
+      "gb_per_s": 1.9158748971740103,
+      "min_ms": 737.6142,
+      "max_ms": 802.1045
+    },
+    {
+      "ref": "5.0.0",
+      "workers": 8,
+      "median_ms": 552.561,
+      "gb_per_s": 2.620444104813767,
+      "min_ms": 543.9337,
+      "max_ms": 571.0578
+    },
+    {
+      "ref": "5.0.0",
+      "workers": 12,
+      "median_ms": 499.7656,
+      "gb_per_s": 2.897268669552286,
+      "min_ms": 474.2404,
+      "max_ms": 536.8109
+    },
+    {
+      "ref": "persistent",
+      "workers": 1,
+      "median_ms": 1618.3509,
+      "gb_per_s": 0.8947102973774106,
+      "min_ms": 1547.3125,
+      "max_ms": 1681.4377
+    },
+    {
+      "ref": "persistent",
+      "workers": 4,
+      "median_ms": 722.0736,
+      "gb_per_s": 2.005273721404577,
+      "min_ms": 705.2663,
+      "max_ms": 769.961
+    },
+    {
+      "ref": "persistent",
+      "workers": 8,
+      "median_ms": 517.0134,
+      "gb_per_s": 2.8006144811720546,
+      "min_ms": 510.7422,
+      "max_ms": 633.5652
+    },
+    {
+      "ref": "persistent",
+      "workers": 12,
+      "median_ms": 473.0554,
+      "gb_per_s": 3.0608575972285696,
+      "min_ms": 429.8548,
+      "max_ms": 525.0004
+    },
+    {
+      "ref": "per-window",
+      "workers": 1,
+      "median_ms": 1599.203,
+      "gb_per_s": 0.9054230232184407,
+      "min_ms": 1551.0988,
+      "max_ms": 1701.1471
+    },
+    {
+      "ref": "per-window",
+      "workers": 4,
+      "median_ms": 736.715,
+      "gb_per_s": 1.9654211126419308,
+      "min_ms": 703.8453,
+      "max_ms": 750.8228
+    },
+    {
+      "ref": "per-window",
+      "workers": 8,
+      "median_ms": 524.0986,
+      "gb_per_s": 2.762753449446344,
+      "min_ms": 508.9619,
+      "max_ms": 565.6515
+    },
+    {
+      "ref": "per-window",
+      "workers": 12,
+      "median_ms": 486.1631,
+      "gb_per_s": 2.9783321996260104,
+      "min_ms": 431.9348,
+      "max_ms": 559.7041
+    }
+  ],
+  "samples": [
+    {
+      "ms": 1700.6984,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 1
+    },
+    {
+      "ms": 633.5652,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 1
+    },
+    {
+      "ms": 558.3947,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 1
+    },
+    {
+      "ms": 802.1045,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 1
+    },
+    {
+      "ms": 747.049,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 1
+    },
+    {
+      "ms": 1676.7628,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 1
+    },
+    {
+      "ms": 742.6124,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 1
+    },
+    {
+      "ms": 550.9282,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 1
+    },
+    {
+      "ms": 470.8156,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 1
+    },
+    {
+      "ms": 535.6551,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 1
+    },
+    {
+      "ms": 1797.3332,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 1
+    },
+    {
+      "ms": 506.2502,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 1
+    },
+    {
+      "ms": 763.0723,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 2
+    },
+    {
+      "ms": 1681.4377,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 2
+    },
+    {
+      "ms": 552.561,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 2
+    },
+    {
+      "ms": 533.2727,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 2
+    },
+    {
+      "ms": 445.425,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 2
+    },
+    {
+      "ms": 1544.0761,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 2
+    },
+    {
+      "ms": 507.2115,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 2
+    },
+    {
+      "ms": 769.961,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 2
+    },
+    {
+      "ms": 513.6089,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 2
+    },
+    {
+      "ms": 739.5835,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 2
+    },
+    {
+      "ms": 1591.9748,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 2
+    },
+    {
+      "ms": 514.3015,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 2
+    },
+    {
+      "ms": 571.0578,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 3
+    },
+    {
+      "ms": 479.773,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 3
+    },
+    {
+      "ms": 760.0635,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 3
+    },
+    {
+      "ms": 477.9764,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 3
+    },
+    {
+      "ms": 1560.0336,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 3
+    },
+    {
+      "ms": 516.8912,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 3
+    },
+    {
+      "ms": 1557.516,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 3
+    },
+    {
+      "ms": 736.715,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 3
+    },
+    {
+      "ms": 484.2765,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 3
+    },
+    {
+      "ms": 536.6188,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 3
+    },
+    {
+      "ms": 1619.0413,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 3
+    },
+    {
+      "ms": 752.1486,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 3
+    },
+    {
+      "ms": 750.8228,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 4
+    },
+    {
+      "ms": 755.9217,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 4
+    },
+    {
+      "ms": 1626.8733,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 4
+    },
+    {
+      "ms": 752.6406,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 4
+    },
+    {
+      "ms": 480.7895,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 4
+    },
+    {
+      "ms": 1623.097,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 4
+    },
+    {
+      "ms": 525.7984,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 4
+    },
+    {
+      "ms": 529.1427,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 4
+    },
+    {
+      "ms": 545.9083,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 4
+    },
+    {
+      "ms": 1544.0379,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 4
+    },
+    {
+      "ms": 473.0554,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 4
+    },
+    {
+      "ms": 448.7906,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 4
+    },
+    {
+      "ms": 744.6696,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 5
+    },
+    {
+      "ms": 564.9588,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 5
+    },
+    {
+      "ms": 532.262,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 5
+    },
+    {
+      "ms": 1639.6037,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 5
+    },
+    {
+      "ms": 431.9348,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 5
+    },
+    {
+      "ms": 733.5024,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 5
+    },
+    {
+      "ms": 511.5807,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 5
+    },
+    {
+      "ms": 1656.3009,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 5
+    },
+    {
+      "ms": 713.8349,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 5
+    },
+    {
+      "ms": 461.7764,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 5
+    },
+    {
+      "ms": 512.6649,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 5
+    },
+    {
+      "ms": 1547.1222,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 5
+    },
+    {
+      "ms": 737.6142,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 6
+    },
+    {
+      "ms": 552.7362,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 6
+    },
+    {
+      "ms": 1599.203,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 6
+    },
+    {
+      "ms": 475.5167,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 6
+    },
+    {
+      "ms": 510.7422,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 6
+    },
+    {
+      "ms": 716.3836,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 6
+    },
+    {
+      "ms": 1640.1218,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 6
+    },
+    {
+      "ms": 1602.4632,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 6
+    },
+    {
+      "ms": 437.8812,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 6
+    },
+    {
+      "ms": 514.9647,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 6
+    },
+    {
+      "ms": 461.8472,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 6
+    },
+    {
+      "ms": 727.9436,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 6
+    },
+    {
+      "ms": 514.9565,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 7
+    },
+    {
+      "ms": 1643.1923,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 7
+    },
+    {
+      "ms": 553.2187,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 7
+    },
+    {
+      "ms": 1602.5945,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 7
+    },
+    {
+      "ms": 750.3575,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 7
+    },
+    {
+      "ms": 491.728,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 7
+    },
+    {
+      "ms": 1551.0988,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 7
+    },
+    {
+      "ms": 517.7589,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 7
+    },
+    {
+      "ms": 714.0271,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 7
+    },
+    {
+      "ms": 429.8779,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 7
+    },
+    {
+      "ms": 511.4006,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 7
+    },
+    {
+      "ms": 744.6686,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 7
+    },
+    {
+      "ms": 511.2607,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 8
+    },
+    {
+      "ms": 725.9511,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 8
+    },
+    {
+      "ms": 534.3657,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 8
+    },
+    {
+      "ms": 504.5442,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 8
+    },
+    {
+      "ms": 755.7671,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 8
+    },
+    {
+      "ms": 499.7656,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 8
+    },
+    {
+      "ms": 1610.8865,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 8
+    },
+    {
+      "ms": 1613.4003,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 8
+    },
+    {
+      "ms": 544.9536,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 8
+    },
+    {
+      "ms": 722.0736,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 8
+    },
+    {
+      "ms": 1549.1284,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 8
+    },
+    {
+      "ms": 515.8046,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 8
+    },
+    {
+      "ms": 1590.8095,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 9
+    },
+    {
+      "ms": 545.0977,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 9
+    },
+    {
+      "ms": 740.529,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 9
+    },
+    {
+      "ms": 429.8548,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 9
+    },
+    {
+      "ms": 482.1811,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 9
+    },
+    {
+      "ms": 1547.3125,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 9
+    },
+    {
+      "ms": 711.7775,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 9
+    },
+    {
+      "ms": 516.6914,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 9
+    },
+    {
+      "ms": 488.4794,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 9
+    },
+    {
+      "ms": 750.0134,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 9
+    },
+    {
+      "ms": 1564.2897,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 9
+    },
+    {
+      "ms": 514.4167,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 9
+    },
+    {
+      "ms": 1599.0025,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 10
+    },
+    {
+      "ms": 758.6242,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 10
+    },
+    {
+      "ms": 713.7185,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 10
+    },
+    {
+      "ms": 1618.4652,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 10
+    },
+    {
+      "ms": 541.0135,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 10
+    },
+    {
+      "ms": 490.8923,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 10
+    },
+    {
+      "ms": 478.6159,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 10
+    },
+    {
+      "ms": 1701.1471,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 10
+    },
+    {
+      "ms": 715.8229,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 10
+    },
+    {
+      "ms": 524.0986,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 10
+    },
+    {
+      "ms": 509.2685,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 10
+    },
+    {
+      "ms": 565.1011,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 10
+    },
+    {
+      "ms": 559.7041,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 11
+    },
+    {
+      "ms": 536.8109,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 11
+    },
+    {
+      "ms": 1618.3509,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 11
+    },
+    {
+      "ms": 1575.9934,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 11
+    },
+    {
+      "ms": 553.0667,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 11
+    },
+    {
+      "ms": 716.6882,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 11
+    },
+    {
+      "ms": 517.0134,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 11
+    },
+    {
+      "ms": 755.6054,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 11
+    },
+    {
+      "ms": 1544.2707,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 11
+    },
+    {
+      "ms": 743.659,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 11
+    },
+    {
+      "ms": 510.2204,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 11
+    },
+    {
+      "ms": 565.6515,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 11
+    },
+    {
+      "ms": 728.3694,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 12
+    },
+    {
+      "ms": 507.5595,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 12
+    },
+    {
+      "ms": 705.2663,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 12
+    },
+    {
+      "ms": 1566.6236,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 12
+    },
+    {
+      "ms": 1532.3073,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 12
+    },
+    {
+      "ms": 501.5743,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 12
+    },
+    {
+      "ms": 520.7668,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 12
+    },
+    {
+      "ms": 755.543,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 12
+    },
+    {
+      "ms": 445.1417,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 12
+    },
+    {
+      "ms": 549.712,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 12
+    },
+    {
+      "ms": 508.9619,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 12
+    },
+    {
+      "ms": 1584.7146,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 12
+    },
+    {
+      "ms": 703.8453,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 13
+    },
+    {
+      "ms": 1597.5249,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "5.0.0",
+      "round": 13
+    },
+    {
+      "ms": 741.2383,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 13
+    },
+    {
+      "ms": 1609.6771,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "persistent",
+      "round": 13
+    },
+    {
+      "ms": 516.1645,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 13
+    },
+    {
+      "ms": 1657.5232,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "per-window",
+      "round": 13
+    },
+    {
+      "ms": 525.0004,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 13
+    },
+    {
+      "ms": 763.2782,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 4,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 13
+    },
+    {
+      "ms": 486.1631,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "per-window",
+      "round": 13
+    },
+    {
+      "ms": 517.7304,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "persistent",
+      "round": 13
+    },
+    {
+      "ms": 474.2404,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 12,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 13
+    },
+    {
+      "ms": 543.9337,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "5.0.0",
+      "round": 13
+    }
+  ],
+  "sources": {
+    "persistent": {
+      "directory": "working tree",
+      "include_sha256": "07dba68cf446c2156b04fb0d877422da9371a0f66051aa9a8c2d4b499b7a00df",
+      "include_lf_sha256": "8de14978e75968c58337bbc16aa75102f61a2b850e7d9fde81cc6484fd48c472",
+      "base_commit": "9b83b543df3bed6338713c6cff5dbcc6eaf42d33",
+      "commit": "838d7c643dab93d3592e0c46530b0e25d65c818a"
+    },
+    "per-window": {
+      "directory": "one-shot",
+      "include_sha256": "d3b991bef2e119a64e20a5eae59e36e66ec7e0e591c25413e66d782667bf65a6",
+      "include_lf_sha256": "f6f466da6fb870b069bfaa3fdb01abd545f81ce653354223bd62dba41828c649",
+      "control_for": "persistent",
+      "patch": "benchmarks/version_compare/per-window-scheduler.patch"
+    }
+  },
+  "environment": {
+    "cpu": "Intel Core i5-12400",
+    "os": "Windows x64, build 26300.9974",
+    "compiler": "MSVC 19.51.36260.0",
+    "build_type": "Release",
+    "cxx_standard": 20,
+    "simd": "AVX2"
+  },
+  "input_sha256": "54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c",
+  "method": {
+    "workload": "memory-mapped CSVReader::read_row loop counting rows and fields",
+    "chunk_size": "library defaults",
+    "read_ahead": false,
+    "warmup_rounds": 1,
+    "require_speculation": true,
+    "source_input_budget_bytes_per_worker": 10000000
+  }
+}
