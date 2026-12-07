@@ -6,6 +6,7 @@
 #include <array>
 #include <deque>
 #include <limits>
+#include <memory>
 
 using namespace csv;
 
@@ -19,6 +20,32 @@ namespace {
     struct TypedNote {
         csv::string_view note;
         int quantity;
+    };
+
+    struct ChunkTrade {
+        std::string symbol;
+        int quantity;
+        std::string unmapped = "default metadata for each trade";
+    };
+
+    struct ChunkIdentity {
+        int id;
+        int quantity;
+    };
+
+    struct NonmovableTrade {
+        explicit NonmovableTrade(int quantity) : quantity(quantity) {}
+        NonmovableTrade(const NonmovableTrade&) = delete;
+        NonmovableTrade(NonmovableTrade&&) = delete;
+
+        std::string symbol;
+        int quantity;
+    };
+
+    // The vector declares a copy constructor, but copying its unique_ptrs is ill-formed.
+    struct TradeWithNotes : TypedTrade {
+        ~TradeWithNotes() {}
+        std::vector<std::unique_ptr<int>> notes;
     };
 
 #if CSV_ENABLE_THREADS
@@ -52,6 +79,33 @@ struct csv::record_traits<TypedNote> {
     template<class Bind>
     static void columns(Bind bind) {
         bind(csv::column("note", &TypedNote::note), csv::column("quantity", &TypedNote::quantity));
+    }
+};
+
+template<>
+struct csv::record_traits<TradeWithNotes> : csv::record_traits<TypedTrade> {};
+
+template<>
+struct csv::record_traits<ChunkTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("ticker", &ChunkTrade::symbol), csv::column(2, &ChunkTrade::quantity));
+    }
+};
+
+template<>
+struct csv::record_traits<ChunkIdentity> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("quantity", &ChunkIdentity::quantity), csv::column("id", &ChunkIdentity::id));
+    }
+};
+
+template<>
+struct csv::record_traits<NonmovableTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("ticker", &NonmovableTrade::symbol), csv::column(2, &NonmovableTrade::quantity));
     }
 };
 
@@ -950,6 +1004,19 @@ TEST_CASE("Reflected typed reads resolve reordered public members by name", "[ty
     check_owning_typed_reads<ReflectedTypedTrade>("reflected first symbol", "reflected second symbol");
 }
 
+TEST_CASE("Reflected typed chunks resolve reordered public members by name",
+    "[typed_reads][typed_chunks][reflection]") {
+    std::vector<ReflectedTypedTrade> trades;
+    for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
+        REQUIRE(reader.try_read_chunk(trades, 3, error));
+        REQUIRE_FALSE(error);
+        CHECK(reader.n_rows() == 2);
+    });
+    REQUIRE(trades.size() == 2);
+    check_trade(trades[0], "reflected first symbol", 12, 8.75);
+    check_trade(trades[1], "reflected second symbol", 30, 16.25);
+}
+
 #if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("Reflected typed reads support single-pass container construction", "[typed_reads][reflection]") {
     check_typed_ranges<ReflectedTypedTrade>("reflected first symbol", "reflected second symbol");
@@ -976,6 +1043,24 @@ TEST_CASE("Typed and ordinary reads share the reader cursor", "[typed_reads]") {
             check_trade(last, "last", 40, 32.5);
             CHECK(reader.n_rows() == 3);
         });
+}
+
+TEST_CASE("Typed row bindings accept a caller-owned nonmovable record", "[typed_reads]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        NonmovableTrade trade(-1);
+        REQUIRE(reader.try_read_row(trade, error));
+        REQUIRE_FALSE(error);
+        CHECK(trade.symbol == "explicit \"first\" symbol");
+        CHECK(trade.quantity == 12);
+
+        TradeWithNotes next{};
+        next.notes.emplace_back(new int(7));
+        REQUIRE(reader.try_read_row(next, error));
+        REQUIRE_FALSE(error);
+        CHECK(next.symbol == "explicit second symbol");
+        CHECK(next.quantity == 30);
+        CHECK(*next.notes.front() == 7);
+    });
 }
 
 TEST_CASE("A failed typed conversion leaves the entire record intact", "[typed_reads][explicit_errors]") {
@@ -1186,6 +1271,180 @@ TEST_CASE("Typed readers preserve unread records after speculative repair",
 #endif
     SECTION("Non-seekable stream") {
         NonSeekableStream input(content);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+}
+#endif
+
+TEST_CASE("Typed chunks share the cursor and construct fresh records", "[typed_reads][typed_chunks]") {
+    for_bound_sources("price,ticker,quantity\n"
+        "8.75,\"first \"\"symbol\"\"\",12\n16.25,typed,30\n32.5,ordinary,40\n"
+        "64.25,penultimate symbol with owned storage,50\n128.5,,60", CSVFormat(),
+        [](CSVReader& reader, CSVError& error) {
+            ChunkTrade stale{};
+            stale.symbol = "stale";
+            stale.quantity = -1;
+            stale.unmapped = "stale";
+            std::vector<ChunkTrade> rows(1, stale);
+            CHECK_FALSE(reader.try_read_chunk(rows, 0, error));
+            CHECK(error.code == CSVErrorCode::InvalidArgument);
+            CHECK(rows.empty());
+            CHECK(reader.n_rows() == 0);
+
+#if CSV_EXCEPTIONS_ENABLED
+            rows.push_back(stale);
+            CHECK_FALSE(reader.read_chunk(rows, 0));
+            CHECK(rows.empty());
+            CHECK(reader.n_rows() == 0);
+#endif
+
+            REQUIRE(reader.try_read_chunk(rows, 1, error));
+            REQUIRE_FALSE(error);
+            REQUIRE(rows.size() == 1);
+            CHECK(rows[0].symbol == "first \"symbol\"");
+            CHECK(rows[0].quantity == 12);
+            CHECK(rows[0].unmapped == "default metadata for each trade");
+            CHECK(reader.n_rows() == 1);
+
+            ChunkTrade next{};
+            REQUIRE(reader.try_read_row(next, error));
+            CHECK(next.symbol == "typed");
+            CHECK(next.quantity == 30);
+            CSVRow ordinary;
+            REQUIRE(reader.try_read_row(ordinary, error));
+            CHECK(ordinary.try_field("ticker", error).get_sv() == "ordinary");
+            CHECK(reader.n_rows() == 3);
+
+            // An effectively unbounded limit still only allocates for actual rows.
+            const auto limit = (std::numeric_limits<size_t>::max)();
+            rows[0].unmapped = "stale";
+#if CSV_EXCEPTIONS_ENABLED
+            REQUIRE(reader.read_chunk(rows, limit));
+#else
+            REQUIRE(reader.try_read_chunk(rows, limit, error));
+            REQUIRE_FALSE(error);
+#endif
+            REQUIRE(rows.size() == 2);
+            CHECK(rows[0].symbol == "penultimate symbol with owned storage");
+            CHECK(rows[0].quantity == 50);
+            CHECK(rows[0].unmapped == "default metadata for each trade");
+            CHECK(rows[1].symbol.empty());
+            CHECK(rows[1].quantity == 60);
+            CHECK(rows[1].unmapped == "default metadata for each trade");
+            CHECK(reader.n_rows() == 5);
+
+            error = CSVError(CSVErrorCode::InvalidArgument, "previous failure");
+            CHECK_FALSE(reader.try_read_chunk(rows, 1, error));
+            CHECK_FALSE(error);
+            CHECK(rows.empty());
+            CHECK(reader.n_rows() == 5);
+        });
+}
+
+TEST_CASE("Typed chunks reject mapped borrowed fields before consuming rows", "[typed_reads][typed_chunks]") {
+    for_bound_sources("note,quantity\nfirst,12\nsecond,30\n", CSVFormat(),
+        [](CSVReader& reader, CSVError& error) {
+            std::vector<TypedNote> rows(1);
+            CHECK_FALSE(reader.try_read_chunk(rows, 2, error));
+            CHECK(error.code == CSVErrorCode::InvalidArgument);
+            CHECK(rows.empty());
+            CHECK(reader.n_rows() == 0);
+
+            // A typed single-row read may still borrow from the reader.
+            TypedNote first{};
+            REQUIRE(reader.try_read_row(first, error));
+            REQUIRE_FALSE(error);
+            CHECK(first.note == "first");
+            CHECK(first.quantity == 12);
+            CHECK(reader.n_rows() == 1);
+        });
+}
+
+TEST_CASE("Typed chunks preserve the accepted prefix and the first error",
+    "[typed_reads][typed_chunks][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    for_bound_sources("price,ticker,quantity\n8.75,committed,12\n16.25,invalid,wrong\nshort\n",
+        format, [](CSVReader& reader, CSVError& error) {
+            std::vector<TypedTrade> rows;
+#if CSV_EXCEPTIONS_ENABLED
+            REQUIRE_THROWS_AS(reader.read_chunk(rows, 4), std::runtime_error);
+#else
+            CHECK_FALSE(reader.try_read_chunk(rows, 4, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message().find("Record 2, column 2") != std::string::npos);
+#endif
+            REQUIRE(rows.size() == 1);
+            check_trade(rows[0], "committed", 12, 8.75);
+            CHECK(reader.n_rows() == 1);
+
+            CHECK_FALSE(reader.try_read_chunk(rows, 4, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message().find("Record 2, column 2") != std::string::npos);
+            CHECK(rows.empty());
+            CHECK(reader.n_rows() == 1);
+        });
+}
+
+#if CSV_ENABLE_THREADS
+TEST_CASE("Typed chunks preserve cursor order across speculative and serial source windows",
+    "[typed_reads][typed_chunks][speculative]") {
+    // Read-ahead can move the slice boundary away from the deliberately ambiguous
+    // part of the long field. Exercise that mode separately from the forced repair.
+    const int mode = GENERATE(0, 1, 2);
+    const bool threaded = mode != 0;
+    const bool read_ahead = mode == 2;
+    CSVError error;
+    CSVFormat format;
+    format.header_row(0).threading(threaded).read_ahead(read_ahead)
+        .speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    REQUIRE(format.try_chunk_size(bound_chunk_size, error));
+    const auto validate = [&](CSVReader& reader) {
+        std::vector<ChunkIdentity> rows;
+        int next = 0;
+        const auto check_rows = [&]() {
+            for (const auto& row : rows) {
+                if (row.id != next || row.quantity != next + 1000000) {
+                    CAPTURE(next, row.id, row.quantity);
+                    FAIL("Typed chunk did not return the next record");
+                }
+                ++next;
+            }
+            CHECK(reader.n_rows() == static_cast<size_t>(next));
+        };
+        // Include the repaired quoted record and span multiple source windows.
+        while (next < bound_row_count - 3) {
+            const auto limit = static_cast<size_t>((std::min)(65536, bound_row_count - 3 - next));
+            REQUIRE(reader.try_read_chunk(rows, limit, error));
+            REQUIRE_FALSE(error);
+            REQUIRE(rows.size() == limit);
+            check_rows();
+        }
+        if (threaded) {
+            CHECK(reader.speculative_diagnostics().chunks > 1);
+            if (!read_ahead) CHECK(reader.speculative_diagnostics().validation_repairs > 0);
+        }
+
+        CHECK_FALSE(reader.try_read_chunk(rows, 4, error));
+        CHECK(error.code == CSVErrorCode::ConversionFailed);
+        CHECK(error.message().find("Record 500001, column 2") != std::string::npos);
+        REQUIRE(rows.size() == 3);
+        check_rows();
+        CHECK(next == bound_row_count);
+    };
+
+    const auto& filename = repair_fixture_path();
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        auto reader = CSVReader::try_open(filename, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+#endif
+    SECTION("File stream") {
+        std::ifstream input(filename, std::ios::binary);
         auto reader = CSVReader::try_open(input, error, format);
         REQUIRE(reader);
         validate(*reader);

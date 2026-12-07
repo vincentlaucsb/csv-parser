@@ -11,11 +11,17 @@ namespace csv {
             bool has_rows() const noexcept { return has_detached_rows() || !this->empty(); }
             size_t detached_size() const noexcept { return batch_.size() - index_; }
 
-            T pop_detached() { return std::move(batch_[index_++]); }
+            CSV_FORCE_INLINE T& take_detached() noexcept { return batch_[index_++]; }
+            T pop_detached() { return std::move(take_detached()); }
 
 #if CSV_ENABLE_THREADS
             bool detach_for_chunk(size_t limit) {
                 return this->detach_front_batch(batch_, index_, limit);
+            }
+
+            void clear_detached() noexcept {
+                batch_.clear();
+                index_ = 0;
             }
 #endif
 

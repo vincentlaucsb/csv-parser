@@ -193,6 +193,15 @@ namespace {
         });
     }
 
+    void BM_csv_parser_collect_trade_chunk_8col(benchmark::State& state) {
+        const auto workers = static_cast<std::size_t>(state.range(0));
+        const auto format = csv_bench::trade_collection_format(workers);
+
+        benchmark_cpp_trade_collection(state, [&](const std::string& path) {
+            return csv_bench::collect_trades_in_chunks(path, format, workers);
+        });
+    }
+
 #if defined(CSV_BENCH_HAS_STRASSER)
     std::vector<csv_bench::Trade> collect_strasser_trades(const std::string& path) {
         io::CSVReader<3, io::trim_chars<>, io::double_quote_escape<',', '"'>> reader(path);
@@ -252,7 +261,13 @@ namespace {
     BENCHMARK(BM_csv_parser_collect_trade_8col)
         ->Arg(1)
 #if CSV_ENABLE_THREADS
-        ->Arg(4)->Arg(12)
+        ->Arg(4)->Arg(8)->Arg(12)
+#endif
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
+    BENCHMARK(BM_csv_parser_collect_trade_chunk_8col)
+        ->Arg(1)
+#if CSV_ENABLE_THREADS
+        ->Arg(4)->Arg(8)->Arg(12)
 #endif
         ->UseRealTime()->Unit(benchmark::kMillisecond);
 #if defined(CSV_BENCH_HAS_RUST_CSV)

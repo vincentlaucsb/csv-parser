@@ -72,4 +72,19 @@ namespace csv_bench {
         }
         return trades;
     }
+
+    // Keep the iterator collector above unchanged as the benchmark control.
+    inline std::vector<Trade> collect_trades_in_chunks(const std::string& path,
+                                                      const csv::CSVFormat& format,
+                                                      std::size_t workers,
+                                                      std::size_t* chunks = nullptr) {
+        csv::CSVReader reader(path, format);
+        check_workers(reader, workers);
+        std::vector<Trade> trades;
+        reader.read_chunk(trades, trades.max_size());
+        if (chunks) {
+            *chunks = reader.speculative_diagnostics().chunks;
+        }
+        return trades;
+    }
 }

@@ -37,6 +37,31 @@ or advancing the range consumes a row from the same cursor used by direct,
 explicitly bound, and ordinary reads. In exception-enabled builds the iterator
 propagates read and conversion failures to the caller.
 
+Use `read_chunk` to fill a vector of owning records directly. Pass the same
+vector on successive calls to reuse its capacity. Each call replaces its
+contents, leaving the last, possibly shorter batch available to process.
+
+```cpp
+std::vector<Trade> trades;
+while (reader.read_chunk(trades, 4096)) {
+    for (const auto& trade : trades) {
+        process(trade);
+    }
+}
+```
+
+To collect the rest of the file into one vector, call
+`reader.read_chunk(trades, trades.max_size())`. The limit caps the row count.
+The vector grows as rows arrive. Each element starts with the record's
+defaults and receives the mapped fields. Use `std::string` for mapped text
+you want to retain. A mapping containing `csv::string_view` produces
+`InvalidArgument` before the first row is consumed.
+
+The checked overload, `reader.try_read_chunk(trades, limit, error)`, works with
+exceptions disabled. On a CSV error it returns false and leaves the accepted
+prefix in the vector. At ordinary EOF it returns false with an empty vector
+and a clear error.
+
 In any build, including builds without exceptions, use the checked overload
 with a reader opened successfully for the same `Trade` mapping.
 

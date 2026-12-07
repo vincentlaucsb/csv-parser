@@ -251,6 +251,14 @@ direct typed read. Typed postfix increment uses a second publication slot to
 keep the previous record's text alive through the advance. Slots are swapped
 only after conversion succeeds, so failure and EOF preserve the published text.
 
+Typed `read_chunk` uses that same mapping and worker-produced staged record.
+The consumer detaches a batch through the same queue used by ordinary row
+chunks. It checks width and conversion errors in stream order, publishes the
+mapped members into a fresh record, and appends it to the caller's vector
+with `push_back`. The vector controls its own growth. A partial batch leaves
+the cursor at the first unread record, including when the caller switches
+back to an ordinary row or a different mapping.
+
 ## 4. Key Invariants
 
 ### Internal folders map to internal namespaces

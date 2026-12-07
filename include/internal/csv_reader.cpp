@@ -165,39 +165,6 @@ namespace csv {
     }
 #endif
 
-    void CSVReader::drain_rows_into_chunk(std::vector<CSVRow>& out, size_t max_rows) {
-        const auto append = [this, &out](CSVRow&& row) {
-            if (accept_ordinary_row(row)) {
-                out.push_back(std::move(row));
-                ++_n_rows;
-            }
-        };
-        const size_t remaining = max_rows - out.size();
-#if CSV_ENABLE_THREADS
-        if (!records->has_detached_rows()) {
-            records->detach_for_chunk(remaining);
-            batch_acquired(*records, [this](SourceRead mode) { parser->next(_chunk_size, mode); });
-        }
-        const size_t count = std::min(remaining, records->detached_size());
-#else
-        const size_t count = std::min(remaining, records->size());
-#endif
-        const size_t needed = out.size() + count;
-        if (out.capacity() < needed) {
-            const size_t limit = std::min(max_rows, out.max_size());
-            const size_t growth = std::min(out.capacity(), limit - out.capacity());
-            out.reserve(std::max(needed, out.capacity() + growth));
-        }
-#if CSV_ENABLE_THREADS
-        for (size_t i = 0; i < count && !error_; ++i)
-            append(records->pop_detached());
-#else
-        _read_requested = false;
-        for (size_t i = 0; i < count && !error_; ++i)
-            append(records->pop_front());
-#endif
-    }
-
     void CSVReader::finish_bound_read() {
 #if CSV_ENABLE_THREADS
         if (active_queue_) {
@@ -306,24 +273,37 @@ namespace csv {
         return false;
     }
 
-    bool CSVReader::try_read_chunk(std::vector<CSVRow>& out, size_t max_rows, CSVError& error) {
+    bool CSVReader::validate_chunk_size(size_t max_rows, CSVError& error) {
         error.clear();
-        out.clear();
+        return max_rows != 0 || internals::fail_static(error, CSVErrorCode::InvalidArgument,
+            "read_chunk() requires a non-zero row count.");
+    }
 
-        if (max_rows == 0) {
-            return internals::fail_static(error, CSVErrorCode::InvalidArgument, "read_chunk() requires a non-zero row count.");
-        }
+    bool CSVReader::try_read_chunk(std::vector<CSVRow>& out, size_t max_rows, CSVError& error) {
+        out.clear();
+        if (!validate_chunk_size(max_rows, error)) return false;
         if (active_plan_) finish_bound_read();
 
-        while (out.size() < max_rows) {
-            if (check_for_rows()) {
-                this->drain_rows_into_chunk(out, max_rows);
-                if (error_) { error = error_; return false; }
+        const auto prepare = [&out, max_rows](size_t count) {
+            const size_t needed = out.size() + count;
+            if (out.capacity() < needed) {
+                const size_t limit = std::min(max_rows, out.max_size());
+                const size_t growth = std::min(out.capacity(), limit - out.capacity());
+                out.reserve(std::max(needed, out.capacity() + growth));
             }
-            else { error = error_; return !error && !out.empty(); }
-        }
+        };
+        const auto append = [this, &out](CSVRow row) {
+            if (accept_ordinary_row(row)) {
+                out.push_back(std::move(row));
+                ++_n_rows;
+            }
+            return !error_;
+        };
+        drain_reader_chunks(*records, [this](SourceRead mode) { parser->next(_chunk_size, mode); },
+            out, max_rows, prepare, append);
 
-        return true;
+        error = error_;
+        return !error && !out.empty();
     }
 #if CSV_EXCEPTIONS_ENABLED
     bool CSVReader::has_next_row() {

@@ -105,7 +105,16 @@ int main() {
 }
 ```
 
-For a deque, include `<deque>` and replace the vector declaration with
+To fill a vector directly using the reader's batch path, replace the two lines
+that construct `rows` and `trades` with the following.
+
+```cpp
+std::vector<Trade> trades;
+reader.read_chunk(trades, trades.max_size());
+```
+
+Pass a smaller limit, such as `4096`, in a loop to process bounded batches.
+For a deque, include `<deque>` and use the range with
 `std::deque<Trade> trades(rows.begin(), rows.end());`.
 
 To process one trade at a time, replace the code after creating `reader` with
