@@ -9,6 +9,15 @@ namespace csv {
         public:
             bool has_detached_rows() const noexcept { return index_ < batch_.size(); }
             bool has_rows() const noexcept { return has_detached_rows() || !this->empty(); }
+            size_t detached_size() const noexcept { return batch_.size() - index_; }
+
+            T pop_detached() { return std::move(batch_[index_++]); }
+
+#if CSV_ENABLE_THREADS
+            bool detach_for_chunk(size_t limit) {
+                return this->detach_front_batch(batch_, index_, limit);
+            }
+#endif
 
             bool try_copy_front(T& item) const {
                 if (!has_detached_rows()) return ThreadSafeDeque<T>::try_copy_front(item);
@@ -17,7 +26,7 @@ namespace csv {
             }
 
             T pop() {
-                if (has_detached_rows()) return std::move(batch_[index_++]);
+                if (has_detached_rows()) return pop_detached();
 #if CSV_ENABLE_THREADS
                 return this->pop_front_with_batch(batch_, index_);
 #else

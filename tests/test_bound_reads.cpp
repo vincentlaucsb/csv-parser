@@ -21,6 +21,13 @@ namespace {
         int quantity;
     };
 
+#if CSV_ENABLE_THREADS
+    struct TypedIdentity {
+        csv::string_view id;
+        int quantity;
+    };
+#endif
+
 #ifdef CSV_HAS_REFLECTION
     struct ReflectedTypedTrade {
         std::string symbol;
@@ -47,6 +54,16 @@ struct csv::record_traits<TypedNote> {
         bind(csv::column("note", &TypedNote::note), csv::column("quantity", &TypedNote::quantity));
     }
 };
+
+#if CSV_ENABLE_THREADS
+template<>
+struct csv::record_traits<TypedIdentity> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("id", &TypedIdentity::id), csv::column("quantity", &TypedIdentity::quantity));
+    }
+};
+#endif
 
 namespace {
     template<class Validate>
@@ -266,20 +283,19 @@ TEST_CASE("Reflected bound reads resolve reordered members and a renamed header"
 #if CSV_ENABLE_THREADS
 namespace {
     constexpr int bound_row_count = 500000;
-    constexpr int spanning_row = 150000;
+    constexpr int spanning_row = 75000;
     constexpr size_t bound_chunk_size = internals::CSV_CHUNK_SIZE_DEFAULT;
 
-    std::string make_repair_fixture() {
+    std::string make_repair_fixture(size_t spanning_end) {
         std::string content = "id,note,quantity,price\n";
         content.reserve(30 * 1024 * 1024);
         for (int i = 0; i < bound_row_count; ++i) {
             content += std::to_string(i) + ',';
             if (i == spanning_row) {
-                // Keep both source splits inside the skipped field. The stream
-                // splits 10MB after the header; mmap splits 10MB after its head.
-                REQUIRE(content.size() < bound_chunk_size);
+                // Keep a worker split inside the skipped field on both paths.
+                REQUIRE(content.size() < bound_chunk_size / 2);
                 content += "\"say \"\"hello\"\",\n";
-                while (content.size() < bound_chunk_size + 600000)
+                while (content.size() < spanning_end)
                     content += "7,looks like a record,9,11\n";
                 content += '"';
             } else {
@@ -294,7 +310,7 @@ namespace {
     }
 
     const std::string& repair_fixture_content() {
-        static const auto content = make_repair_fixture();
+        static const auto content = make_repair_fixture(bound_chunk_size / 2 + 600000);
         return content;
     }
 
@@ -338,7 +354,8 @@ TEST_CASE("Speculative bound reads repair physical column numbering inside a ski
     const auto& path = repair_fixture_path();
     CSVError error;
     CSVFormat format;
-    format.header_row(0).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    format.header_row(0).read_ahead(false).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     auto serial_format = format;
     serial_format.threading(false);
     auto serial = CSVReader::try_open(path, error, serial_format);
@@ -376,6 +393,7 @@ TEST_CASE("Detached ordinary rows survive a reader move, lookahead, and bound re
     CSVFormat format;
     format.header_row(0).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     CSVError error;
+    REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     const auto& path = repair_fixture_path();
 
     const auto validate = [&](CSVReader& reader) {
@@ -446,6 +464,7 @@ TEST_CASE("Lookahead resumes at the first unread speculative bound record",
     CSVFormat format;
     format.header_row(0).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     CSVError error;
+    REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     const auto& path = repair_fixture_path();
 
     const auto validate = [&](CSVReader& reader) {
@@ -809,6 +828,8 @@ namespace {
 TEST_CASE("Serial bound reads resume within and across source windows", "[bound_reads]") {
     CSVFormat format;
     format.header_row(0).threading(false).variable_columns(VariableColumnPolicy::THROW);
+    CSVError error;
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_DEFAULT, error));
     for_bound_sources(make_bound_resume_input(), format, check_bound_resume);
 }
 
@@ -1059,5 +1080,115 @@ TEST_CASE("Typed iteration throws on malformed data instead of ending early", "[
             CHECK_FALSE(reader.try_read_row(ordinary, error));
             CHECK(error.code == CSVErrorCode::ConversionFailed);
         });
+}
+#endif
+
+#if CSV_ENABLE_THREADS
+TEST_CASE("Typed readers preserve unread records after speculative repair",
+    "[typed_reads][bound_reads][speculative][read_ahead]") {
+    const bool short_row = GENERATE(false, true);
+    const bool read_ahead_enabled = GENERATE(false, true);
+    const int last_typed = spanning_row + 1;
+    const int first_unread = last_typed + 1;
+    const std::string unread_id = std::to_string(first_unread);
+    const std::string short_record = unread_id + ",width marker";
+    // The trailing read-ahead slice starts at this record's opening boundary.
+    // Keep the note open through a worker split in that slice and in a full read.
+    std::string content = make_repair_fixture(4 * bound_chunk_size / 5);
+    const size_t unread_line = content.find('\n' + unread_id + ',');
+    REQUIRE(unread_line != std::string::npos);
+    const size_t unread_offset = unread_line + 1;
+    if (short_row) {
+        content.replace(unread_offset, content.find('\n', unread_offset) - unread_offset, short_record);
+    }
+
+    CSVError error;
+    CSVFormat format;
+    format.header_row(0).variable_columns(VariableColumnPolicy::THROW)
+        .speculative_parallel_threads(4).speculative_parallel_min_bytes(1)
+        .read_ahead(read_ahead_enabled);
+    REQUIRE(format.try_chunk_size(bound_chunk_size, error));
+    const auto validate = [&](CSVReader& reader) {
+        TypedIdentity record{};
+        const auto check_typed_row = [&](CSVReader& input, int i) {
+            if (!input.try_read_row(record, error) || record.quantity != i + 1000000) {
+                CAPTURE(i, record.quantity, error.message());
+                FAIL("Typed read did not return the expected record");
+            }
+        };
+        constexpr int past_preview = 12000;
+        for (int i = 0; i < past_preview; ++i) check_typed_row(reader, i);
+        CSVReader initial(std::move(reader));
+        const auto first_chunks = initial.speculative_diagnostics().chunks;
+        REQUIRE(first_chunks > 0);
+
+        // The note opens before the demand split. The last records before it
+        // detach the remainder of the leading parse without requiring more rows.
+        for (int i = past_preview; i < spanning_row; ++i) check_typed_row(initial, i);
+        CSVReader moved(std::move(initial));
+        const auto second_chunks = moved.speculative_diagnostics().chunks;
+        CHECK(moved.get_format().is_read_ahead_enabled() == read_ahead_enabled);
+        if (read_ahead_enabled) CHECK(second_chunks > first_chunks);
+        else CHECK(second_chunks == first_chunks);
+
+        for (int i = spanning_row; i <= last_typed; ++i) check_typed_row(moved, i);
+        CHECK(record.id == std::to_string(last_typed));
+        const auto published = record.id;
+        CHECK(moved.speculative_diagnostics().validation_repairs > 0);
+        CHECK(moved.n_rows() == static_cast<size_t>(first_unread));
+        CHECK(published == std::to_string(last_typed));
+
+        CSVRow ordinary;
+        if (short_row) {
+            REQUIRE_FALSE(moved.try_read_row(record, error));
+            CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(error.message() == "Line too short " + short_record);
+            CHECK(record.id == published);
+            CHECK(record.quantity == last_typed + 1000000);
+            CHECK(moved.n_rows() == static_cast<size_t>(first_unread));
+            REQUIRE_FALSE(moved.try_read_row(ordinary, error));
+            CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+            return;
+        }
+
+        REQUIRE(moved.try_read_row(ordinary, error));
+        CHECK(ordinary.byte_offset() == unread_offset);
+        CHECK(ordinary.try_field(0, error).get_sv() == unread_id);
+        CHECK(ordinary.try_field(1, error).get_sv() == "normal padding across the input window");
+        CHECK(ordinary.try_field(3, error).get_sv() == std::to_string(first_unread + 2000000));
+        CHECK(published == std::to_string(last_typed));
+
+        for (int i = first_unread + 1; i < bound_row_count; ++i) {
+            if (!moved.try_read_row(record, error) || record.quantity != i + 1000000) {
+                CAPTURE(i, record.quantity, error.message());
+                FAIL("Typed read did not resume at the expected record");
+            }
+        }
+        REQUIRE_FALSE(moved.try_read_row(record, error));
+        CHECK(error.code == CSVErrorCode::ConversionFailed);
+        CHECK(error.message().find("Record 500001, column 2") != std::string::npos);
+        CHECK(record.id == "499999");
+        CHECK(record.quantity == 1499999);
+        CHECK(moved.n_rows() == static_cast<size_t>(bound_row_count));
+    };
+
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        FileGuard file("tests/data/fake_data/bound_read_ahead.csv");
+        {
+            std::ofstream out(file.filename, std::ios::binary);
+            REQUIRE(out << content);
+        }
+        auto reader = CSVReader::try_open(file.filename, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+#endif
+    SECTION("Non-seekable stream") {
+        NonSeekableStream input(content);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
 }
 #endif

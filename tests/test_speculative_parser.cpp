@@ -578,16 +578,18 @@ TEST_CASE("ParallelCSVParser repairs chunks split between CR and LF", "[raw_csv_
 TEST_CASE("MmapParser speculative path preserves row order and split quoted rows", "[raw_csv_parse][speculative][mmap]") {
     FileGuard cleanup("./tests/data/tmp_speculative_mmap.csv");
 
+    const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
+    const std::string padding(window_size - 128, 'x');
     std::string content;
     size_t generated_rows = 0;
-    while (content.size() < 500100) {
+    while (content.size() < internals::CSV_HEAD_PREVIEW_SIZE + window_size / 2 - 48) {
         content += std::to_string(generated_rows);
         content += ",prefix,row\n";
         generated_rows++;
     }
 
     content += "tail-quoted,\"alpha\n";
-    content.append(internals::CSV_CHUNK_SIZE_FLOOR, 'x');
+    content += padding;
     content += "\nomega\",ok\n";
     content += "tail-plain,done,ok";
 
@@ -599,6 +601,7 @@ TEST_CASE("MmapParser speculative path preserves row order and split quoted rows
     CSVFormat format;
     format.no_header()
         .delimiter(',')
+        .chunk_size(window_size)
         .speculative_parallel_min_bytes(1)
         .speculative_parallel_threads(2);
 
@@ -607,7 +610,7 @@ TEST_CASE("MmapParser speculative path preserves row order and split quoted rows
     parser.set_output(output);
 
     while (!parser.eof()) {
-        parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
+        parser.next(window_size);
     }
 
     std::vector<CSVRow> rows;
@@ -616,7 +619,7 @@ TEST_CASE("MmapParser speculative path preserves row order and split quoted rows
     REQUIRE(rows[0][0] == "0");
     REQUIRE(rows[generated_rows - 1][0].get<std::string>() == std::to_string(generated_rows - 1));
     REQUIRE(rows[generated_rows][0] == "tail-quoted");
-    REQUIRE(rows[generated_rows][1].get<std::string>() == "alpha\n" + std::string(internals::CSV_CHUNK_SIZE_FLOOR, 'x') + "\nomega");
+    REQUIRE(rows[generated_rows][1].get<std::string>() == "alpha\n" + padding + "\nomega");
     REQUIRE(rows[generated_rows][2] == "ok");
     REQUIRE(rows[generated_rows + 1][0] == "tail-plain");
     REQUIRE(rows[generated_rows + 1][1] == "done");
@@ -625,16 +628,17 @@ TEST_CASE("MmapParser speculative path preserves row order and split quoted rows
 #endif
 
 TEST_CASE("StreamParser speculative path preserves row order and split worker chunks", "[raw_csv_parse][speculative][stream]") {
+    const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
     std::string content;
     size_t generated_rows = 0;
-    while (content.size() < internals::CSV_CHUNK_SIZE_FLOOR - 32) {
+    while (content.size() < window_size / 2 - 48) {
         content += std::to_string(generated_rows);
         content += ",prefix,row\n";
         generated_rows++;
     }
 
     content += "tail-quoted,\"alpha\n";
-    content.append(internals::CSV_CHUNK_SIZE_FLOOR / 2, 'x');
+    content.append(window_size / 2, 'x');
     content += "\nomega\",ok\n";
     content += "tail-plain,done,ok\n";
 
@@ -642,6 +646,7 @@ TEST_CASE("StreamParser speculative path preserves row order and split worker ch
     CSVFormat format;
     format.no_header()
         .delimiter(',')
+        .chunk_size(window_size)
         .speculative_parallel_min_bytes(1)
         .speculative_parallel_threads(2);
 
@@ -650,7 +655,7 @@ TEST_CASE("StreamParser speculative path preserves row order and split worker ch
     parser.set_output(output);
 
     while (!parser.eof()) {
-        parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
+        parser.next(window_size);
     }
 
     REQUIRE(parser.parse_worker_count() == 2);
@@ -661,7 +666,7 @@ TEST_CASE("StreamParser speculative path preserves row order and split worker ch
     REQUIRE(rows[0][0] == "0");
     REQUIRE(rows[generated_rows - 1][0].get<std::string>() == std::to_string(generated_rows - 1));
     REQUIRE(rows[generated_rows][0] == "tail-quoted");
-    REQUIRE(rows[generated_rows][1].get<std::string>() == "alpha\n" + std::string(internals::CSV_CHUNK_SIZE_FLOOR / 2, 'x') + "\nomega");
+    REQUIRE(rows[generated_rows][1].get<std::string>() == "alpha\n" + std::string(window_size / 2, 'x') + "\nomega");
     REQUIRE(rows[generated_rows][2] == "ok");
     REQUIRE(rows[generated_rows + 1][0] == "tail-plain");
     REQUIRE(rows[generated_rows + 1][1] == "done");
@@ -669,9 +674,11 @@ TEST_CASE("StreamParser speculative path preserves row order and split worker ch
 }
 
 TEST_CASE("StreamParser speculative path carries quoted rows across buffered windows", "[raw_csv_parse][speculative][stream]") {
-    std::string content = "first,ok,row\n";
+    const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
+    const std::string padding(window_size - 64, 'q');
+    std::string content = "first," + std::string(128, 'a') + ",row\n";
     content += "big,\"";
-    content.append((internals::CSV_CHUNK_SIZE_FLOOR * 2) + 128, 'q');
+    content += padding;
     content += "\",ok\n";
     content += "last,ok,row\n";
 
@@ -679,6 +686,7 @@ TEST_CASE("StreamParser speculative path carries quoted rows across buffered win
     CSVFormat format;
     format.no_header()
         .delimiter(',')
+        .chunk_size(window_size)
         .speculative_parallel_min_bytes(1)
         .speculative_parallel_threads(2);
 
@@ -687,7 +695,7 @@ TEST_CASE("StreamParser speculative path carries quoted rows across buffered win
     parser.set_output(output);
 
     while (!parser.eof()) {
-        parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
+        parser.next(window_size);
     }
 
     REQUIRE(parser.speculative_diagnostics().chunks > 0);
@@ -696,21 +704,25 @@ TEST_CASE("StreamParser speculative path carries quoted rows across buffered win
     REQUIRE(rows.size() == 3);
     REQUIRE(rows[0][0] == "first");
     REQUIRE(rows[1][0] == "big");
-    REQUIRE(rows[1][1].get<std::string>() == std::string((internals::CSV_CHUNK_SIZE_FLOOR * 2) + 128, 'q'));
+    REQUIRE(rows[1][1].get<std::string>() == padding);
     REQUIRE(rows[1][2] == "ok");
     REQUIRE(rows[2][0] == "last");
 }
 
 TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[raw_csv_parse][speculative][stream]") {
+    const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
+    const size_t request_size = GENERATE(size_t{32}, internals::CSV_CHUNK_SIZE_FLOOR);
+    const std::string padding(window_size - std::string("final,\"\",done").size(), 'z');
     std::string content = "first,ok,row\n";
     content += "final,\"";
-    content.append((internals::CSV_CHUNK_SIZE_FLOOR * 2) + 128, 'z');
+    content += padding;
     content += "\",done";
 
     std::stringstream input(content);
     CSVFormat format;
     format.no_header()
         .delimiter(',')
+        .chunk_size(window_size)
         .speculative_parallel_min_bytes(1)
         .speculative_parallel_threads(2);
 
@@ -718,9 +730,16 @@ TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[
     StreamParser<std::stringstream> parser(input, format);
     parser.set_output(output);
 
-    while (!parser.eof()) {
-        parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
+    // The caller can keep requesting a small read even when the remaining
+    // record needs the full configured budget.
+    for (size_t i = 0; i < 3 && !parser.eof(); ++i) {
+        parser.next(request_size);
+        REQUIRE_FALSE(parser.error());
+        // The retained preview can exceed a 32-byte request. It still splits
+        // into at most two worker slices per window.
+        if (i == 0) REQUIRE(parser.speculative_diagnostics().chunks <= 2);
     }
+    REQUIRE(parser.eof());
 
     REQUIRE(parser.speculative_diagnostics().chunks > 0);
     std::vector<CSVRow> rows;
@@ -728,7 +747,7 @@ TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[
     REQUIRE(rows.size() == 2);
     REQUIRE(rows[0][0] == "first");
     REQUIRE(rows[1][0] == "final");
-    REQUIRE(rows[1][1].get<std::string>() == std::string((internals::CSV_CHUNK_SIZE_FLOOR * 2) + 128, 'z'));
+    REQUIRE(rows[1][1].get<std::string>() == padding);
     REQUIRE(rows[1][2] == "done");
 }
 namespace {

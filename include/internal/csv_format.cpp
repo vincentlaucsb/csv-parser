@@ -127,6 +127,7 @@ namespace csv {
                 internals::make_chunk_size_ceiling_error(max_chunk_size, size));
         }
         this->_chunk_size = size;
+        this->chunk_size_explicitly_set_ = true;
         return true;
     }
 

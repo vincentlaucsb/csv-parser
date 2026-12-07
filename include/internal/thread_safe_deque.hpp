@@ -10,9 +10,11 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -106,13 +108,26 @@ namespace csv {
                 if (this->batches_.front().size() - this->front_index_ == 1) {
                     return this->pop_front_locked();
                 }
-                batch = std::move(this->batches_.front());
-                index = this->front_index_ + 1;
-                this->size_ -= batch.size() - this->front_index_;
-                this->batches_.pop_front();
-                this->front_index_ = 0;
+                this->take_front_batch_locked(batch, index);
+                return std::move(batch[index++]);
+            }
+
+            /** Detach the next vector batch or gather leading singletons up to the limit.
+             *  The queue must be nonempty and the limit positive.
+             *  Returns true when a whole vector batch was transferred directly.
+             */
+            bool detach_front_batch(std::vector<T>& batch, size_t& index, size_t limit) {
+                std::lock_guard<std::mutex> lock{ this->_lock };
+                if (this->batches_.front().size() - this->front_index_ > 1) {
+                    this->take_front_batch_locked(batch, index);
+                    return true;
+                }
+                batch.clear();
+                index = 0;
+                const size_t count = this->leading_singletons_locked(limit);
+                drain_front_batches(this->batches_, this->front_index_, this->size_, batch, count);
                 this->mark_empty_if_drained();
-                return std::move(batch[index - 1]);
+                return false;
             }
 
             /** Copy the front item without removing it.
@@ -224,6 +239,27 @@ namespace csv {
             std::deque<std::vector<T>> batches_;
             size_t front_index_ = 0;
             size_t size_ = 0;
+
+            size_t leading_singletons_locked(size_t limit) const noexcept {
+                const size_t available = std::min(this->size_, limit);
+                // The serial parser produces only singleton batches.
+                if (this->size_ == this->batches_.size()) return available;
+                size_t count = 1;
+                for (auto next = std::next(this->batches_.begin());
+                     count < available && next != this->batches_.end() && next->size() == 1; ++next) {
+                    ++count;
+                }
+                return count;
+            }
+
+            void take_front_batch_locked(std::vector<T>& batch, size_t& index) noexcept {
+                batch = std::move(this->batches_.front());
+                index = this->front_index_;
+                this->size_ -= batch.size() - this->front_index_;
+                this->batches_.pop_front();
+                this->front_index_ = 0;
+                this->mark_empty_if_drained();
+            }
 
             T pop_front_locked() noexcept {
                 T item = std::move(this->batches_.front()[this->front_index_]);

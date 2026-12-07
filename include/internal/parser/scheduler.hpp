@@ -15,6 +15,7 @@
 #endif
 
 #if CSV_ENABLE_THREADS
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 #endif
@@ -52,6 +53,7 @@ namespace csv {
             }
 
             void join() noexcept {}
+            void shutdown() noexcept {}
 
             bool wait_if_active(
                 const std::function<bool()>& is_waitable,
@@ -78,10 +80,10 @@ namespace csv {
 #if CSV_ENABLE_THREADS
         /** Thread-backed scheduler selected when CSV_ENABLE_THREADS is available.
          *
-         *  This concrete scheduler always launches a worker thread. Runtime
-         *  selection between this and SynchronousCSVReadScheduler is handled by
-         *  CSVReadScheduler below so the hot worker path has no "should I thread?"
-         *  branch.
+         *  Starts one coordinator on the first asynchronous request and reuses
+         *  it for subsequent source windows. The reader serializes scheduling
+         *  operations. The coordinator shares task completion and exception
+         *  state with the reader through one mutex.
          */
         class ThreadedCSVReadScheduler {
         public:
@@ -91,7 +93,7 @@ namespace csv {
             ThreadedCSVReadScheduler& operator=(const ThreadedCSVReadScheduler&) = delete;
 
             ~ThreadedCSVReadScheduler() {
-                this->join();
+                this->shutdown();
             }
 
             void run(
@@ -101,19 +103,42 @@ namespace csv {
                 this->join();
                 this->clear_exception();
 
+                // Start the coordinator before the callback can mark a queue
+                // waitable. A failed thread launch leaves no work outstanding.
+                if (!this->worker_.joinable()) {
+                    this->worker_ = std::thread([this] { this->coordinate(); });
+                }
                 if (before_async_run) {
                     before_async_run();
                 }
 
-                this->worker_ = std::thread([this, task]() mutable {
-                    this->run_now(std::move(task));
-                });
+                {
+                    std::lock_guard<std::mutex> lock(this->mutex_);
+                    this->task_.swap(task);
+                    this->active_ = true;
+                }
+                this->condition_.notify_one();
             }
 
             void join() noexcept {
                 if (this->worker_.joinable()) {
-                    this->worker_.join();
+                    std::unique_lock<std::mutex> lock(this->mutex_);
+                    this->condition_.wait(lock, [this] { return !this->active_; });
                 }
+            }
+
+            void shutdown() noexcept {
+                this->join();
+                if (!this->worker_.joinable()) {
+                    return;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(this->mutex_);
+                    this->stopping_ = true;
+                }
+                this->condition_.notify_one();
+                this->worker_.join();
+                this->stopping_ = false;
             }
 
             bool wait_if_active(
@@ -129,19 +154,24 @@ namespace csv {
             }
 
             void clear_exception() noexcept {
-                std::lock_guard<std::mutex> lock(this->exception_lock_);
+                std::lock_guard<std::mutex> lock(this->mutex_);
                 this->exception_ = nullptr;
             }
 
+            bool has_exception() noexcept {
+                std::lock_guard<std::mutex> lock(this->mutex_);
+                return static_cast<bool>(this->exception_);
+            }
+
             std::exception_ptr take_exception() noexcept {
-                std::lock_guard<std::mutex> lock(this->exception_lock_);
+                std::lock_guard<std::mutex> lock(this->mutex_);
                 auto eptr = this->exception_;
                 this->exception_ = nullptr;
                 return eptr;
             }
 
             void adopt_exception(std::exception_ptr eptr) noexcept {
-                std::lock_guard<std::mutex> lock(this->exception_lock_);
+                std::lock_guard<std::mutex> lock(this->mutex_);
                 this->exception_ = std::move(eptr);
             }
 
@@ -155,10 +185,36 @@ namespace csv {
 
         private:
             std::thread worker_;
+            std::mutex mutex_;
+            std::condition_variable condition_;
+            std::function<void()> task_;
             std::exception_ptr exception_ = nullptr;
-            std::mutex exception_lock_;
+            bool active_ = false;
+            bool stopping_ = false;
 
-            void run_now(std::function<void()> task) noexcept {
+            void coordinate() noexcept {
+                std::unique_lock<std::mutex> lock(this->mutex_);
+                for (;;) {
+                    this->condition_.wait(lock, [this] {
+                        return this->active_ || this->stopping_;
+                    });
+                    if (this->stopping_) {
+                        return;
+                    }
+                    {
+                        std::function<void()> task;
+                        task.swap(this->task_);
+                        lock.unlock();
+                        this->run_now(task);
+                        // Release captures before making completion observable.
+                    }
+                    lock.lock();
+                    this->active_ = false;
+                    this->condition_.notify_one();
+                }
+            }
+
+            void run_now(const std::function<void()>& task) noexcept {
                 CSV_TRY {
                     task();
                 }
@@ -183,12 +239,15 @@ namespace csv {
             CSVReadScheduler(const CSVReadScheduler&) = delete;
             CSVReadScheduler& operator=(const CSVReadScheduler&) = delete;
 
-            ~CSVReadScheduler() {
-                this->join();
-            }
+            ~CSVReadScheduler() = default;
 
             void set_threading_enabled(bool enabled) noexcept {
-                this->join();
+                if (enabled) {
+                    this->join();
+                }
+                else {
+                    this->shutdown();
+                }
                 auto eptr = this->take_exception();
                 this->select(enabled);
                 this->adopt_exception(std::move(eptr));
@@ -220,6 +279,10 @@ namespace csv {
                 }
             }
 
+            void shutdown() noexcept {
+                this->threaded_.shutdown();
+            }
+
             void clear_exception() noexcept {
                 if (this->is_threaded()) {
                     this->threaded_.clear_exception();
@@ -227,6 +290,10 @@ namespace csv {
                 else {
                     this->sync_.clear_exception();
                 }
+            }
+
+            bool has_exception() noexcept {
+                return this->is_threaded() && this->threaded_.has_exception();
             }
 
             std::exception_ptr take_exception() noexcept {

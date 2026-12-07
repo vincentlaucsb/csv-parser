@@ -263,20 +263,25 @@ and stream readers can use speculative parsing on sufficiently large inputs.
 
 #### Chunk Size and Thread Count Tuning
 
-By default, the parser reads CSV data in 10MB chunks. 10MB was chosen after empirical testing to optimize throughput while minimizing memory and thread synchronization costs, but feel free to experiment with different numbers yourself.
-
-A custom `CSVFormat` with `chunk_size()` can be passed to:
- * Shrink the chunk size (down to a minimum of 500KB)
- * Expand the chunk size (necessary if you encounter very large rows)
+The default input budget is 10,000,000 bytes per parser worker. A serial reader
+uses 10 MB, and a reader with 12 speculative workers shares a 120 MB window.
+Set `chunk_size()` to fix the **total** input budget for any worker count.
 
 ```cpp
 CSVFormat fmt;
-fmt.chunk_size(100 * 1024 * 1024);  // 100MB chunks
+fmt.chunk_size(100 * 1024 * 1024);  // 100 MiB total across all parser workers
 CSVReader reader("massive_rows.csv", fmt);
 ```
 
-When speculative parsing is enabled, the parser may read a window of
-`chunk_size * worker_count` bytes at a time.
+A record may span worker boundaries. Choose a budget large
+enough for your longest record. Row metadata, decoded values, and rows you
+keep in a container also contribute to process memory.
+
+Read-ahead is off by default. Call `fmt.read_ahead()` to let the reader parse
+the rest of a buffered window while you consume earlier records. The setting
+applies to files and streams, whether you read `CSVRow` objects, batches, or
+bound values. Source I/O remains demand-driven, so read-ahead on a pipe uses
+bytes already in memory.
 
 Speculative parallel parsing starts at 50MB by default when runtime threading is
 enabled. You can adjust both the source-size threshold and worker count:

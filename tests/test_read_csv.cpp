@@ -304,8 +304,7 @@ TEST_CASE("UTF-8 BOM with a file crossing chunk boundaries", "[read_unicode_bom]
     CSVFormat serial;
     serial.delimiter(',').header_row(0).speculative_parallel_threads(1);
 
-    // Small chunks make the first stream window larger than one serial chunk,
-    // which sends it through the speculative parser.
+    // Exercise speculative parsing across several budget-sized windows.
     CSVFormat speculative;
     speculative.delimiter(',').header_row(0)
         .chunk_size(internals::CSV_CHUNK_SIZE_FLOOR)

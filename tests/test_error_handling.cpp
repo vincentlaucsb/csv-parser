@@ -1,5 +1,9 @@
 #include "csv.hpp"
 
+#include <atomic>
+#include <memory>
+#include <stdexcept>
+
 #if CSV_EXCEPTIONS_ENABLED
 /** @file
  *  Tests for error handling and exception propagation (PR #282)
@@ -432,20 +436,157 @@ TEST_CASE("Explicit reads report late row errors and remain failed", "[explicit_
 
 TEST_CASE("A worker read failure is returned after the initial window", "[explicit_errors][chunk_boundary]") {
     const bool threaded = GENERATE(false, true);
-    LateFailStream input(large_csv(false));
+    const bool read_ahead = GENERATE(false, true);
+    const auto& filename = large_csv(false);
+    static const size_t complete_rows = [&] {
+        std::ifstream source(filename, std::ios::binary);
+        std::vector<char> initial(internals::CSV_CHUNK_SIZE_DEFAULT);
+        REQUIRE(source.read(initial.data(), static_cast<std::streamsize>(initial.size())));
+        return static_cast<size_t>(std::count(initial.begin(), initial.end(), '\n')) - 1;
+    }();
+    LateFailStream input(filename);
 #if CSV_EXCEPTIONS_ENABLED
     // Exercise both badbit reporting and a throwing borrowed stream in the worker.
     if (GENERATE(false, true)) input.exceptions(std::ios::badbit);
 #endif
     CSVError error;
-    auto reader = CSVReader::try_open(input, error, large_format(threaded));
+    auto format = large_format(threaded).read_ahead(read_ahead);
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_DEFAULT, error));
+    auto reader = CSVReader::try_open(input, error, format);
     REQUIRE(reader);
     CSVRow row;
     size_t count = 0;
     while (reader->try_read_row(row, error)) ++count;
-    REQUIRE(count > 0);
-    REQUIRE(count < large_row_count);
+    REQUIRE(count == complete_rows);
     REQUIRE(error.code == CSVErrorCode::ReadFailed);
     REQUIRE_FALSE(reader->try_read_row(row, error));
     REQUIRE(error.code == CSVErrorCode::ReadFailed);
 }
+
+TEST_CASE("The final row fits only within the source window budget",
+    "[explicit_errors][read_ahead][chunk_boundary]") {
+    const size_t chunk_bytes = 1024 * 1024;
+    const bool oversized = GENERATE(false, true);
+    static csv_test::GeneratedFile exact("tests/data/fake_data/read_ahead_exact_row.csv");
+    static csv_test::GeneratedFile excess("tests/data/fake_data/read_ahead_oversized_row.csv");
+    auto& fixture = oversized ? excess : exact;
+    const std::string final_id = std::to_string(large_row_count);
+    const std::string final_note(chunk_bytes - final_id.size() - 1, 'x');
+    const auto& filename = fixture.path([&](std::ostream& out) {
+        out << "id,note\n";
+        for (size_t i = 0; i < large_row_count; ++i) {
+            out << i << ",abcdefghijklmnopqrstuvwxyz\n";
+        }
+        // Without a terminator, the last record fills exactly one window.
+        // Adding the terminator puts it a byte over the combined worker budget.
+        out << final_id << ',' << final_note;
+        if (oversized) out << '\n';
+    });
+    CSVFormat format = large_format(true);
+    format.read_ahead().speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+    CSVError error;
+    REQUIRE(format.try_chunk_size(chunk_bytes, error));
+    const auto validate = [&](CSVReader& reader) {
+        CSVRow row;
+        REQUIRE(reader.try_has_next_row(error));
+        REQUIRE(reader.empty());
+        REQUIRE(reader.try_read_row(row, error));
+        CHECK(row.try_field(0, error).get_sv() == "0");
+        std::vector<CSVRow> rows;
+        while (reader.n_rows() < large_row_count) {
+            const size_t remaining = large_row_count - reader.n_rows();
+            REQUIRE(reader.try_read_chunk(rows, std::min(remaining, size_t(5000)), error));
+            REQUIRE_FALSE(error);
+        }
+        CHECK(rows.back().try_field(0, error).get_sv() == "499999");
+        if (oversized) {
+            REQUIRE_FALSE(reader.try_has_next_row(error));
+            CHECK(error.code == CSVErrorCode::RowTooLarge);
+            REQUIRE_FALSE(reader.try_read_row(row, error));
+            CHECK(error.code == CSVErrorCode::RowTooLarge);
+            CHECK(reader.n_rows() == large_row_count);
+        } else {
+            REQUIRE(reader.try_has_next_row(error));
+            REQUIRE(reader.try_read_row(row, error));
+            CHECK(row.try_field(0, error).get_sv() == final_id);
+            CHECK(row.try_field(1, error).get_sv() == final_note);
+            REQUIRE_FALSE(reader.try_read_row(row, error));
+            CHECK_FALSE(error);
+            CHECK(reader.n_rows() == large_row_count + 1);
+        }
+    };
+#ifndef __EMSCRIPTEN__
+    SECTION("Memory-mapped file") {
+        auto reader = CSVReader::try_open(filename, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+#endif
+    SECTION("Stream") {
+        std::ifstream input(filename, std::ios::binary);
+#if CSV_EXCEPTIONS_ENABLED
+        // The EOF probe for the exact-fit record must handle a throwing stream.
+        input.exceptions(std::ios::eofbit | std::ios::badbit);
+#endif
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+}
+
+#if CSV_ENABLE_THREADS
+TEST_CASE("Read scheduler reuses its coordinator until shutdown", "[threading][scheduler]") {
+    std::atomic<unsigned> completed{0};
+    internals::CSVReadScheduler scheduler;
+    auto record_completion = [&completed] {
+        // Thread-local state survives successive tasks on the same live
+        // coordinator even on platforms that recycle thread IDs.
+        static thread_local unsigned runs = 0;
+        completed.store(++runs, std::memory_order_relaxed);
+    };
+
+    auto capture = std::make_shared<int>(0);
+    std::weak_ptr<int> captured_resource = capture;
+    scheduler.run([record_completion, capture] {
+        (void)capture;
+        record_completion();
+    });
+    capture.reset();
+    scheduler.join();
+    CHECK(completed.load(std::memory_order_relaxed) == 1);
+    CHECK(captured_resource.expired());
+
+    scheduler.run(record_completion);
+    scheduler.shutdown();
+    CHECK(completed.load(std::memory_order_relaxed) == 2);
+
+    scheduler.run(record_completion);
+    scheduler.join();
+    CHECK(completed.load(std::memory_order_relaxed) == 1);
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Read scheduler recovers from publication and task exceptions", "[threading][scheduler]") {
+    std::atomic<unsigned> completed{0};
+    internals::CSVReadScheduler scheduler;
+    auto record_completion = [&completed] {
+        completed.fetch_add(1, std::memory_order_relaxed);
+    };
+
+    REQUIRE_THROWS_AS(
+        scheduler.run(record_completion, [] { throw std::runtime_error("publication failed"); }),
+        std::runtime_error);
+    scheduler.join();
+    CHECK(completed.load(std::memory_order_relaxed) == 0);
+
+    scheduler.run([] { throw std::runtime_error("task failed"); });
+    scheduler.join();
+    REQUIRE_THROWS_AS(scheduler.rethrow_exception_if_any(), std::runtime_error);
+    CHECK_FALSE(scheduler.has_exception());
+
+    scheduler.run(record_completion);
+    scheduler.join();
+    CHECK(completed.load(std::memory_order_relaxed) == 1);
+}
+#endif
+#endif

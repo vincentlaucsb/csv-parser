@@ -23,6 +23,8 @@ namespace csv {
                 return scanner_.parse_chunk(bytes, {}, sink, options);
             }
 
+            void release_chunk() noexcept {}
+
             void end_feed() {
                 auto sink = row_sink();
                 scanner_.set_output(sink);
@@ -207,7 +209,7 @@ namespace csv {
                 Parser& parser,
                 const SpeculativeParseChunk& chunk
             ) const {
-                return parse_and_split_chunk<Payload>(
+                auto parsed = parse_and_split_chunk<Payload>(
                     parser,
                     chunk.sequence_number,
                     chunk.bytes,
@@ -216,6 +218,8 @@ namespace csv {
                     chunk.starts_at_record_boundary,
                     estimated_rows(chunk)
                 );
+                parser.release_chunk();
+                return parsed;
             }
 
             void parse_chunks_into(

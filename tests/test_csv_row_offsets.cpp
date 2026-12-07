@@ -80,48 +80,70 @@ TEST_CASE("CSVRow byte_offset reports source offsets", "[csv_row][offsets]") {
     }
 }
 
-#if !defined(__EMSCRIPTEN__) && CSV_ENABLE_THREADS
+#if CSV_ENABLE_THREADS
 TEST_CASE("CSVRow byte_offset survives speculative chunk repair", "[csv_row][offsets][speculative]") {
-    FileGuard cleanup("./tests/data/tmp_row_offsets_speculative.csv");
+    const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
+    const size_t row_count = 500000;
+    const std::string filler = "ordinary checkpoint padding";
+    const size_t row_size = 7 + filler.size() + 2;
+    const size_t split_row = (internals::CSV_HEAD_PREVIEW_SIZE + window_size / 4) / row_size;
+    const size_t split_offset = split_row * row_size;
+    const size_t after_offset = split_offset + window_size;
+    const size_t first_id = 1000000;
+    const std::string split_prefix = std::to_string(first_id + split_row) + ",\"";
+    const std::string split_suffix = "\"\r\n";
+    std::string note = "alpha\n" + std::string(window_size / 2, 'x') + "\nlooks,like a row\nomega\n";
+    note.resize(window_size - split_prefix.size() - split_suffix.size(), 'z');
 
+    // The row fills the budget on its retry, so it spans multiple worker slices
+    // and completes only when reloaded from its original record offset.
     std::string content;
-    content.reserve(internals::CSV_CHUNK_SIZE_FLOOR * 2 + 1024);
-    content += "first,ok\n";
-    while (content.size() < internals::CSV_CHUNK_SIZE_FLOOR - 32) {
-        content += "filler,row\n";
+    content.reserve(row_count * row_size + window_size);
+    for (size_t i = 0; i < row_count; ++i) {
+        if (i == split_row) content += split_prefix + note + split_suffix;
+        else content += std::to_string(first_id + i) + ',' + filler + '\n';
     }
-
-    const size_t split_offset = content.size();
-    content += "split,\"";
-    content.append(internals::CSV_CHUNK_SIZE_FLOOR, 'x');
-    content += "\",done\n";
-    const size_t after_offset = content.size();
-    content += "after,row\n";
-    write_file(cleanup.filename, content);
 
     CSVFormat format;
     format.no_header()
         .delimiter(',')
-        .chunk_size(internals::CSV_CHUNK_SIZE_FLOOR)
+        .chunk_size(window_size)
         .speculative_parallel_min_bytes(1)
         .speculative_parallel_threads(2);
 
-    CSVReader reader(cleanup.filename, format);
-    REQUIRE(reader.parse_worker_count() == 2);
+    const auto validate = [&](CSVReader& reader) {
+        REQUIRE(reader.parse_worker_count() == 2);
+        size_t index = 0;
+        for (auto& row : reader) {
+            if (row.size() != 2 || row[0].get<size_t>() != first_id + index) {
+                CAPTURE(index);
+                FAIL("Rows must remain in order across the repaired record");
+            }
+            if (index == split_row) {
+                CHECK(row.byte_offset() == split_offset);
+                CHECK(row[1].get_sv() == note);
+            } else if (index == split_row + 1) {
+                CHECK(row.byte_offset() == after_offset);
+                CHECK(row[1].get_sv() == filler);
+            }
+            ++index;
+        }
+        CHECK(index == row_count);
+        CHECK(reader.speculative_diagnostics().validation_repairs > 0);
+    };
 
-    size_t observed_split_offset = 0;
-    size_t observed_after_offset = 0;
-    for (auto& row : reader) {
-        const std::string first_field = row[0].get<std::string>();
-        if (first_field == "split") {
-            observed_split_offset = row.byte_offset();
-        }
-        else if (first_field == "after") {
-            observed_after_offset = row.byte_offset();
-        }
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        FileGuard cleanup("./tests/data/tmp_row_offsets_speculative.csv");
+        write_file(cleanup.filename, content);
+        CSVReader reader(cleanup.filename, format);
+        validate(reader);
     }
-
-    REQUIRE(observed_split_offset == split_offset);
-    REQUIRE(observed_after_offset == after_offset);
+#endif
+    SECTION("Stream") {
+        std::istringstream input(std::move(content));
+        CSVReader reader(input, format);
+        validate(reader);
+    }
 }
 #endif

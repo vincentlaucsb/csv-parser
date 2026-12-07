@@ -1,25 +1,25 @@
 #pragma once
 
+#include <cstring>
+
 #include "driver.hpp"
 #include "orchestrator.hpp"
 
 namespace csv {
     namespace internals {
         namespace parser {
-        constexpr size_t CSV_STREAM_WINDOW_SIZE_MAX = 256 * 1024 * 1024;
-
         /** A class for parsing CSV data from any std::istream, including
          *  non-seekable sources such as pipes and decompression filters.
          *
          *  @par Chunk boundary handling
-         *  The unconsumed tail of each window is prepended to the next read.
-         *  Retaining the tail avoids seeking and preserves incomplete records.
+         *  The unconsumed tail of each window is moved to the front before
+         *  reading more bytes. Retaining it preserves incomplete records.
          *
          *  @par Format resolution
          *  The constructor reads a head buffer from the stream via get_csv_head()
          *  and passes it to resolve_format_from_head(), which infers the delimiter
-         *  and header row when not explicitly set. The head bytes are stored in
-         *  `head_` so the first window can reuse them.
+         *  and header row when not explicitly set. The first data window
+         *  carries forward any unread bytes from the preview.
          */
         template<typename TStream>
         class StreamParser : public CSVParserDriverBase {
@@ -36,11 +36,12 @@ namespace csv {
                     this->parse_flags_,
                     this->whitespace_flags(),
                     this->format.format,
-                    0,
+                    head_.bytes.size(),
                     col_names,
                     true,
-                    false
+                    head_.exhausted
                 );
+                this->resolve_source_budget();
             }
 
             StreamParser(
@@ -62,9 +63,14 @@ namespace csv {
 
             ~StreamParser() {}
 
-            std::string& get_csv_head() override {
-                head_ = get_csv_head_stream(this->source_, this->error_);
-                return head_;
+            csv::string_view get_csv_head(size_t budget) override {
+                head_.capacity = std::min(budget, CSV_HEAD_PREVIEW_SIZE);
+                head_.owner = allocate_input_buffer(head_.capacity);
+                auto* bytes = static_cast<char*>(head_.owner.get());
+                const size_t size = read_stream_bytes(source_, bytes, head_.capacity, this->error_);
+                head_.bytes = csv::string_view(bytes, size);
+                head_.exhausted = source_.eof();
+                return head_.bytes;
             }
 
             void reset_with_initial_state(ParserDFAState state) noexcept {
@@ -87,48 +93,88 @@ namespace csv {
             }
 
         private:
-            CSVSourceWindow load_window(const CSVSourceWindow& remainder,
-                size_t requested_size, size_t serial_chunk_size) override {
-                CSVSourceWindow window;
-                window.offset = remainder.offset;
-                auto owner = std::make_shared<std::string>();
-                auto& chunk = *owner;
-                chunk.swap(head_);
-                if (!remainder.bytes.empty()) {
-                    chunk.assign(remainder.bytes.data(), remainder.bytes.size());
+            bool load_header_preview(CSVSourceWindow& window) override {
+                if (head_.bytes.empty()) return false;
+                window = std::move(head_);
+                head_ = {};
+                return true;
+            }
+
+            size_t stream_window_size(size_t budget, size_t offset, size_t tail_size) const noexcept {
+                const size_t full_size = std::max(budget, tail_size);
+                const size_t threshold = this->format.format.get_speculative_parallel_min_bytes();
+                if (budget <= CSV_CHUNK_SIZE_DEFAULT || !this->uses_automatic_source_budget()
+                    || offset >= threshold || tail_size >= threshold - offset) {
+                    return full_size;
                 }
 
-                const size_t window_size = std::min(requested_size,
-                    std::max(serial_chunk_size, CSV_STREAM_WINDOW_SIZE_MAX));
-                const size_t tail_size = chunk.size();
-                const size_t read_size = tail_size < window_size
-                    ? window_size - tail_size
-                    : serial_chunk_size;
-                if (read_size != 0 && !source_.eof() && !read_window_bytes(chunk, read_size)) {
-                    return window;
+                // Keep demand small on a live stream. When an unfinished record fills
+                // the window, grow until it completes or reaches the total budget.
+                if (tail_size < CSV_CHUNK_SIZE_DEFAULT) return CSV_CHUNK_SIZE_DEFAULT;
+                return tail_size + std::min(full_size - tail_size, tail_size);
+            }
+
+            CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) override {
+                if (head_.owner) {
+                    remainder = std::move(head_);
+                    head_ = {};
                 }
-                // EOF can coexist with a bad bit set by the caller.
+                if (source_.eof()) {
+                    if (source_.bad()) {
+                        fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
+                    }
+                    remainder.exhausted = true;
+                    return remainder;
+                }
+                CSVSourceWindow window;
+                window.offset = remainder.offset;
+                const size_t tail_size = remainder.bytes.size();
+                const size_t window_size = stream_window_size(budget, window.offset, tail_size);
+                if (window_size < budget) window.staged_budget = window_size;
+                if (remainder.owner.use_count() == 1 && remainder.capacity >= window_size) {
+                    window.owner = remainder.owner;
+                    window.capacity = remainder.capacity;
+                    auto* data = static_cast<char*>(window.owner.get());
+                    if (tail_size != 0 && remainder.bytes.data() != data) {
+                        std::memmove(data, remainder.bytes.data(), tail_size);
+                    }
+                }
+                else {
+                    // Published CSVRows may keep their input storage. Preserve
+                    // their views and carry only the unfinished record forward.
+                    window.owner = allocate_input_buffer(window_size);
+                    window.capacity = window_size;
+                    if (tail_size != 0) {
+                        std::memcpy(window.owner.get(), remainder.bytes.data(), tail_size);
+                    }
+                }
+
+                auto* data = static_cast<char*>(window.owner.get());
+                // Keep the carried tail valid if the stream throws before
+                // the new window can be returned to the driver.
+                window.bytes = csv::string_view(data, tail_size);
+                remainder = window;
+                size_t size = tail_size;
+                while (size < window_size) {
+                    const auto request = static_cast<size_t>(std::min<uintmax_t>(window_size - size,
+                        (std::numeric_limits<std::streamsize>::max)()));
+                    const size_t received = read_stream_bytes(source_, data + size, request, this->error_);
+                    size += received;
+                    if (received < request) break;
+                }
                 if (source_.bad()) {
                     fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                    return window;
                 }
-                window.exhausted = source_.eof() || chunk.empty();
-                window.bytes = chunk;
-                window.owner = std::move(owner);
+                window.exhausted = source_.eof() || size == 0;
+                window.bytes = csv::string_view(data, size);
                 return window;
             }
 
-            bool read_window_bytes(std::string& chunk, size_t read_size) {
-#if !CSV_EXCEPTIONS_ENABLED
-                if (source_.exceptions() != std::ios::goodbit) {
-                    fail_static(this->error_, CSVErrorCode::InvalidArgument,
-                        "Explicit CSV reads require a non-throwing stream exception mask.");
-                    return false;
-                }
-#endif
-                std::unique_ptr<char[]> buffer(new char[read_size]);
+            bool probe_source_eof() override {
+                // Probe only after the parser finds no complete record in a
+                // full window. A live stream may wait for the next byte here.
                 CSV_TRY {
-                    source_.read(buffer.get(), static_cast<std::streamsize>(read_size));
+                    source_.peek();
                 }
                 CSV_CATCH((const std::ios_base::failure&), {
                     if (!source_.eof() || source_.bad()) {
@@ -137,19 +183,19 @@ namespace csv {
                     }
                 })
 
-                const size_t n = static_cast<size_t>(source_.gcount());
-                chunk.append(buffer.get(), n);
-
-                // failbit is expected when a read reaches EOF.
-                if (source_.fail() && !source_.eof()) {
+                if (source_.bad() || (source_.fail() && !source_.eof())) {
                     fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
                     return false;
                 }
 
-                return true;
+                return source_.eof();
             }
 
-            std::string head_;
+            static std::shared_ptr<void> allocate_input_buffer(size_t size) {
+                return std::shared_ptr<void>(new char[size], std::default_delete<char[]>());
+            }
+
+            CSVSourceWindow head_;
             TStream& source_;
         };
         }

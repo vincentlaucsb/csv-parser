@@ -376,6 +376,8 @@ namespace csv {
 
             OutputPolicy& output_policy() noexcept { return this->output_policy_; }
 
+            void release_chunk() noexcept { this->output_policy_.release_chunk(); }
+
             /** Seed the DFA state for the next parse call. */
             void reset_with_initial_state(ParserDFAState state) noexcept {
                 this->initial_state_ = state;

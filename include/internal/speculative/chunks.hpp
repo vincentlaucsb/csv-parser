@@ -44,6 +44,16 @@ namespace csv {
                 return left;
             }
 
+            // A reader's slices share one window. Extend the view when the
+            // fragments are adjacent so repairing a row doesn't duplicate input.
+            if (left.owner && left.owner == right.owner
+                && left.bytes.data() + left.bytes.size() == right.bytes.data()) {
+                return CSVRowFragment(
+                    csv::string_view(left.bytes.data(), left.bytes.size() + right.bytes.size()),
+                    left.owner, left.initial_state, right.ending_state, left.offset
+                );
+            }
+
             auto bytes = std::make_shared<std::string>();
             bytes->reserve(left.bytes.size() + right.bytes.size());
             if (!left.bytes.empty()) {

@@ -350,7 +350,7 @@ TEST_CASE("Issue #337 - First row longer than the mmap head buffer", "[issue_337
         format.delimiter(',')
             .header_row(2)
             .chunk_size(internals::CSV_CHUNK_SIZE_FLOOR + 200 * 1024)
-            .speculative_parallel_threads(1);  // Keep the stream window at chunk_size
+            .speculative_parallel_threads(1);
 
         auto validate_reader = [&](CSVReader& reader) {
             require_col_names(reader, long_name);

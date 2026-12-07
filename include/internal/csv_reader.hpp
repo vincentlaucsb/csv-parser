@@ -257,7 +257,7 @@ namespace csv {
          */
         CSVReader(CSVReader&& other) noexcept :
             read_scheduler_(other._format.is_threading_enabled()) {
-            other.read_scheduler_.join();
+            other.read_scheduler_.shutdown();
             this->move_state_from(other);
         }
 
@@ -271,7 +271,7 @@ namespace csv {
             }
 
             this->read_scheduler_.join();
-            other.read_scheduler_.join();
+            other.read_scheduler_.shutdown();
             this->move_state_from(other);
 
             return *this;
@@ -293,8 +293,8 @@ namespace csv {
          * @note This permanently consumes rows from the stream.
          *
          * @par Performance Notes
-         * - Reads chunks of data that are `csv::internals::CSV_CHUNK_SIZE_DEFAULT`
-         *   bytes large at a time by default.
+         * - The default input window budgets 10,000,000 bytes per parser worker.
+         *   Setting `CSVFormat::chunk_size()` fixes the total window size.
          * - For field-access performance details, read the documentation for
          *   `CSVRow` and `CSVField`.
          *
@@ -467,8 +467,9 @@ namespace csv {
         ///@{
         /** Return the resolved parsing format for this CSV source.
          *
-         * The returned format reflects delimiter/header inference and the active
-         * column names after construction.
+         * The returned format includes the inferred delimiter and header, active
+         * column names, and total input budget. Reusing an automatic budget on a
+         * new reader scales it for that reader's worker count.
          */
         CSVFormat get_format() const;
 
@@ -664,6 +665,9 @@ namespace csv {
         }
 
         bool accept_width(size_t width, csv::string_view raw);
+#if CSV_ENABLE_THREADS
+        bool accept_bound_width(size_t width, size_t offset, size_t length);
+#endif
         CSV_FORCE_INLINE bool matches_nonempty_width(size_t width) const noexcept {
             return width == n_cols && width != 0;
         }
@@ -739,20 +743,20 @@ namespace csv {
         template<class Binding, class Publish>
         bool read_threaded_binding(Binding& binding, const Publish& publish) {
             auto& queue = *static_cast<BoundQueue<Binding>*>(active_queue_.get());
+            // The queue and plan outlive the worker independently of the binding
+            // and its caller-owned destinations.
+            const auto parse = [this, &queue](SourceRead mode) {
+                const auto& plan = *static_cast<const typename Binding::Plan*>(active_plan_.get());
+                parser->next_bound_window(_chunk_size, plan, queue, mode);
+            };
             for (;;) {
                 while (!queue.has_rows()) {
-                    // Both objects outlive the worker. The binding and its
-                    // caller-owned destinations can be moved or destroyed independently.
-                    if (!request_rows(queue, [this, &queue] {
-                        const auto& plan = *static_cast<const typename Binding::Plan*>(active_plan_.get());
-                        parser->next_bound_window(_chunk_size, plan, queue);
-                    })) return false;
+                    if (!request_rows(queue, parse)) return false;
                 }
-                auto row = queue.pop();
+                auto row = pop_reader_row(queue, parse);
                 ++physical_record_;
-                _read_requested = false;
                 if (!matches_nonempty_width(row.width)) {
-                    if (!accept_width(row.width, parser->bound_text(row.source_offset, row.raw_length))) {
+                    if (!accept_bound_width(row.width, row.source_offset, row.raw_length)) {
                         if (error_) return false;
                         continue;
                     }
@@ -774,25 +778,63 @@ namespace csv {
             queue.kill_all();
         }
 
+        using SourceRead = internals::parser::SourceRead;
+
+        SourceRead demand_mode() const noexcept {
+            return _format.is_threading_enabled() && _format.is_read_ahead_enabled()
+                ? SourceRead::Demand : SourceRead::Single;
+        }
+
         template<class Queue, class Parse>
         bool request_rows(Queue& queue, Parse parse) {
             if (read_scheduler_.wait_if_active([&queue] { return queue.is_waitable(); },
                 [&queue] { queue.wait(); })) return true;
             read_scheduler_.join();
-            read_scheduler_.rethrow_exception_if_any();
             if (queue.has_rows()) return true;
-            if (parser->error()) { error_ = parser->error(); return false; }
-            if (parser->eof()) return false;
-            if (_read_requested) {
-                return internals::fail(error_, CSVErrorCode::RowTooLarge,
-                    internals::make_row_larger_than_chunk_message(_chunk_size));
-            }
-            read_scheduler_.run([&queue, parse] { publish_rows(queue, parse); },
-                [&queue] { queue.notify_all(); });
-            _read_requested = true;
             read_scheduler_.rethrow_exception_if_any();
+            if (!source_can_read_more()) return false;
+            launch_rows(queue, parse, demand_mode());
             return true;
         }
+
+        template<class Queue, class Parse>
+        void launch_rows(Queue& queue, const Parse& parse, SourceRead mode) {
+            read_scheduler_.run([&queue, parse, mode] {
+                publish_rows(queue, [&] { parse(mode); });
+            },
+                [&queue] { queue.notify_all(); });
+            // An ahead pass can leave an incomplete record for a demand refill.
+            _read_requested = mode != SourceRead::Ahead;
+        }
+
+#if CSV_ENABLE_THREADS
+        template<class Queue, class Parse>
+        CSV_FORCE_INLINE auto pop_reader_row(Queue& queue, const Parse& parse) -> decltype(queue.pop()) {
+            if (queue.has_detached_rows()) return queue.pop_detached();
+            auto row = queue.pop();
+            batch_acquired(queue, parse);
+            return row;
+        }
+
+        template<class Queue, class Parse>
+        void batch_acquired(Queue& queue, const Parse& parse) {
+            _read_requested = false;
+            if (demand_mode() != SourceRead::Demand || !queue.empty()) return;
+            // A producer may still be publishing batches from the current window.
+            read_scheduler_.join();
+            if (!queue.empty() || !parser->can_parse_ahead() || read_scheduler_.has_exception()) return;
+
+            CSV_TRY {
+                launch_rows(queue, parse, SourceRead::Ahead);
+            }
+            CSV_CATCH((...), {
+                // A launch may fail after marking the queue waitable. Defer the
+                // failure until the caller actually requests the next rows.
+                queue.kill_all();
+                read_scheduler_.adopt_exception(std::current_exception());
+            })
+        }
+#endif
 
         void open_file(csv::string_view filename, const CSVFormat& format);
 
@@ -862,12 +904,8 @@ namespace csv {
          *  Shared consumer-side logic used by both single-row and batch reads.
          */
         ///@{
-        /** Mark parser progress and apply variable-column policy.
-         *  A THROW-policy mismatch records a terminal error in error_.
-         */
+        // A THROW-policy mismatch records a terminal error in error_.
         CSV_FORCE_INLINE bool row_is_returnable(const CSVRow& candidate) {
-            // Even a filtered row proves the previous source window made progress.
-            _read_requested = false;
             const size_t width = candidate.size();
             return matches_nonempty_width(width) || accept_width(width, candidate.raw_str());
         }
@@ -886,6 +924,16 @@ namespace csv {
         }
 
         bool wait_for_rows();
+        bool source_can_read_more();
+
+        CSV_FORCE_INLINE CSVRow pop_ordinary_row() {
+#if CSV_ENABLE_THREADS
+            return pop_reader_row(*records, [this](SourceRead mode) { parser->next(_chunk_size, mode); });
+#else
+            _read_requested = false;
+            return records->pop_front();
+#endif
+        }
 
         /** Drain as many already-queued rows as possible into a caller-owned chunk buffer.
          *

@@ -11,7 +11,7 @@ namespace csv {
             const ColNamesPtr& col_names
         ) : CSVParserDriverBase(format, col_names) {
             this->filename_ = std::string(filename);
-            auto head_and_size = get_csv_head_mmap(filename, error_);
+            auto head_and_size = get_csv_head_mmap(filename, error_, format.get_chunk_size());
             if (error_) return;
             this->head_ = std::move(head_and_size.first);
             this->source_size_ = head_and_size.second;
@@ -26,12 +26,12 @@ namespace csv {
                 col_names,
                 true
             );
+            this->resolve_source_budget();
         }
 
         MmapParser::~MmapParser() = default;
 
-        CSVSourceWindow MmapParser::load_window(const CSVSourceWindow& remainder,
-            size_t requested_size, size_t) {
+        CSVSourceWindow MmapParser::load_window(CSVSourceWindow& remainder, size_t budget) {
             CSVSourceWindow window;
             window.offset = remainder.offset;
 
@@ -47,19 +47,28 @@ namespace csv {
                 return window;
             }
 
-            const size_t remaining = source_size_ - window.offset;
+            // Remap from the complete-prefix boundary so fields spanning
+            // windows are kept intact (issue #280). The old mapping is needed
+            // only by rows already handed to the caller.
+            remainder.bytes = {};
+            remainder.owner.reset();
+            return map_window(window.offset, budget, error_);
+        }
+
+        CSVSourceWindow MmapParser::map_window(size_t offset, size_t requested_size, CSVError& failure) const {
+            CSVSourceWindow window;
+            window.offset = offset;
+            const size_t remaining = source_size_ - offset;
             const size_t length = std::min(remaining, requested_size);
             window.exhausted = length == remaining || length == 0;
             if (length == 0) return window;
 
-            // Remap from the complete-prefix boundary so fields spanning
-            // windows are kept intact (issue #280).
             std::error_code error;
-            auto mmap = mio::make_mmap_source(filename_, window.offset, length, error);
+            auto mmap = mio::make_mmap_source(filename_, offset, length, error);
             if (error) {
-                fail(error_, CSVErrorCode::MappingFailed,
-                    make_mmap_failure_message(filename_, window.offset, length));
-                error_.system = error;
+                fail(failure, CSVErrorCode::MappingFailed,
+                    make_mmap_failure_message(filename_, offset, length));
+                failure.system = error;
                 return window;
             }
 
@@ -68,6 +77,7 @@ namespace csv {
             window.owner = std::move(owner);
             return window;
         }
+
         }
     }
 }

@@ -233,14 +233,14 @@ A bound read stages only selected fields and applies the reader's row-width
 policy. The caller's destinations are updated in binding argument order after
 validation and conversion succeed.
 
-Background bound reads use the reader's scheduler and a separate reader-owned
-typed queue. The reader retains the conversion plan for the worker, which can
-stage records independently of the binding and caller destinations. A staged
+Background reads publish batches through `ReaderQueue<T>`. For bound reads,
+`T` holds the selected fields. The worker uses a reader-owned conversion plan
+to stage records independently of the binding and caller destinations. A staged
 record owns its selected text and carries its source offset and raw length.
 Serial bound reads stage one record at a time while borrowing the source
-driver's active input window. The retained window lets a new binding or
-ordinary read resume at the first unread record, including on non-seekable
-streams.
+driver's active input window. Files and streams both retain the input window
+until its queued records have drained. A mode switch resumes at the first
+unread record's offset in those bytes. A width error uses that same span.
 
 Direct typed reads retain the latest record mapping on `CSVReader` and share
 the bound-read machinery and active queue. The mapping stores member pointers
@@ -263,7 +263,18 @@ helpers live in `include/internal/speculative/` and
 
 ### Chunk boundary integrity
 
-Fields spanning chunk boundaries must not be split/corrupted.
+The default source window uses 10,000,000 bytes per parser worker. Setting
+`chunk_size()` explicitly fixes the total window size. Speculative workers parse
+adjacent slices of that window and repair cross-slice records by extending a
+view into the same input. File readers remap from the first incomplete record.
+Stream readers retain that tail, move it to the start of a reusable buffer when
+no rows still refer to it, and fill the remaining space directly from the
+stream. An unknown-length stream starts with 10 MB demand windows under the
+automatic policy. The window can grow to fit a long record or use the full
+worker budget once the stream reaches the speculative parsing threshold.
+A buffer still shared with caller-held rows remains immutable. If a
+full window cannot complete a record, the stream checks for EOF to distinguish
+an exact-fit final record from a record exceeding the budget.
 
 ### Path parity
 
@@ -288,6 +299,18 @@ records may be discarded while searching. The source-exhaustion flag in
 checks in `check_for_rows()` and `initial_read()` occur only after
 `CSVReadScheduler` has joined. Preserve that ownership and join ordering instead
 of exposing the flag to an unsynchronized observer.
+
+Ordinary and bound reads share the queue handoff and scheduling policy. A threaded
+reader starts one coordinator on its first asynchronous request. The coordinator
+sleeps between requests, and the reader waits for its current task before
+inspecting source state. The speculative parser reuses its worker pool. With
+read-ahead enabled, the first request normally parses the leading half of the
+input window. When the consumer acquires the last queued batch, the coordinator
+can parse the remaining resident bytes. A record spanning the split can use the
+full window. Only a demand request can refill or map more input. With read-ahead
+disabled, each demand request parses the full window. Public row counts
+advance on consumption, and worker failures surface after earlier rows. See
+[ThreadSafeDeque synchronization](THREADSAFE_DEQUE_DESIGN.md).
 
 Speculative diagnostics have a stronger snapshot requirement. The worker merges
 seven cumulative counters after a speculative window, while the consumer may
@@ -323,9 +346,11 @@ speculative chunks carry no BOM state. Format guessing separately checks and
 strips the leading BOM once per `guess_format()` call, before scoring delimiter
 candidates.
 
-Both adapters' first windows include their pre-read head buffer, up to 500KB;
-the stream adapter may append more bytes before parsing. A first window too
-short to classify a BOM therefore occurs only at end of input.
+Both adapters use the pre-read preview of up to 500KB to check for a BOM and
+parse the header. The stream adapter keeps any unread preview bytes for the
+first full data window. It reads beyond the preview during construction if
+the selected header is incomplete. A preview too short to classify a BOM
+occurs only at end of input.
 
 Source adapters advance in original source bytes while parsers receive
 `chunk.substr(skip)` at `base_offset + skip`:
@@ -336,9 +361,9 @@ Source adapters advance in original source bytes while parsers receive
 - `CSVParseWindowResult::complete_prefix_length` includes the skipped bytes,
   also reported as `skipped_prefix_length`. Mmap re-reads and stream leftovers
   must begin after this prefix, even when the window completed no row.
-- Mmap head-window fallback uses `completed_row()` rather than position
-  arithmetic: skipping a BOM advances the source position without completing
-  a row. A BOM-only source emits no row and still consumes the BOM.
+- Preview fallback uses `completed_row()` to distinguish parsed records from
+  source bytes consumed by BOM handling. A BOM-only source still consumes the
+  BOM and emits zero rows.
 
 Regression coverage lives in `tests/test_read_csv.cpp` (`[read_unicode_bom]`)
 for both adapters, guessed/explicit formats, encoding rejection, tiny inputs,

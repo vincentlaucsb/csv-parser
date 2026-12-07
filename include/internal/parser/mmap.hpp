@@ -28,14 +28,14 @@ namespace csv {
 
             ~MmapParser();
 
-            std::string& get_csv_head() override {
+            csv::string_view get_csv_head(size_t) override {
                 // head_ was already populated in the constructor.
                 return this->head_;
             }
 
         private:
-            CSVSourceWindow load_window(const CSVSourceWindow& remainder,
-                size_t requested_size, size_t serial_chunk_size) override;
+            CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) override;
+            CSVSourceWindow map_window(size_t offset, size_t length, CSVError& error) const;
 
             std::string filename_;
             std::string head_;
