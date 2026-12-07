@@ -50,7 +50,7 @@ namespace csv {
         // A request can complete without a row. Only the consumer removes rows,
         // so once one is available the caller can safely consume it.
         do {
-            if (!request_rows(*records, [this](SourceRead mode) { parser->next(_chunk_size, mode); })) return false;
+            if (!request_rows(*records, [this] { parser->next(_chunk_size); })) return false;
         } while (!records->has_rows());
         return true;
     }
@@ -59,10 +59,6 @@ namespace csv {
         // Callers join the scheduler before inspecting parser state.
         if (parser->error()) { error_ = parser->error(); return false; }
         if (parser->eof()) return false;
-        if (_read_requested) {
-            return internals::fail(error_, CSVErrorCode::RowTooLarge,
-                internals::make_row_larger_than_chunk_message(_chunk_size));
-        }
         return true;
     }
 
@@ -179,7 +175,6 @@ namespace csv {
                 read_scheduler_.rethrow_exception_if_any();
             }
             active_queue_.reset();
-            _read_requested = false;
         }
 #endif
         active_plan_.reset();
@@ -189,7 +184,7 @@ namespace csv {
         finish_bound_read();
         do {
             while (records->has_rows()) {
-                CSVRow candidate = pop_ordinary_row();
+                CSVRow candidate = records->pop();
                 if (accept_ordinary_row(candidate)) {
                     row = std::move(candidate);
                     return true;
@@ -199,7 +194,7 @@ namespace csv {
             read_scheduler_.join();
         } while (records->has_rows());
         read_scheduler_.rethrow_exception_if_any();
-        if (_read_requested) source_can_read_more();
+        if (parser->error()) error_ = parser->error();
         return false;
     }
 #ifdef _MSC_VER
@@ -231,7 +226,7 @@ namespace csv {
         error.clear();
         if (active_plan_) finish_bound_read();
         while (this->check_for_rows()) {
-            CSVRow candidate = pop_ordinary_row();
+            CSVRow candidate = records->pop();
             if (accept_ordinary_row(candidate)) {
                 row = std::move(candidate);
                 ++_n_rows;
@@ -265,7 +260,7 @@ namespace csv {
             // requesting a peek should pay for a front-row copy. Under the
             // single-consumer contract, the copied front remains first until
             // this discard, including when it belongs to a detached batch.
-            pop_ordinary_row();
+            records->pop();
             ++physical_record_;
         }
 
@@ -299,7 +294,7 @@ namespace csv {
             }
             return !error_;
         };
-        drain_reader_chunks(*records, [this](SourceRead mode) { parser->next(_chunk_size, mode); },
+        drain_reader_chunks(*records, [this] { parser->next(_chunk_size); },
             out, max_rows, prepare, append);
 
         error = error_;

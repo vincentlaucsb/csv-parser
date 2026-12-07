@@ -16,7 +16,7 @@ from measure_checksum_memory import (
 
 
 CASES = {
-    "row": "BM_csv_parser_checksum_row_ahead_8col",
+    "row": "BM_csv_parser_checksum_row_8col",
     "chunk_row_major": "BM_csv_parser_checksum_chunk_row_major_8col",
     "chunk_direct": "BM_csv_parser_checksum_chunk_direct_8col",
     "chunk_columns": "BM_csv_parser_checksum_chunk_columns_8col",
@@ -32,8 +32,7 @@ def configurations(worker_counts, ordered_chunks):
         if workers == 12:
             methods.append("chunk_columns_default")
         for method in methods:
-            for ahead in range(1 if workers == 1 else 2):
-                yield method, workers, ahead
+            yield method, workers
 
 
 def parse_args():
@@ -58,8 +57,8 @@ def parse_args():
 
 
 def run_configuration(binary, fixture, config, expected):
-    method, workers, ahead = config
-    case = f"{CASES[method]}/{workers}/{ahead}/real_time"
+    method, workers = config
+    case = f"{CASES[method]}/{workers}/real_time"
     report, peak = run_case_report(binary, fixture, case)
     rows, checksum, elapsed = read_sample(report)
     check_result(case, (rows, checksum), expected[method])
@@ -69,12 +68,10 @@ def run_configuration(binary, fixture, config, expected):
         for name in (
             "checksum_hi", "checksum_lo", "parser_workers", "executor_workers_configured",
             "executor_workers_effective", "executor_background_threads",
-            "read_ahead_requested", "read_ahead_effective",
         )
     }
-    if (counters["parser_workers"], counters["read_ahead_requested"],
-            counters["read_ahead_effective"]) != (workers, ahead, int(ahead and workers > 1)):
-        raise ValueError(f"{case}: unexpected parser workers or read-ahead settings")
+    if counters["parser_workers"] != workers:
+        raise ValueError(f"{case}: unexpected parser worker count")
     return {
         "case": case, "method": method, "rows": rows, "elapsed_seconds": elapsed,
         "peak_resident_bytes": peak, **counters,
@@ -83,20 +80,15 @@ def run_configuration(binary, fixture, config, expected):
 
 def measurement_summary(rounds, fixture_bytes):
     by_case = {}
-    by_config = {}
     for samples in rounds:
         for sample in samples:
             case = sample["case"]
             by_case.setdefault(case, []).append(sample)
-            by_config[sample["method"], sample["parser_workers"], sample["read_ahead_requested"]] = case
-
-    def elapsed(case):
-        return [sample["elapsed_seconds"] for sample in by_case[case]]
 
     summaries = {}
-    for (method, workers, ahead), case in by_config.items():
-        times = elapsed(case)
-        peaks = [sample["peak_resident_bytes"] for sample in by_case[case]]
+    for case, samples in by_case.items():
+        times = [sample["elapsed_seconds"] for sample in samples]
+        peaks = [sample["peak_resident_bytes"] for sample in samples]
         median_seconds = statistics.median(times)
         summaries[case] = {
             "median_seconds": median_seconds,
@@ -107,11 +99,6 @@ def measurement_summary(rounds, fixture_bytes):
             "min_peak_mib": min(peaks) / 2**20,
             "max_peak_mib": max(peaks) / 2**20,
         }
-        if ahead:
-            baseline = elapsed(by_config[method, workers, 0])
-            summaries[case]["faster_rounds_than_read_ahead_off"] = sum(
-                enabled < disabled for enabled, disabled in zip(times, baseline)
-            )
     return dict(sorted(summaries.items()))
 
 
@@ -168,7 +155,6 @@ def main():
         "timing": "Google Benchmark real time, one complete iteration per fresh process",
         "measurement": MEASUREMENT_METHODS[sys.platform],
         "counter_notes": {
-            "read_ahead_effective": "Eligibility from the setting and worker count",
             "executor_workers_effective": "Callback concurrency limit for eight column tasks",
         },
         "order_seed": ORDER_SEED,

@@ -66,12 +66,11 @@ CSVReader reader(infile, format);
 
 - Default the source-input budget to 10,000,000 bytes per parser worker. An
   explicit `CSVFormat::chunk_size()` fixes the total for the reader, including
-  when the caller explicitly sets 10,000,000. Workers share each window. Account
-  for input still held by the reader when scheduling read-ahead. Keep process
+  when the caller explicitly sets 10,000,000. Workers share each window. Keep process
   peak memory measurements separate from this budget because decoded fields,
   row metadata, and caller-retained results also use memory.
-- Share source-window scheduling, batch handoff, and read-ahead across `CSVRow`
-  and bound records. The output type determines how a parser builds a record.
+- Ordinary and bound reads use the same queue handoff and request the next
+  input window on demand. The output type determines how a parser builds a record.
 - Communicates via `ThreadSafeDeque<CSVRow>`
 - Operational errors propagate explicitly as `CSVError`; exception-enabled builds also transport user exceptions via `std::exception_ptr`
 - A caller can consume queued rows while the internal worker is still finishing a

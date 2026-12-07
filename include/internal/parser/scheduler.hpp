@@ -158,11 +158,6 @@ namespace csv {
                 this->exception_ = nullptr;
             }
 
-            bool has_exception() noexcept {
-                std::lock_guard<std::mutex> lock(this->mutex_);
-                return static_cast<bool>(this->exception_);
-            }
-
             std::exception_ptr take_exception() noexcept {
                 std::lock_guard<std::mutex> lock(this->mutex_);
                 auto eptr = this->exception_;
@@ -290,10 +285,6 @@ namespace csv {
                 else {
                     this->sync_.clear_exception();
                 }
-            }
-
-            bool has_exception() noexcept {
-                return this->is_threaded() && this->threaded_.has_exception();
             }
 
             std::exception_ptr take_exception() noexcept {

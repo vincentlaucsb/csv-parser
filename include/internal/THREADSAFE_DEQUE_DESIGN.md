@@ -26,9 +26,8 @@ The producer is intentionally not always running.
 
 - The coordinator sleeps between requests and publishes completion after each
   task. The consumer waits for completion before inspecting source state.
-- With read-ahead enabled, acquiring the last queued batch can schedule parsing
-  of the remaining resident input. This handoff works for any queue element type.
-  The next source read waits for demand, including on pipes.
+- Ordinary and bound reads request another input window when the consumer
+  needs more rows. Detaching a batch leaves the source cursor alone.
 - The reader holds at most one detached batch alongside the active window's
   output. Pending worker errors surface after earlier queued rows are consumed.
 

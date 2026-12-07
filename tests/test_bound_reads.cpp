@@ -408,7 +408,7 @@ TEST_CASE("Speculative bound reads repair physical column numbering inside a ski
     const auto& path = repair_fixture_path();
     CSVError error;
     CSVFormat format;
-    format.header_row(0).read_ahead(false).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    format.header_row(0).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     auto serial_format = format;
     serial_format.threading(false);
@@ -1170,15 +1170,13 @@ TEST_CASE("Typed iteration throws on malformed data instead of ending early", "[
 
 #if CSV_ENABLE_THREADS
 TEST_CASE("Typed readers preserve unread records after speculative repair",
-    "[typed_reads][bound_reads][speculative][read_ahead]") {
+    "[typed_reads][bound_reads][speculative]") {
     const bool short_row = GENERATE(false, true);
-    const bool read_ahead_enabled = GENERATE(false, true);
     const int last_typed = spanning_row + 1;
     const int first_unread = last_typed + 1;
     const std::string unread_id = std::to_string(first_unread);
     const std::string short_record = unread_id + ",width marker";
-    // The trailing read-ahead slice starts at this record's opening boundary.
-    // Keep the note open through a worker split in that slice and in a full read.
+    // Keep the note open through a worker split to force speculative repair.
     std::string content = make_repair_fixture(4 * bound_chunk_size / 5);
     const size_t unread_line = content.find('\n' + unread_id + ',');
     REQUIRE(unread_line != std::string::npos);
@@ -1190,8 +1188,7 @@ TEST_CASE("Typed readers preserve unread records after speculative repair",
     CSVError error;
     CSVFormat format;
     format.header_row(0).variable_columns(VariableColumnPolicy::THROW)
-        .speculative_parallel_threads(4).speculative_parallel_min_bytes(1)
-        .read_ahead(read_ahead_enabled);
+        .speculative_parallel_threads(4).speculative_parallel_min_bytes(1);
     REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     const auto validate = [&](CSVReader& reader) {
         TypedIdentity record{};
@@ -1207,14 +1204,10 @@ TEST_CASE("Typed readers preserve unread records after speculative repair",
         const auto first_chunks = initial.speculative_diagnostics().chunks;
         REQUIRE(first_chunks > 0);
 
-        // The note opens before the demand split. The last records before it
-        // detach the remainder of the leading parse without requiring more rows.
+        // Move again just before reading the repaired record.
         for (int i = past_preview; i < spanning_row; ++i) check_typed_row(initial, i);
         CSVReader moved(std::move(initial));
-        const auto second_chunks = moved.speculative_diagnostics().chunks;
-        CHECK(moved.get_format().is_read_ahead_enabled() == read_ahead_enabled);
-        if (read_ahead_enabled) CHECK(second_chunks > first_chunks);
-        else CHECK(second_chunks == first_chunks);
+        CHECK(moved.speculative_diagnostics().chunks == first_chunks);
 
         for (int i = spanning_row; i <= last_typed; ++i) check_typed_row(moved, i);
         CHECK(record.id == std::to_string(last_typed));
@@ -1259,7 +1252,7 @@ TEST_CASE("Typed readers preserve unread records after speculative repair",
 
 #if !defined(__EMSCRIPTEN__)
     SECTION("Memory-mapped file") {
-        FileGuard file("tests/data/fake_data/bound_read_ahead.csv");
+        FileGuard file("tests/data/fake_data/typed_move_after_repair.csv");
         {
             std::ofstream out(file.filename, std::ios::binary);
             REQUIRE(out << content);
@@ -1391,14 +1384,10 @@ TEST_CASE("Typed chunks preserve the accepted prefix and the first error",
 #if CSV_ENABLE_THREADS
 TEST_CASE("Typed chunks preserve cursor order across speculative and serial source windows",
     "[typed_reads][typed_chunks][speculative]") {
-    // Read-ahead can move the slice boundary away from the deliberately ambiguous
-    // part of the long field. Exercise that mode separately from the forced repair.
-    const int mode = GENERATE(0, 1, 2);
-    const bool threaded = mode != 0;
-    const bool read_ahead = mode == 2;
+    const bool threaded = GENERATE(false, true);
     CSVError error;
     CSVFormat format;
-    format.header_row(0).threading(threaded).read_ahead(read_ahead)
+    format.header_row(0).threading(threaded)
         .speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     REQUIRE(format.try_chunk_size(bound_chunk_size, error));
     const auto validate = [&](CSVReader& reader) {
@@ -1430,7 +1419,7 @@ TEST_CASE("Typed chunks preserve cursor order across speculative and serial sour
         }
         if (threaded) {
             CHECK(reader.speculative_diagnostics().chunks > 1);
-            if (!read_ahead) CHECK(reader.speculative_diagnostics().validation_repairs > 0);
+            CHECK(reader.speculative_diagnostics().validation_repairs > 0);
         }
 
         CHECK_FALSE(reader.try_read_chunk(rows, 4, error));

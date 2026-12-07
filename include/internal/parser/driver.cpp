@@ -133,13 +133,9 @@ namespace csv {
         }
 
         void CSVParserDriverBase::next(size_t bytes) {
-            next(bytes, SourceRead::Single);
-        }
-
-        void CSVParserDriverBase::next(size_t bytes, SourceRead mode) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
                 return parse_orchestrator_->parse_window(window, budget, output(), error_);
-            }, false, mode);
+            }, false);
         }
 
         void CSVParserDriverBase::next_header(size_t bytes, size_t limit) {
@@ -180,42 +176,19 @@ namespace csv {
         }
 
         template<class Parse>
-        bool CSVParserDriverBase::read_window(size_t bytes, const Parse& parse, bool retain_completed,
-            SourceRead mode) {
+        bool CSVParserDriverBase::read_window(size_t bytes, const Parse& parse, bool retain_completed) {
             const size_t budget = format.format.get_chunk_size();
             // Increase a repeated short request to leave room for the unfinished record.
             if (refill_window_ && bytes < budget && window_.bytes.size() >= bytes) bytes = budget;
-            // A live stream can block on refill. Ahead only parses bytes already held by the driver.
-            if (mode == SourceRead::Ahead && !can_parse_ahead()) return false;
-            // With read-ahead, publish a leading batch and leave the rest of the source window
-            // available to the worker while the consumer reads the leading batch.
-            bool split_window = mode == SourceRead::Demand;
             while (!eof_ && !error_) {
                 const bool retained = !refill_window_;
                 if (!prepare_window(bytes)) return false;
                 const bool short_window = retained || window_.head || window_.staged_budget != 0;
-                const size_t physical_budget = window_.staged_budget ? window_.staged_budget : bytes;
-                const size_t slice = std::max(size_t(4), physical_budget / 2);
-                const bool split = split_window && slice < window_.bytes.size();
-                CSVParseWindowResult result;
-                if (split) {
-                    auto input = window_;
-                    input.bytes = window_.bytes.substr(0, slice);
-                    input.exhausted = false;
-                    result = parse(input, slice);
-                }
-                else {
-                    result = parse(window_, mode == SourceRead::Ahead ? window_.bytes.size() : bytes);
-                }
+                const auto result = parse(window_, bytes);
                 if (error_) return false;
                 const bool produced = result.completed_row();
-                consume_window(result.complete_prefix_length, !split && (!produced || !retain_completed));
+                consume_window(result.complete_prefix_length, !produced || !retain_completed);
                 if (produced) return true;
-                if (split) {
-                    split_window = false;
-                    continue;
-                }
-                if (mode == SourceRead::Ahead) return false;
                 if (!short_window && bytes < budget && result.complete_prefix_length == 0) return false;
                 if (!retry_incomplete_window(bytes, short_window, result.complete_prefix_length)) return false;
             }
@@ -228,16 +201,16 @@ namespace csv {
                 // If the sink throws, retry from the driver's last completed record.
                 resume_bound_ = false;
                 return parse_orchestrator_->parse_bound(window, sink, resume, error_);
-            }, true, SourceRead::Single);
+            }, true);
             resume_bound_ = produced && !refill_window_;
             return produced;
         }
 
 #if CSV_ENABLE_THREADS
-        void CSVParserDriverBase::next_bound_window(size_t bytes, const ParseBoundWindow& parse, SourceRead mode) {
+        void CSVParserDriverBase::next_bound_window(size_t bytes, const ParseBoundWindow& parse) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
                 return parse_orchestrator_->parse_bound_window(window, budget, parse, error_);
-            }, false, mode);
+            }, false);
         }
 
         csv::string_view CSVParserDriverBase::resident_text(size_t offset) const noexcept {

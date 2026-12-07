@@ -491,12 +491,12 @@ TEST_CASE("Header resolution can read beyond the preview", "[stream_sources][pre
     }
 }
 
-TEST_CASE("Reader source windows stay within one chunk budget", "[read_ahead][source_budget]") {
+TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]") {
     const size_t fixed_budget = GENERATE(size_t(0), internals::CSV_CHUNK_SIZE_FLOOR + 3,
         internals::CSV_CHUNK_SIZE_DEFAULT);
     CSVError error;
     CSVFormat format;
-    format.header_row(0).read_ahead().speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    format.header_row(0).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     if (fixed_budget != 0) REQUIRE(format.try_chunk_size(fixed_budget, error));
     const size_t workers = format.is_threading_enabled() ? 2 : 1;
     const size_t budget = fixed_budget != 0 ? fixed_budget : workers * internals::CSV_CHUNK_SIZE_DEFAULT;
@@ -738,9 +738,7 @@ TEST_CASE("Automatic input budgets can hold a record larger than a serial window
     }
 }
 
-TEST_CASE("Ordinary read-ahead parses resident bytes without fetching the next window",
-    "[read_ahead][source_budget]") {
-    const bool read_ahead = GENERATE(false, true);
+TEST_CASE("Draining buffered rows leaves the next source window unread", "[source_budget]") {
     const bool chunk_first = GENERATE(false, true);
     constexpr size_t row_count = 500001;
     constexpr size_t first_id = 1000000;
@@ -758,7 +756,7 @@ TEST_CASE("Ordinary read-ahead parses resident bytes without fetching the next w
 
     CSVError error;
     CSVFormat format;
-    format.header_row(0).read_ahead(read_ahead)
+    format.header_row(0)
         .speculative_parallel_threads(4).speculative_parallel_min_bytes(1);
     REQUIRE(format.try_chunk_size(budget, error));
 
@@ -770,7 +768,7 @@ TEST_CASE("Ordinary read-ahead parses resident bytes without fetching the next w
                 || !row.try_field(0, error).try_get(id) || id != first_id + consumed
                 || row.try_field(1, error).get_sv() != note) {
                 CAPTURE(id, consumed, row.byte_offset());
-                FAIL("Read-ahead must preserve row contents, order, and offsets");
+                FAIL("Source reads must preserve row contents, order, and offsets");
             }
             ++consumed;
         };
@@ -802,7 +800,7 @@ TEST_CASE("Ordinary read-ahead parses resident bytes without fetching the next w
             for (size_t i = 0; i < demand_rows; ++i) {
                 if (!reader.try_read_row(row, error)) {
                     CAPTURE(i, error.message());
-                    FAIL("Demand rows must remain readable during lookahead");
+                    FAIL("Every buffered record must remain readable");
                 }
                 check_row(row);
             }
@@ -812,13 +810,8 @@ TEST_CASE("Ordinary read-ahead parses resident bytes without fetching the next w
         // Moving joins any scheduled worker, so the observation has no
         // dependence on how quickly that worker runs.
         SourceBudgetReader joined(std::move(reader));
-        if (read_ahead) {
-            CHECK(joined.speculative_diagnostics().chunks > demand_chunks);
-            CHECK(joined.buffered_rows() > 0);
-        } else {
-            CHECK(joined.speculative_diagnostics().chunks == demand_chunks);
-            CHECK(joined.buffered_rows() == 0);
-        }
+        CHECK(joined.speculative_diagnostics().chunks == demand_chunks);
+        CHECK(joined.buffered_rows() == 0);
         if (stream) CHECK(stream->reads().size() == source_reads);
 
         if (joined.try_has_next_row(error)) {
@@ -838,7 +831,7 @@ TEST_CASE("Ordinary read-ahead parses resident bytes without fetching the next w
 
 #if !defined(__EMSCRIPTEN__)
     SECTION("Memory-mapped file") {
-        FileGuard file("tests/data/fake_data/ordinary_read_ahead.csv");
+        FileGuard file("tests/data/fake_data/drain_buffered_rows.csv");
         {
             std::ofstream out(file.filename, std::ios::binary);
             REQUIRE(out << content);

@@ -17,10 +17,7 @@ namespace {
     struct ChecksumSettings {
         explicit ChecksumSettings(const benchmark::State& state)
             : parser_workers(static_cast<std::size_t>(state.range(0))),
-              read_ahead_requested(state.range(1) != 0),
-              format(csv_bench::trade_collection_format(parser_workers)) {
-            format.read_ahead(read_ahead_requested);
-        }
+              format(csv_bench::trade_collection_format(parser_workers)) {}
 
         csv::CSVReader open(const std::string& path) const {
             csv::CSVReader reader(path, format);
@@ -37,21 +34,17 @@ namespace {
             // at least as many workers as there are column tasks.
             const auto effective_workers = workers > 1 && workers < column_count ? workers : 1;
             state.counters["parser_workers"] = static_cast<double>(parser_workers);
-            state.counters["read_ahead_requested"] = read_ahead_requested;
-            // Reports whether the mode is enabled. Individual windows can still finish before a prefetch.
-            state.counters["read_ahead_effective"] = read_ahead_requested && parser_workers > 1;
             state.counters["executor_workers_configured"] = static_cast<double>(workers);
             state.counters["executor_workers_effective"] = executor_workers ? static_cast<double>(effective_workers) : 0;
             state.counters["executor_background_threads"] = workers > 1 ? static_cast<double>(workers) : 0;
         }
 
         std::size_t parser_workers;
-        bool read_ahead_requested;
         csv::CSVFormat format;
     };
 
-    // Match the published row loop so read-ahead is the only setting varied in each pair.
-    void BM_csv_parser_checksum_row_ahead_8col(benchmark::State& state) {
+    // Match the published file-order checksum.
+    void BM_csv_parser_checksum_row_8col(benchmark::State& state) {
         const ChecksumSettings settings(state);
         csv_bench::benchmark_checksum(state, [&](const std::string& path) {
             auto reader = settings.open(path);
@@ -168,10 +161,10 @@ namespace {
 
     void register_checksum(const char* name, void (*run)(benchmark::State&)) {
         auto* entry = benchmark::RegisterBenchmark(name, run);
-        entry->Args({1, 0})->Args({1, 1});
+        entry->Arg(1);
 #if CSV_ENABLE_THREADS
         for (const auto workers : {4, 8, 12}) {
-            entry->Args({workers, 0})->Args({workers, 1});
+            entry->Arg(workers);
         }
 #endif
         entry->UseRealTime()->Unit(benchmark::kMillisecond);
@@ -181,7 +174,7 @@ namespace {
         if (!chunk_checksum_enabled()) {
             return false;
         }
-        register_checksum("BM_csv_parser_checksum_row_ahead_8col", BM_csv_parser_checksum_row_ahead_8col);
+        register_checksum("BM_csv_parser_checksum_row_8col", BM_csv_parser_checksum_row_8col);
         register_checksum("BM_csv_parser_checksum_chunk_row_major_8col",
             benchmark_chunk_checksum<RowMajorChecksum<true>>);
         register_checksum("BM_csv_parser_checksum_chunk_direct_8col",
@@ -191,7 +184,7 @@ namespace {
 #if CSV_ENABLE_THREADS
         benchmark::RegisterBenchmark("BM_csv_parser_checksum_chunk_columns_default_8col",
             benchmark_chunk_checksum<IndependentColumnChecksums, true>)
-            ->Args({12, 0})->Args({12, 1})->UseRealTime()->Unit(benchmark::kMillisecond);
+            ->Arg(12)->UseRealTime()->Unit(benchmark::kMillisecond);
 #endif
         return true;
     }();

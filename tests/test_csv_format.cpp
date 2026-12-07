@@ -228,13 +228,6 @@ TEST_CASE("CSVFormat - runtime threading switch disables speculative workers", "
 #endif
 }
 
-TEST_CASE("CSVFormat - read-ahead is disabled by default", "[csv_format]") {
-    CSVFormat format;
-    CHECK_FALSE(format.is_read_ahead_enabled());
-    CHECK(format.read_ahead().is_read_ahead_enabled());
-    CHECK_FALSE(format.read_ahead(false).is_read_ahead_enabled());
-}
-
 TEST_CASE("CSVFormat - chunk_size rejects values larger than CSV_CHUNK_SIZE_MAX", "[csv_format]") {
     CSVFormat format;
 

@@ -186,19 +186,6 @@ namespace csv {
             return *this;
         }
 
-        /** Allow the parser to process buffered input while the caller consumes
-         *  earlier records. Applies to all threaded reads within the same
-         *  chunk_size() budget. Read-ahead is disabled by default.
-         *  Source I/O is performed on demand.
-         */
-        CONSTEXPR_14 CSVFormat& read_ahead(bool enabled = true) {
-            read_ahead_ = enabled;
-            return *this;
-        }
-
-        /** Return the configured read-ahead preference. */
-        CONSTEXPR bool is_read_ahead_enabled() const { return read_ahead_; }
-
         /** Set the total number of speculative parser workers per reader.
          *
          *  When parallel parsing is active, the reader reuses one pool across
@@ -321,8 +308,6 @@ namespace csv {
 
         /**< Whether CSVReader may use runtime parser threads */
         bool _threading = true;
-
-        bool read_ahead_ = false;
 
         /**< 0 means the reader may choose automatically */
         size_t _speculative_parallel_threads = 0;

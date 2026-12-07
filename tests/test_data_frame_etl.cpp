@@ -674,19 +674,19 @@ TEST_CASE("Checked reads reject zero chunks without consuming rows", "[explicit_
     REQUIRE(states == std::vector<size_t>{1, 1});
 }
 
-TEST_CASE("Failed chunk processing leaves later rows available", "[etl][read_ahead]") {
+TEST_CASE("Failed chunk processing leaves later rows available", "[etl][source_budget]") {
     const size_t first_id = 1000000;
     const size_t row_bytes = 32;
     const size_t chunk_bytes = 1024 * 1024;
     const std::string header = "id,note\n";
     const std::string note = "abcdefghijklmnopqrstuvw";
-    static csv_test::GeneratedFile fixture("tests/data/fake_data/read_ahead_interrupted_callback.csv");
+    static csv_test::GeneratedFile fixture("tests/data/fake_data/interrupted_chunk_callback.csv");
     const auto& filename = fixture.path([&](std::ostream& out) {
         out << header;
         for (size_t i = 0; i < large_row_count; ++i) out << first_id + i << ',' << note << '\n';
     });
     CSVFormat format = large_format(true);
-    format.read_ahead().speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+    format.speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
     CSVError error;
     REQUIRE(format.try_chunk_size(chunk_bytes, error));
     // Leave unread rows in the first data window when the callback fails.
@@ -714,8 +714,7 @@ TEST_CASE("Failed chunk processing leaves later rows available", "[etl][read_ahe
         const size_t consumed = skipped + batch_size;
         REQUIRE(reader.n_rows() == consumed);
 
-        // Join the in-flight parse before checking that lookahead stayed
-        // within the first source window.
+        // Moving synchronizes the reader before checking the stream position.
         CSVReader moved(std::move(reader));
         if (source) {
             CHECK(source->tellg() == std::streampos(static_cast<std::streamoff>(header.size() + chunk_bytes)));

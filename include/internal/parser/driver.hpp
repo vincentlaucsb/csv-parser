@@ -159,8 +159,6 @@ namespace csv {
             bool head = false;
         };
 
-        enum class SourceRead { Single, Demand, Ahead };
-
 #if CSV_ENABLE_THREADS
         using ParseBoundWindow = std::function<speculative::ParallelCSVParseResult(
             const CSVSourceWindow&, const ParseFlagMap&, const WhitespaceMap&,
@@ -225,14 +223,10 @@ namespace csv {
             /** Whether or not we have reached the end of source */
             bool eof() const noexcept { return this->eof_; }
 
-            // Like eof(), this is observed by the consumer only after joining.
-            bool can_parse_ahead() const noexcept { return !refill_window_ && !eof_ && !error_; }
-
             ResolvedFormat get_resolved_format() { return this->format; }
 
             /** Parse the next block of data */
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
-            void next(size_t bytes, SourceRead mode);
 
             void next_header(size_t bytes, size_t limit);
             bool next_bound(size_t bytes, BoundRowSink& sink);
@@ -241,8 +235,7 @@ namespace csv {
             void resume_at_record(size_t offset);
 
             template<class Plan, class Record>
-            void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output,
-                SourceRead mode = SourceRead::Single) {
+            void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output) {
                 using Parser = BoundChunkParser<Plan, Record>;
                 using Rows = std::vector<Record>;
                 next_bound_window(bytes,
@@ -266,7 +259,7 @@ namespace csv {
                             ? window.bytes.size() : parsed.complete_prefix_length;
                         result.ending_state = parsed.ending_state;
                         return result;
-                    }, mode);
+                    });
             }
 #endif
 
@@ -318,9 +311,9 @@ namespace csv {
 
         private:
             template<class Parse>
-            bool read_window(size_t bytes, const Parse& parse, bool retain_completed, SourceRead mode);
+            bool read_window(size_t bytes, const Parse& parse, bool retain_completed);
 #if CSV_ENABLE_THREADS
-            void next_bound_window(size_t bytes, const ParseBoundWindow& parse, SourceRead mode);
+            void next_bound_window(size_t bytes, const ParseBoundWindow& parse);
 #endif
             bool prepare_window(size_t bytes);
             void consume_window(size_t consumed, bool refill);

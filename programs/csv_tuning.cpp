@@ -1,4 +1,4 @@
-// Explore csv-parser chunk size, speculative worker, and read-ahead tuning.
+// Compare chunk sizes and parser worker counts for row and bound reads.
 
 #include "csv.hpp"
 
@@ -23,7 +23,6 @@ namespace {
             csv::internals::CSV_CHUNK_SIZE_DEFAULT, 16 * 1024 * 1024, 32 * 1024 * 1024
         };
         std::vector<size_t> thread_counts{1, 2, 4, 8, 0};
-        std::vector<bool> read_ahead_modes{csv::CSVFormat::guess_csv().is_read_ahead_enabled()};
         size_t passes = 1;
         size_t batch_rows = 50000;
         bool speculative = true;
@@ -34,7 +33,6 @@ namespace {
         size_t chunk_size = csv::internals::CSV_CHUNK_SIZE_DEFAULT;
         size_t threads = 0;
         Workflow workflow = Workflow::Chunk;
-        bool read_ahead = false;
     };
 
     struct RunResult {
@@ -57,7 +55,6 @@ namespace {
             << "  --passes <n>         Repeated runs for each configuration (default: 1)\n"
             << "  --batch-rows <n>     Rows drained per read_chunk() call (default: 50000)\n"
             << "  --workflow <mode>   chunk or bound (default: chunk)\n"
-            << "  --read-ahead <mode> on, off, or both (default: library setting)\n"
             << "  --no-speculative     Disable parser threading/speculative parsing\n"
             << "\n"
             << "Size suffixes use binary units: K=1024, M=1024^2, G=1024^3.\n";
@@ -74,13 +71,6 @@ namespace {
         if (value == "chunk") return Workflow::Chunk;
         if (value == "bound") return Workflow::Bound;
         throw std::invalid_argument("--workflow expects chunk or bound");
-    }
-
-    std::vector<bool> parse_read_ahead(const std::string& value) {
-        if (value == "on") return {true};
-        if (value == "off") return {false};
-        if (value == "both") return {false, true};
-        throw std::invalid_argument("--read-ahead expects on, off, or both");
     }
 
     size_t parse_size(std::string text) {
@@ -151,7 +141,7 @@ namespace {
         size_t batch_rows
     ) {
         csv::CSVFormat format = csv::CSVFormat::guess_csv();
-        format.chunk_size(config.chunk_size).read_ahead(config.read_ahead);
+        format.chunk_size(config.chunk_size);
 
         if (speculative) {
             format.speculative_parallel_min_bytes(1)
@@ -192,7 +182,7 @@ namespace {
             << "chunk_bytes,requested_threads,parser_threads,seconds,MiB_per_s,"
             << "rows,columns,spec_chunks,ambiguous,probability_model,"
             << "size_heuristic,repairs,assumed_quoted,assumed_unquoted,"
-            << "workflow,read_ahead\n";
+            << "workflow\n";
     }
 
     void print_result(const RunResult& result) {
@@ -211,8 +201,7 @@ namespace {
             << result.diagnostics.validation_repairs << ','
             << result.diagnostics.assumed_quoted_chunks << ','
             << result.diagnostics.assumed_unquoted_chunks << ','
-            << (result.config.workflow == Workflow::Chunk ? "chunk" : "bound") << ','
-            << (result.config.read_ahead ? "on" : "off")
+            << (result.config.workflow == Workflow::Chunk ? "chunk" : "bound")
             << '\n';
     }
 
@@ -233,9 +222,6 @@ namespace {
             }
             else if (arg == "--workflow" && i + 1 < argc) {
                 options.workflow = parse_workflow(argv[++i]);
-            }
-            else if (arg == "--read-ahead" && i + 1 < argc) {
-                options.read_ahead_modes = parse_read_ahead(argv[++i]);
             }
             else if (arg == "--no-speculative") {
                 options.speculative = false;
@@ -291,11 +277,8 @@ namespace {
                 config.chunk_size = chunk_size;
                 for (size_t threads : options.thread_counts) {
                     config.threads = threads;
-                    for (bool read_ahead : options.read_ahead_modes) {
-                        config.read_ahead = read_ahead;
-                        print_result(run_once(filename, file_size, config,
-                            options.speculative, options.batch_rows));
-                    }
+                    print_result(run_once(filename, file_size, config,
+                        options.speculative, options.batch_rows));
                 }
             }
         }

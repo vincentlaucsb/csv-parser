@@ -12,7 +12,6 @@ namespace csv {
             size_t detached_size() const noexcept { return batch_.size() - index_; }
 
             CSV_FORCE_INLINE T& take_detached() noexcept { return batch_[index_++]; }
-            T pop_detached() { return std::move(take_detached()); }
 
 #if CSV_ENABLE_THREADS
             bool detach_for_chunk(size_t limit) {
@@ -32,8 +31,8 @@ namespace csv {
             }
 
             T pop() {
-                if (has_detached_rows()) return pop_detached();
 #if CSV_ENABLE_THREADS
+                if (has_detached_rows()) return std::move(take_detached());
                 return this->pop_front_with_batch(batch_, index_);
 #else
                 return this->pop_front();

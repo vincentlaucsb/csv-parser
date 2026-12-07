@@ -436,7 +436,6 @@ TEST_CASE("Explicit reads report late row errors and remain failed", "[explicit_
 
 TEST_CASE("A worker read failure is returned after the initial window", "[explicit_errors][chunk_boundary]") {
     const bool threaded = GENERATE(false, true);
-    const bool read_ahead = GENERATE(false, true);
     const auto& filename = large_csv(false);
     static const size_t complete_rows = [&] {
         std::ifstream source(filename, std::ios::binary);
@@ -450,7 +449,7 @@ TEST_CASE("A worker read failure is returned after the initial window", "[explic
     if (GENERATE(false, true)) input.exceptions(std::ios::badbit);
 #endif
     CSVError error;
-    auto format = large_format(threaded).read_ahead(read_ahead);
+    auto format = large_format(threaded);
     REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_DEFAULT, error));
     auto reader = CSVReader::try_open(input, error, format);
     REQUIRE(reader);
@@ -464,11 +463,11 @@ TEST_CASE("A worker read failure is returned after the initial window", "[explic
 }
 
 TEST_CASE("The final row fits only within the source window budget",
-    "[explicit_errors][read_ahead][chunk_boundary]") {
+    "[explicit_errors][source_budget][chunk_boundary]") {
     const size_t chunk_bytes = 1024 * 1024;
     const bool oversized = GENERATE(false, true);
-    static csv_test::GeneratedFile exact("tests/data/fake_data/read_ahead_exact_row.csv");
-    static csv_test::GeneratedFile excess("tests/data/fake_data/read_ahead_oversized_row.csv");
+    static csv_test::GeneratedFile exact("tests/data/fake_data/source_budget_exact_row.csv");
+    static csv_test::GeneratedFile excess("tests/data/fake_data/source_budget_oversized_row.csv");
     auto& fixture = oversized ? excess : exact;
     const std::string final_id = std::to_string(large_row_count);
     const std::string final_note(chunk_bytes - final_id.size() - 1, 'x');
@@ -483,7 +482,7 @@ TEST_CASE("The final row fits only within the source window budget",
         if (oversized) out << '\n';
     });
     CSVFormat format = large_format(true);
-    format.read_ahead().speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+    format.speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
     CSVError error;
     REQUIRE(format.try_chunk_size(chunk_bytes, error));
     const auto validate = [&](CSVReader& reader) {
@@ -582,7 +581,7 @@ TEST_CASE("Read scheduler recovers from publication and task exceptions", "[thre
     scheduler.run([] { throw std::runtime_error("task failed"); });
     scheduler.join();
     REQUIRE_THROWS_AS(scheduler.rethrow_exception_if_any(), std::runtime_error);
-    CHECK_FALSE(scheduler.has_exception());
+    REQUIRE_NOTHROW(scheduler.rethrow_exception_if_any());
 
     scheduler.run(record_completion);
     scheduler.join();

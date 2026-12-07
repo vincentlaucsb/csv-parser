@@ -311,12 +311,8 @@ of exposing the flag to an unsynchronized observer.
 Ordinary and bound reads share the queue handoff and scheduling policy. A threaded
 reader starts one coordinator on its first asynchronous request. The coordinator
 sleeps between requests, and the reader waits for its current task before
-inspecting source state. The speculative parser reuses its worker pool. With
-read-ahead enabled, the first request normally parses the leading half of the
-input window. When the consumer acquires the last queued batch, the coordinator
-can parse the remaining resident bytes. A record spanning the split can use the
-full window. Only a demand request can refill or map more input. With read-ahead
-disabled, each demand request parses the full window. Public row counts
+inspecting source state. On demand, the coordinator fills or maps a full input
+window and uses the existing speculative worker pool to parse it. Public row counts
 advance on consumption, and worker failures surface after earlier rows. See
 [ThreadSafeDeque synchronization](THREADSAFE_DEQUE_DESIGN.md).
 

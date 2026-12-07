@@ -286,12 +286,6 @@ A record may span worker boundaries. Choose a budget large
 enough for your longest record. Row metadata, decoded values, and rows you
 keep in a container also contribute to process memory.
 
-Read-ahead is off by default. Call `fmt.read_ahead()` to let the reader parse
-the rest of a buffered window while you consume earlier records. The setting
-applies to files and streams, whether you read `CSVRow` objects, batches, or
-bound values. Source I/O remains demand-driven, so read-ahead on a pipe uses
-bytes already in memory.
-
 Speculative parallel parsing starts at 50MB by default when runtime threading is
 enabled. You can adjust both the source-size threshold and worker count:
 

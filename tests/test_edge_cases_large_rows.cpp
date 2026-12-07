@@ -462,9 +462,8 @@ TEST_CASE("Issue #337 - First row longer than the mmap head buffer", "[issue_337
 TEST_CASE("Issue #218 - Infinite read loop detection", "[issue_218]") {
 
     SECTION("Detects when row exceeds chunk size and file doesn't end") {
-        // A >2x default chunk row with margin spans three chunks; the second
-        // chunk completes without finding a '\n', so _read_requested is already true →
-        // the infinite-loop guard fires.
+        // The final record exceeds twice the input budget. Even a full window
+        // starting at that record cannot reach its terminator.
         std::stringstream ss;
         ss << "A,B\n" << "1,2\n" << guard_trip_row_2col();
 
@@ -476,8 +475,7 @@ TEST_CASE("Issue #218 - Infinite read loop detection", "[issue_218]") {
         auto it = reader.begin();  // Points to "1,2"
         REQUIRE(it != reader.end());
 
-        // Advancing into the oversized row: chunk 2 finishes with no complete rows
-        // and _read_requested is already true → the guard fires.
+        // Advancing into the oversized record must return the size error promptly.
         REQUIRE_THROWS_WITH(
             ++it,
             Catch::Matchers::ContainsSubstring("End of file not reached")
