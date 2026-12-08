@@ -67,6 +67,7 @@ jobs:
           --directory build \
           --exclude '/usr/*' \
           --exclude '*/external/*' \
+          --exclude '*/third_party/fast_float/csv_fast_float_v9/*' \
           --exclude '*/catch2/*' \
           --exclude '*/Catch2/*' \
           --exclude '*/tests/*' \

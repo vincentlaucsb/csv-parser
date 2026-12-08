@@ -1,0 +1,70 @@
+option(CSV_USE_FAST_FLOAT "Use fast_float for floating-point parsing" ON)
+
+add_library(csv_float_backend INTERFACE)
+if(NOT CSV_USE_FAST_FLOAT)
+  include("${CMAKE_CURRENT_LIST_DIR}/CheckFeatures.cmake")
+  target_compile_definitions(csv_float_backend INTERFACE
+    CLASSIFY_SCALAR_USE_STD_FLOAT_FROM_CHARS=$<BOOL:${CSV_HAS_STD_FLOATING_POINT_FROM_CHARS}>)
+  if(CSV_HAS_STD_FLOATING_POINT_FROM_CHARS)
+    message(STATUS "CSV floating-point backend: std::from_chars")
+  else()
+    message(STATUS "CSV floating-point backend: classify_scalar fallback")
+  endif()
+  return()
+endif()
+
+# Upstream's build target has no VERSION property, and a parent can already
+# own the package target. Check the version of the headers its target exposes.
+function(csv_has_compatible_fast_float target result)
+  set(${result} FALSE PARENT_SCOPE)
+  get_target_property(_include_dirs ${target} INTERFACE_INCLUDE_DIRECTORIES)
+  foreach(_include_dir IN LISTS _include_dirs)
+    if(_include_dir MATCHES "^\\$<BUILD_INTERFACE:([^<>]+)>$")
+      set(_include_dir "${CMAKE_MATCH_1}")
+    endif()
+    if(IS_ABSOLUTE "${_include_dir}" AND EXISTS "${_include_dir}/fast_float/fast_float.h")
+      set(_version_header "${_include_dir}/fast_float/float_common.h")
+      if(EXISTS "${_version_header}")
+        file(STRINGS "${_version_header}" _major
+          REGEX "^#[ \t]*define[ \t]+FASTFLOAT_VERSION_MAJOR[ \t]+9[ \t]*$")
+        if(_major)
+          set(${result} TRUE PARENT_SCOPE)
+        endif()
+      endif()
+      return()
+    endif()
+  endforeach()
+endfunction()
+
+set(_csv_fast_float_target "")
+set(_csv_fast_float_source "parent")
+if(TARGET FastFloat::fast_float)
+  set(_csv_fast_float_target FastFloat::fast_float)
+elseif(TARGET fast_float)
+  set(_csv_fast_float_target fast_float)
+else()
+  find_package(FastFloat 9 CONFIG QUIET)
+  if(FastFloat_FOUND AND TARGET FastFloat::fast_float)
+    set(_csv_fast_float_target FastFloat::fast_float)
+    set(_csv_fast_float_source "installed")
+  endif()
+endif()
+
+set(_csv_fast_float_compatible FALSE)
+if(_csv_fast_float_target)
+  csv_has_compatible_fast_float(${_csv_fast_float_target} _csv_fast_float_compatible)
+endif()
+
+# The adapter lives outside the amalgamator's include roots. Only CMake
+# consumers of the compiled library receive this backend configuration.
+target_include_directories(csv_float_backend SYSTEM INTERFACE
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/fast_float")
+target_compile_definitions(csv_float_backend INTERFACE
+  CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER="csv_fast_float_backend.hpp")
+if(_csv_fast_float_compatible)
+  target_link_libraries(csv_float_backend INTERFACE ${_csv_fast_float_target})
+  target_compile_definitions(csv_float_backend INTERFACE CSV_USE_EXTERNAL_FAST_FLOAT=1)
+  message(STATUS "CSV floating-point backend: fast_float (${_csv_fast_float_source})")
+else()
+  message(STATUS "CSV floating-point backend: fast_float (bundled v9.0.0)")
+endif()

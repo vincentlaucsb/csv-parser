@@ -346,6 +346,11 @@ target_link_libraries(<your program> csv)
 
 ```
 
+CMake builds use fast_float for floating-point conversion. They reuse a compatible
+fast_float 9.x target or installed package when available and bundle v9.0.0 for
+offline builds. Set `CSV_USE_FAST_FLOAT=OFF` to use the same conversion paths as
+the standalone header. [Bundled dependency details](third_party/fast_float/README.md)
+
 `csv-parser` respects the normal CMake `CMAKE_CXX_STANDARD` variable. If no
 standard is provided, it defaults to C++20. The project-specific
 `CSV_CXX_STANDARD` option is also supported as an explicit override:

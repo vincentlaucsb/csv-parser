@@ -29,7 +29,9 @@ write permissions. See [GitHub's workflow trigger rules](https://docs.github.com
 No token is needed for the local sync command or the integrity check against
 this public upstream repository.
 
-The build-system adapter lives in `include/internal/CMakeLists.txt`: it passes
-the CSV CMake probe's boolean result through the upstream-owned
-`CLASSIFY_SCALAR_USE_STD_FLOAT_FROM_CHARS` macro. This keeps csv-specific names
-out of the upstream header.
+The CMake build configures classify_scalar's floating-point conversion in
+[`FloatBackend.cmake`](../../cmake/FloatBackend.cmake). By default it supplies
+a fast_float adapter through `CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER`.
+With `CSV_USE_FAST_FLOAT=OFF`, it passes the compiler probe's result through
+`CLASSIFY_SCALAR_USE_STD_FLOAT_FROM_CHARS`. The standalone distribution uses
+classify_scalar's own standard-library detection and ASCII fallback.

@@ -1,5 +1,5 @@
 /*
-classify_scalar, version 1.1.2
+classify_scalar, version 1.1.3
 https://github.com/vincentlaucsb/classify_scalar
 
 MIT License
@@ -28,7 +28,7 @@ SOFTWARE.
 #pragma once
 
 #if defined(CLASSIFY_SCALAR_VERSION)
-#if CLASSIFY_SCALAR_VERSION >= 10102
+#if CLASSIFY_SCALAR_VERSION >= 10103
 #define CLASSIFY_SCALAR_SKIP_HEADER
 #else
 #error "A newer classify_scalar.hpp was included after an older copy. Include the newest copy first."
@@ -36,8 +36,8 @@ SOFTWARE.
 #else
 #define CLASSIFY_SCALAR_VERSION_MAJOR 1
 #define CLASSIFY_SCALAR_VERSION_MINOR 1
-#define CLASSIFY_SCALAR_VERSION_PATCH 2
-#define CLASSIFY_SCALAR_VERSION 10102
+#define CLASSIFY_SCALAR_VERSION_PATCH 3
+#define CLASSIFY_SCALAR_VERSION 10103
 #endif
 
 #ifndef CLASSIFY_SCALAR_SKIP_HEADER
@@ -129,7 +129,17 @@ SOFTWARE.
 #if CLASSIFY_SCALAR_CPLUSPLUS >= 201703L
 #include <charconv>
 #include <string_view>
+#endif
+
+#if defined(CLASSIFY_SCALAR_HAS_CXX17) || defined(CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER)
 #include <system_error>
+#endif
+
+#ifdef CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER
+#include CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER
+#ifndef CLASSIFY_SCALAR_FLOAT_FROM_CHARS
+#error "The floating backend header must define CLASSIFY_SCALAR_FLOAT_FROM_CHARS."
+#endif
 #endif
 
 #if defined(CLASSIFY_SCALAR_HAS_CXX17) && !defined(CLASSIFY_SCALAR_DISABLE_STD_FLOAT_FROM_CHARS)
@@ -1200,19 +1210,17 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_ascii(
     return floating_parse_status::parsed;
 }
 
-CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_dot(
-    const parse_state& state,
+#if defined(CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER) || defined(CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS)
+CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_from_chars(
+    const char* first,
+    const char* last,
     double* out) noexcept {
-    const char* first = state.numeric_first;
-    const char* last = state.last;
-    const std::size_t size = static_cast<std::size_t>(last - first);
-    assert(first != last);
-    if (size > 4096)
-        return floating_parse_status::bigfloat;
-
-#ifdef CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS
     double parsed = 0;
-    const std::from_chars_result result = std::from_chars(first, last, parsed);
+#ifdef CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER
+    const auto result = CLASSIFY_SCALAR_FLOAT_FROM_CHARS(first, last, parsed);
+#else
+    const auto result = std::from_chars(first, last, parsed);
+#endif
     if (result.ptr != last)
         return floating_parse_status::invalid;
     if (result.ec == std::errc::result_out_of_range || !std::isfinite(parsed))
@@ -1224,12 +1232,8 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_dot(
         *out = parsed;
 
     return floating_parse_status::parsed;
-#else
-    return parse_floating_ascii<'.'>(state, out);
-#endif
 }
 
-#ifdef CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS
 template<char DecimalSymbol>
 CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status normalize_floating_point_separator(
     const char* first,
@@ -1251,6 +1255,23 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status normalize_floating_point_sepa
 }
 #endif
 
+CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_dot(
+    const parse_state& state,
+    double* out) noexcept {
+    const char* first = state.numeric_first;
+    const char* last = state.last;
+    const std::size_t size = static_cast<std::size_t>(last - first);
+    assert(first != last);
+    if (size > 4096)
+        return floating_parse_status::bigfloat;
+
+#if defined(CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER) || defined(CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS)
+    return parse_floating_from_chars(first, last, out);
+#else
+    return parse_floating_ascii<'.'>(state, out);
+#endif
+}
+
 template<char DecimalSymbol>
 CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_with_decimal(
     const parse_state& state,
@@ -1262,26 +1283,14 @@ CLASSIFY_SCALAR_FORCE_INLINE floating_parse_status parse_floating_with_decimal(
     if (size > 4096)
         return floating_parse_status::bigfloat;
 
-#ifdef CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS
+#if defined(CLASSIFY_SCALAR_FLOAT_BACKEND_HEADER) || defined(CLASSIFY_SCALAR_HAS_STD_FLOAT_FROM_CHARS)
     char buffer[4097];
     const floating_parse_status normalize_status =
         normalize_floating_point_separator<DecimalSymbol>(first, last, buffer);
     if (normalize_status != floating_parse_status::parsed)
         return normalize_status;
 
-    double parsed = 0;
-    const std::from_chars_result result = std::from_chars(buffer, buffer + size, parsed);
-    if (result.ptr != buffer + size)
-        return floating_parse_status::invalid;
-    if (result.ec == std::errc::result_out_of_range || !std::isfinite(parsed))
-        return floating_parse_status::bigfloat;
-    if (result.ec != std::errc())
-        return floating_parse_status::invalid;
-
-    if (out)
-        *out = parsed;
-
-    return floating_parse_status::parsed;
+    return parse_floating_from_chars(buffer, buffer + size, out);
 #else
     return parse_floating_ascii<DecimalSymbol>(state, out);
 #endif

@@ -23,6 +23,11 @@ jobs:
       - uses: ./.github/actions/optimized-single-header
         with:
           output: build/distribution/csv.hpp
+      - name: Check that csv.hpp ships without fast_float
+        run: |
+          if grep -En 'namespace (csv_fast_float[^ ]*|fast_float) *\{|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"][^>"]*fast_float' build/distribution/csv.hpp; then
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: optimized-csv-header

@@ -70,6 +70,10 @@ cmake.args = [
 wheel.packages = [
     "python/fastpycsv",
 ]
+wheel.license-files = [
+    "LICENSE",
+    "third_party/fast_float/LICENSE-*",
+]
 
 [tool.cibuildwheel]
 build = "cp39-* cp310-* cp311-* cp312-* cp313-* cp314-*"
