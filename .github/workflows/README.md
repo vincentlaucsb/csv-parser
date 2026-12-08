@@ -5,7 +5,8 @@ targeting `master`.
 
 | Workflow | Coverage |
 | --- | --- |
-| [`sanitizers.yml`](sanitizers.yml) | Linux ASan (C++11 and C++20), TSan (C++20), and UBSan (C++17); Windows/MSVC ASan (C++20). Each job builds and runs CTest. |
+| [`sanitizers.yml`](sanitizers.yml) | Linux ASan (C++11 and C++20), TSan (C++20), and UBSan (C++17), plus Windows/MSVC ASan (C++20). The Linux C++20 ASan job also runs the indexed editor suite through CTest. |
+| [`coverage.yml`](coverage.yml) | Linux GCC C++17 runs CTest with coverage instrumentation and uploads core and indexed editor coverage to Codecov. |
 | [`fuzz.yml`](fuzz.yml) | Opt-in Clang C++20 libFuzzer ASan/UBSan stream and backend differential campaigns, compact boundary recipes, and separate deterministic TSan replay. See [fuzzer usage](../../fuzz/README.md). |
 | [`codeql.yml`](codeql.yml) | C++ security and quality queries on pushes, pull requests, and a weekly schedule. Results appear in GitHub's code scanning view. |
 
@@ -21,14 +22,15 @@ On Linux, configure a separate build directory for each sanitizer. For example:
 ```sh
 cmake -S . -B build/asan -DCMAKE_BUILD_TYPE=Debug \
   -DCSV_CXX_STANDARD=20 \
+  -DCSV_BUILD_INDEXED_EDITOR=ON \
   -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer -g" \
   -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer -g"
 cmake --build build/asan
 ctest --test-dir build/asan --output-on-failure
 ```
 
-Substitute `-fsanitize=thread` or `-fsanitize=undefined` in both flag values
-to reproduce the corresponding Linux job. For Windows/MSVC ASan, use the
+For Linux TSan or UBSan, use `-fsanitize=thread` or `-fsanitize=undefined` in both
+flag values and configure with `-DCSV_BUILD_INDEXED_EDITOR=OFF`. For Windows/MSVC ASan, use the
 configuration in [`sanitizers.yml`](sanitizers.yml); it also sets linker flags
 needed by that job.
 
