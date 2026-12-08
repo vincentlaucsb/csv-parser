@@ -48,6 +48,7 @@ if(CMAKE_CXX_STANDARD LESS 14)
     add_library(csv_catch_cxx14 STATIC ${_csv_catch_sources})
     set_target_properties(csv_catch_cxx14 PROPERTIES CXX_STANDARD 14)
     target_include_directories(csv_catch_cxx14 PUBLIC "${CSV_INCLUDE_DIR}")
+    target_link_libraries(csv_catch_cxx14 PUBLIC csv_float_backend)
     target_compile_definitions(csv_catch_cxx14 PUBLIC
         $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_DEFINITIONS>)
     target_compile_options(csv_catch_cxx14 PUBLIC

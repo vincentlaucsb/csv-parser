@@ -46,10 +46,12 @@ def upstream(revision, local=None):
             ['git', '-C', str(local), 'rev-parse', '--verify', revision + '^{commit}'], text=True).strip()
         data = subprocess.check_output(['git', '-C', str(local), 'show', sha + ':' + SOURCE])
     else:
-        info = json.loads(fetch(f'https://api.github.com/repos/{REPOSITORY}/commits/{quote(revision, safe="")}'))
-        sha = info['sha']
-        if not re.fullmatch(r'[0-9a-f]{40}', sha):
-            raise ValueError('Invalid upstream commit ID')
+        sha = revision
+        if not re.fullmatch(r'[0-9a-f]{40}', revision):
+            info = json.loads(fetch(f'https://api.github.com/repos/{REPOSITORY}/commits/{quote(revision, safe="")}'))
+            sha = info['sha']
+            if not re.fullmatch(r'[0-9a-f]{40}', sha):
+                raise ValueError('Invalid upstream commit ID')
         data = fetch(f'https://raw.githubusercontent.com/{REPOSITORY}/{sha}/{SOURCE}')
     return sha, data
 
