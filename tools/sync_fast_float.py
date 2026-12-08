@@ -20,7 +20,9 @@ HEADERS = (
     "float_common.h",
     "parse_number.h",
 )
-TOKEN = re.compile(rb"\b(?:FASTFLOAT_[A-Z0-9_]+|fastfloat_[a-z0-9_]+|fast_float)\b")
+TOKEN = re.compile(
+    rb"\b(?:FASTFLOAT_[A-Z0-9_]+|fastfloat_[a-z0-9_]+|(?<!github\.com/fastfloat/)fast_float)\b"
+)
 
 
 def isolate(match):

@@ -329,7 +329,7 @@ template <typename UC> struct parsed_number_string_t {
   UC const *lastmatch{nullptr};
   // The field order matters: placing 'error' next to the booleans avoids
   // padding, keeping the struct at 64 bytes on 64-bit systems instead of 72.
-  // See https://github.com/fastfloat/csv_fast_float_v9/issues/418
+  // See https://github.com/fastfloat/fast_float/issues/418
   parse_error error{parse_error::no_error};
   bool negative{false};
   bool valid{false};
@@ -739,7 +739,7 @@ parse_number_string(UC const *p, UC const *pend, parse_options_t<UC> options,
   CSV_FAST_FLOAT_V9_IF_CONSTEXPR17(!basic_json_fmt) {
     // We have to disable -Wc++20-extensions for the [[unlikely]] attribute
     // See comment for @jwakely at
-    // https://github.com/fastfloat/csv_fast_float_v9/pull/387#discussion_r3366943539
+    // https://github.com/fastfloat/fast_float/pull/387#discussion_r3366943539
 #ifdef __clang__
 #pragma clang diagnostic push
 #if (!defined(__APPLE_CC__) && __clang_major__ >= 10) || (__clang_major__ >= 13)

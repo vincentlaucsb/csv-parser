@@ -929,7 +929,7 @@ from_chars_float_advanced(UC const *first, UC const *last, T &value,
   //
 // We have to disable -Wc++20-extensions for the [[unlikely]] attribute
 // See comment for @jwakely at
-// https://github.com/fastfloat/csv_fast_float_v9/pull/387#discussion_r3366943539
+// https://github.com/fastfloat/fast_float/pull/387#discussion_r3366943539
 // This is unfortunate.
 #ifdef __clang__
 #pragma clang diagnostic push
