@@ -78,7 +78,8 @@ jobs:
           editor && /^LH:[1-9]/ { print "Indexed editor lines hit: " substr($0, 4); covered = 1 }
           END { if (!covered) { print "Missing executed lines for extras/csv_indexed.cpp"; exit 1 } }
         ' coverage.info
-        lcov --list coverage.info --ignore-errors empty,unused --rc lcov_branch_coverage=1
+        # GCC can count a lambda's body lines while its function counter stays zero.
+        lcov --list coverage.info --ignore-errors empty,unused,inconsistent --rc lcov_branch_coverage=1
 
     - name: Upload to Codecov
       uses: codecov/codecov-action@v4
