@@ -3,6 +3,9 @@
 
 - [Vince's CSV Parser](#vinces-csv-parser)
   - [Quick Start](#quick-start)
+    - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+    - [Reading into a struct](#reading-into-a-struct)
+    - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
   - [Motivation](#motivation)
     - [Performance and Memory Requirements](#performance-and-memory-requirements)
       - [Show me the numbers](#show-me-the-numbers)
@@ -20,9 +23,6 @@
     - [Bazel Instructions](#bazel-instructions)
     - [Python Bindings](#python-bindings)
   - [Features \& Examples](#features--examples)
-    - [Reading an Arbitrarily Large File](#reading-an-arbitrarily-large-file)
-      - [Idiomatic C++ Iterators](#idiomatic-c-iterators)
-      - [While Loop](#while-loop)
     - [Memory-Mapped I/O and Streams](#memory-mapped-io-and-streams)
     - [Indexing by Column Names](#indexing-by-column-names)
     - [Reading Into Typed Fields](#reading-into-typed-fields)
@@ -41,7 +41,7 @@
 
 ## Quick Start
 
-These examples use `trades.csv`. The file puts `price` first.
+These examples use `trades.csv`.
 
 ```csv
 price,symbol,quantity
@@ -49,9 +49,10 @@ price,symbol,quantity
 422.50,MSFT,5
 ```
 
-Read ordinary rows and look up fields by column name. The reader infers the
-header and skips rows with a different field count by default. For a file
-without a header, pass `csv::CSVFormat().no_header()` to keep the first row.
+### Streaming large files with iterators
+
+`CSVReader` reads the input in chunks. You can process files larger than RAM
+by consuming each row as it arrives.
 
 ```cpp
 #include "csv.hpp"
@@ -65,15 +66,24 @@ int main() {
 }
 ```
 
-Read into your own type with `read_row(trade)`, or use `rows<Trade>()` to
-construct a container. In C++11 and later, `csv::record_traits` maps each
-member to a CSV header by name, so the file can put its columns in any order.
+The reader infers the header and skips rows with a different field count by
+default. For a headerless file, pass `csv::CSVFormat().no_header()` to keep the
+first row and look up fields by position, such as `row[0]`.
+
+The reader's iterator is single-pass. If you need to revisit rows, collect
+them in a container or use a [DataFrame](#dataframes-for-random-access-and-editing).
+For loops over the fields within a row, see [Field iteration and lifetimes](https://vincentlaucsb.github.io/csv-parser/row_iterators.html).
+
+### Reading into a struct
+
+`read_row(trade)` fills the same object on each successful read. In C++11 and
+later, specialize `csv::record_traits` to map members by header name. Here
+`price` is first in the file and last in the struct.
 
 ```cpp
 #include "csv.hpp"
 #include <iostream>
 #include <string>
-#include <vector>
 
 struct Trade {
     std::string symbol;
@@ -93,45 +103,45 @@ struct csv::record_traits<Trade> {
 
 int main() {
     csv::CSVReader reader("trades.csv");
-    auto rows = reader.rows<Trade>();
-    std::vector<Trade> trades(rows.begin(), rows.end());
-
-    for (const Trade& trade : trades) {
+    Trade trade{};
+    while (reader.read_row(trade)) {
         std::cout << trade.symbol << ' ' << trade.quantity << ' '
                   << trade.price << '\n';
     }
 }
 ```
 
-To fill a vector directly using the reader's batch path, replace the two lines
-that construct `rows` and `trades` with the following.
+With C++26 reflection enabled in the compiler and standard library, you can
+omit the specialization. Public direct data members match headers by name.
+An explicit `record_traits` specialization takes precedence. For checked reads,
+including builds without exceptions, use `reader.try_read_row(trade, error)`.
+See the [typed record guide](docs/source/high_performance_etl.md#reading-typed-records).
+
+### Collecting records in a vector or deque
+
+To keep all the records, pass the iterators from `rows<Trade>()` to the
+container's constructor. This example uses the same mapping and requires `<vector>`.
 
 ```cpp
-std::vector<Trade> trades;
-reader.read_chunk(trades, trades.max_size());
+csv::CSVReader reader("trades.csv");
+auto rows = reader.rows<Trade>();
+std::vector<Trade> trades(rows.begin(), rows.end());
 ```
 
-Pass a smaller limit, such as `4096`, in a loop to process bounded batches.
-For a deque, include `<deque>` and use the range with
+For a deque, include `<deque>` and change the last line to
 `std::deque<Trade> trades(rows.begin(), rows.end());`.
 Use `std::string` for text you keep. A `csv::string_view` member can be
 invalidated by the next successful typed read, including an iterator advance.
 
-To process one trade at a time, replace the code after creating `reader` with
-a loop using the same `Trade` mapping.
+You can also fill a vector directly with `read_chunk()`. Pass
+`trades.max_size()` to collect the remaining records in one call, or call it
+in a loop with a limit such as `4096` to process one batch at a time.
 
 ```cpp
-Trade trade{};
-while (reader.read_row(trade)) {
-    std::cout << trade.symbol << '\n';
-}
+csv::CSVReader reader("trades.csv");
+std::vector<Trade> trades;
+reader.read_chunk(trades, trades.max_size());
 ```
-
-With C++26 reflection enabled in the compiler and standard library, you can
-omit the specialization. The reader matches public direct data members to
-headers by name by default. An explicit `record_traits` specialization takes
-precedence. For checked reads, including builds without exceptions, use
-`reader.try_read_row(trade, error)`. See the [ETL guide](docs/source/high_performance_etl.md#reading-typed-records).
 
 ## Motivation
 I wanted a CSV library that was fast and reliable without forcing you into either:
@@ -332,62 +342,6 @@ Experimental Python bindings live under [`python/`](python/). See
 benchmarks.
 
 ## Features & Examples
-### Reading an Arbitrarily Large File
-With this library, you can easily stream over a large file without reading its entirety into memory.
-
-#### Idiomatic C++ Iterators
-```cpp
-# include "csv.hpp"
-
-using namespace csv;
-
-...
-
-CSVReader reader("very_big_file.csv");
-
-for (const auto& row : reader) { // Input iterator
-    for (const auto& field : row) {
-        // By default, get<>() produces a std::string.
-        // A more efficient get<string_view>() is also available, where the resulting
-        // string_view is valid as long as the parent CSVRow is alive
-        std::cout << field.get<>() << ...
-    }
-}
-
-...
-```
-
-For read-only row and field loops, prefer `const auto&`. Reverse traversal over
-a row's fields through `row.rbegin()`/`rend()` works since C++11; standard reverse
-adaptors and `std::views::reverse` are supported in C++20 and later.
-
-See the [field iteration guide](docs/source/row_iterators.md) for lifetimes,
-iterator categories, and migration details.
-
-**⚠️ IMPORTANT - CSVReader::iterator is an _input iterator_**:
-`CSVReader::iterator` is _not_ a forward or random-access iterator. This design allows us to stream an unbounded CSV file, but
-may fail with some standard algorithms that require forward iterators.
-
-If you need forward iteration or random access, I recommend either loading all rows into an STL container,
-e.g. `std::vector<CSVRow>`, or using the [`DataFrame` class](#dataframes-for-random-access-and-editing) which supports row and column random access.
-
-#### While Loop
-```cpp
-...
-
-CSVReader reader("very_big_file.csv");
-CSVRow row;
-
-while (reader.read_row(row)) {
-    // Do stuff with row here
-}
-
-...
-```
-
- * For non-consuming lookahead, use `has_next_row()`; the check may block while parsing.
- * `try_read_row()` and `try_has_next_row()` are checked counterparts that distinguish ordinary exhaustion from failure.
- * `CSVReader` is single-consumer; do not read, look ahead, or iterate it concurrently.
 
 ### Memory-Mapped I/O and Streams
 When passing in a file path to `CSVReader`, memory-mapped I/O is used as it is the most performant.
@@ -436,7 +390,7 @@ for (const auto& row : reader) {
 
 ### Reading Into Typed Fields
 
-Use the [Quick Start](#quick-start) to read whole records into a mapped struct.
+See [Reading into a struct](#reading-into-a-struct) to read whole records into a mapped struct.
 To bind selected CSV columns to specific variables or members of an existing
 object, use `bind_columns()`. For example, with the `Trade` type from the
 Quick Start, you can read just `symbol` and `price` in C++11 and later.
