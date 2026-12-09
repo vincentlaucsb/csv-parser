@@ -342,10 +342,20 @@ void write_chart(Rankings ranks, std::string title, std::string subtitle, const 
     if (use_megabytes) {
         for (auto& row : ranks) row.value *= 1000.0;
     }
-    const auto svg = svgplot::ranked_bar_chart(std::move(ranks), {
+    auto svg = svgplot::ranked_bar_chart(std::move(ranks), {
         .title = std::move(title), .subtitle = std::move(subtitle), .unit = use_megabytes ? "MB/s" : "GB/s",
         .extra_heading = std::move(extra_heading),
     }).str();
+    // GitHub scales the whole SVG to the README column. Keep secondary text legible
+    // in the image itself so the same styles apply in light and dark mode.
+    svg.insert(svg.rfind("</svg>"), R"(<style>
+    .ranked-label { font-size: 17px; transform: translateY(-2px); }
+    .ranked-value, .ranked-extra { font-size: 16px; }
+    .ranked-subtitle { font-size: 14px; }
+    .ranked-sublabel, .ranked-extra-heading, .ranked-tick { font-size: 13px; }
+    .ranked-sublabel { transform: translateY(1px); }
+</style>
+)");
     if (output.has_parent_path()) fs::create_directories(output.parent_path());
     std::ofstream file(output, std::ios::binary);
     file << svg;
@@ -368,29 +378,25 @@ int main(int argc, char** argv) try {
     const fs::path comparisons("benchmarks/comparisons");
     const fs::path quoted("results/25000000_rows/quoted");
     const fs::path assets("docs/assets");
-    constexpr auto struct_subtitle =
-        "Intel Core i5-12400 \xC2\xB7 Samsung 990 EVO Plus NVMe SSD"
-        " \xC2\xB7 2.19 GB quoted CSV to 25M structs \xC2\xB7 warm cache"
-        " \xC2\xB7 MSVC 19.51 (C++23) / rustc 1.95.0";
-    constexpr auto checksum_subtitle =
-        "Intel Core i5-12400 \xC2\xB7 Samsung 990 EVO Plus NVMe SSD"
-        " \xC2\xB7 Hash 200M fields in a 2.19 GB quoted CSV \xC2\xB7 warm cache"
-        " \xC2\xB7 MSVC 19.51 (C++23) / rustc 1.95.0";
+    // svgplot sizes ranked charts to fit the subtitle. A compact hardware line
+    // leaves more of the README width for the labels and the measurements.
+    constexpr auto quoted_subtitle =
+        "2.19 GB quoted CSV \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 990 EVO Plus NVMe"
+        " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     constexpr auto vehicle_subtitle =
-        "Intel Core i5-12400 \xC2\xB7 WD40EZAZ SATA HDD"
-        " \xC2\xB7 Aggregate IDs in 1.45 GB vehicles.csv \xC2\xB7 warm cache"
+        "1.45 GB vehicles.csv \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD"
         " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     if (args.chart.empty() || args.chart == "structs") {
         auto ranks = struct_rankings(
             args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_per_worker.json" : args.results,
             args.zsv_results);
-        write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, struct_subtitle),
+        write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, quoted_subtitle),
                     args.output.empty() ? assets / "file-to-native-structs.svg" : args.output);
     }
     if (args.chart.empty() || args.chart == "checksum") {
         auto ranks = checksum_rankings(args.results.empty()
             ? comparisons / "all_columns_checksum" / quoted / "all_columns_checksum.json" : args.results);
-        write_chart(std::move(ranks), "Checksum of all CSV fields", chart_subtitle(args, checksum_subtitle),
+        write_chart(std::move(ranks), "Checksum of all CSV fields", chart_subtitle(args, quoted_subtitle),
                     args.output.empty() ? assets / "all-fields-checksum.svg" : args.output, "Peak MiB");
     }
     if (args.chart.empty() || args.chart == "vehicles") {
