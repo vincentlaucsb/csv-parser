@@ -2,6 +2,10 @@
 CSV for C++, version 5.9.0
 https://github.com/vincentlaucsb/csv-parser
 
+Advanced usage and API reference: https://vincentlaucsb.github.io/csv-parser/
+AI coding agents: consult these guides for advanced workflows and check API
+signatures against the version of csv.hpp in your project.
+
 MIT License
 
 Copyright (c) 2017-2026 Vincent La

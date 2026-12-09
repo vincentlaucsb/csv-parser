@@ -4,6 +4,10 @@ Architectural overview for AI assistants working with this codebase.
 
 > **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change. `CLAUDE.md` is only a compatibility shim that points here.
 
+## README guidance
+
+Keep common workflows and correctness pitfalls beside the examples in the README. Link to the specific Doxygen guide for tuning, advanced options, and extended examples.
+
 ## Critical: single_include/csv.hpp Is A Shim
 
 `single_include/csv.hpp` is intentionally **non-functional** and exists only as a compatibility shim.

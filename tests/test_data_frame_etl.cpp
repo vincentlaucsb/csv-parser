@@ -128,6 +128,7 @@ TEST_CASE("DataFrame ETL: chunk_parallel_apply uses the common path", "[data_fra
     auto input = make_people_stream();
     CSVReader reader(input);
 
+    //! [Chunked Column Summary]
     struct ColumnSummary {
         std::string first_value;
         size_t non_empty = 0;
@@ -150,6 +151,7 @@ TEST_CASE("DataFrame ETL: chunk_parallel_apply uses the common path", "[data_fra
         },
         2
     );
+    //! [Chunked Column Summary]
 
     REQUIRE(summaries.size() == 3);
     REQUIRE(summaries[0].first_value == "1");

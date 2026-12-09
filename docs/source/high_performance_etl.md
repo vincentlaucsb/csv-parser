@@ -131,6 +131,58 @@ With C++26 reflection enabled, `reader.bind_record(trade)` binds the public
 data members of a mutable struct by name. To override a vendor header, pass
 `csv::rename<^^Trade::price>("Unit Price ($)")` as a second argument.
 
+## Keyed DataFrames and grouping {#dataframe_keys}
+
+A keyed frame lets you look up or edit a row by an identifier. In an
+integer-keyed frame, `employees[12345]` looks up an employee ID and
+`employees.at(0)` selects the first row by position.
+
+```cpp
+csv::DataFrameOptions options;
+options.set_key_column("employee_id")
+       .set_duplicate_key_policy(csv::DataFrameOptions::DuplicateKeyPolicy::KEEP_FIRST);
+csv::DataFrame<int> employees("employees.csv", options);
+if (employees.contains(12345)) {
+    employees[12345]["salary"] = "95000";
+}
+```
+
+The default duplicate-key policy is `OVERWRITE`. Use `KEEP_FIRST` to retain
+the first row or `THROW` to report duplicates. To skip rows with missing or
+invalid key values, set `options.set_throw_on_missing_key(false)`.
+
+You can also supply a function that derives a key from multiple columns.
+Here a two-letter location code and an employee ID together identify a row.
+
+```cpp
+csv::CSVReader reader("employees.csv");
+csv::DataFrame<std::string> by_location(reader, [](const csv::CSVRow& row) {
+    return row["location_code"].get<std::string>() + row["employee_id"].get<std::string>();
+});
+auto department = by_location["NY12345"]["department"].get<std::string>();
+```
+
+`group_by()` returns row positions for each group. Read the current values
+through `at()` so edits are included in the totals.
+
+```cpp
+for (const auto& group : employees.group_by("department")) {
+    double total = 0;
+    for (auto index : group.second) {
+        total += employees.at(index)["salary"].get<double>();
+    }
+    std::cout << group.first << ' ' << total << '\n';
+}
+```
+
+To group by a computed value in C++11, pass a lambda with the frame's row type.
+
+```cpp
+auto salary_bands = employees.group_by([](csv::DataFrame<int>::row_type row) {
+    return row["salary"].get<double>() < 50000 ? 0 : 1;
+});
+```
+
 ## Two Common ETL Shapes
 
 ### 1. Read chunk -> build a batch `DataFrame` -> edit -> analyze
@@ -186,6 +238,11 @@ This is usually the shortest path for:
 - column summaries
 - frequency counts
 - per-column aggregation passes
+
+This example counts nonempty cells across the whole input. Each column keeps
+its own accumulator between batches.
+
+\snippet tests/test_data_frame_etl.cpp Chunked Column Summary
 
 ## Choosing Between `read_chunk()` and `chunk_parallel_apply()`
 
