@@ -1,44 +1,24 @@
 # Vince's CSV Parser
 [![CMake on Windows](https://github.com/vincentlaucsb/csv-parser/actions/workflows/cmake-multi-platform.yml/badge.svg)](https://github.com/vincentlaucsb/csv-parser/actions/workflows/cmake-multi-platform.yml) [![Memory and Thread Sanitizers](https://github.com/vincentlaucsb/csv-parser/actions/workflows/sanitizers.yml/badge.svg)](https://github.com/vincentlaucsb/csv-parser/actions/workflows/sanitizers.yml) [![codecov](https://codecov.io/gh/vincentlaucsb/csv-parser/graph/badge.svg?token=8gJtCOfP3d)](https://codecov.io/gh/vincentlaucsb/csv-parser)
 
-- [Vince's CSV Parser](#vinces-csv-parser)
-  - [Quick Start](#quick-start)
-    - [Streaming large files with iterators](#streaming-large-files-with-iterators)
-    - [Reading into a struct](#reading-into-a-struct)
-    - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
-  - [Motivation](#motivation)
-    - [Performance and Memory Requirements](#performance-and-memory-requirements)
-      - [Show me the numbers](#show-me-the-numbers)
-      - [Compared to other libraries](#compared-to-other-libraries)
-    - [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
-    - [Bug Reports](#bug-reports)
-  - [Documentation](#documentation)
-  - [Sponsors](#sponsors)
-  - [Related Projects](#related-projects)
-  - [Integration](#integration)
-    - [Threading Modes](#threading-modes)
-    - [Emscripten / WebAssembly](#emscripten--webassembly)
-    - [Single Header](#single-header)
-    - [CMake Instructions](#cmake-instructions)
-      - [Avoid cloning with FetchContent](#avoid-cloning-with-fetchcontent)
-    - [Bazel Instructions](#bazel-instructions)
-    - [Python Bindings](#python-bindings)
-  - [Features \& Examples](#features--examples)
-    - [Memory-Mapped I/O and Streams](#memory-mapped-io-and-streams)
-    - [Indexing by Column Names](#indexing-by-column-names)
-    - [Reading Into Typed Fields](#reading-into-typed-fields)
-    - [Numeric, Boolean, and Timestamp Conversions](#numeric-boolean-and-timestamp-conversions)
-    - [Converting to JSON](#converting-to-json)
-    - [Specifying the CSV Format](#specifying-the-csv-format)
-      - [Trimming Whitespace](#trimming-whitespace)
-      - [Handling Variable Numbers of Columns and Empty Rows](#handling-variable-numbers-of-columns-and-empty-rows)
-      - [Setting Column Names](#setting-column-names)
-    - [Parsing an In-Memory String](#parsing-an-in-memory-string)
-    - [DataFrames for Random Access and Editing](#dataframes-for-random-access-and-editing)
-    - [File-backed indexing and editing](#file-backed-indexing-and-editing)
-    - [Batch ETL](#batch-etl)
-    - [Writing CSV Files](#writing-csv-files)
-      - [C++20 Ranges: Efficient writing for `CSVRow`, `DataFrameRow`, and STL containers](#c20-ranges-efficient-writing-for-csvrow-dataframerow-and-stl-containers)
+I wanted a CSV library that was fast and reliable without forcing you into either:
+ * A 1990s C-style API
+ * A high-level wrapper that murders `malloc()` and your cache
+
+This library tries to be **fast for developers** and **fast for your computer**.
+
+- [Quick Start](#quick-start)
+  - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+  - [Reading into a struct](#reading-into-a-struct)
+  - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
+- [Performance and Memory Requirements](#performance-and-memory-requirements)
+- [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
+- [Bug Reports](#bug-reports)
+- [Documentation](#documentation)
+- [Sponsors](#sponsors)
+- [Related Projects](#related-projects)
+- [Integration](#integration)
+- [Features & Examples](#features--examples)
 
 ## Quick Start
 
@@ -144,14 +124,7 @@ std::vector<Trade> trades;
 reader.read_chunk(trades, trades.max_size());
 ```
 
-## Motivation
-I wanted a CSV library that was fast and reliable without forcing you into either:
- * A 1990s C-style API
- * A high-level wrapper that murders `malloc()` and your cache
-
-This library tries to be **fast for developers** and **fast for your computer**.
-
-### Performance and Memory Requirements
+## Performance and Memory Requirements
 This library combines SIMD-accelerated parsing, memory-mapped I/O, careful memory layout, minimal allocation, and parallel parsing to process large CSV files quickly, even when they exceed available RAM.
 
 Specifically, this library implements a speculative parallel parsing algorithm based on the approach described by Ge, Li,
@@ -159,18 +132,11 @@ Eilebrecht, Chandramouli, and Kossmann in "Speculative Distributed CSV Data
 Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
-#### Show me the numbers
-On my computer (12th Gen Intel(R) Core(TM) i5-12400 @ 2.50 GHz), this parser can read
- * a [1.4 GB Craigslist Used Vehicles Dataset](https://www.kaggle.com/austinreese/craigslist-carstrucks-data/version/7) in 0.48 seconds
- * a [2.9 GB Car Accidents Dataset](https://www.kaggle.com/sobhanmoosavi/us-accidents) in 2.2 seconds
- * an 11.3 GB tab-delimited metadata file in 12.36 seconds
+### Show me the numbers
+On modern consumer PCs, this is the fastest production-grade C++ library [as measured by our benchmarks](benchmarks/README.md).
 
-All benchmarks shown are warm cache runs to focus on parser/CPU performance rather than disk I/O variability.
-
-#### Compared to other libraries
-
-These graphs show median input throughput in decimal MB/s or GB/s on an Intel Core i5-12400
-(6 cores, 12 logical CPUs). Each label gives the reader's thread or worker count.
+These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
+(6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
 ![File to native structs. csv-parser with 12 workers leads at 531 MB/s.](docs/assets/file-to-native-structs.svg)
 
@@ -187,15 +153,7 @@ The memory column shows the median peak working set in MiB. [Checksum and memory
 Six libraries read the ID column from the same 1.45 GB Craigslist file and compute
 the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
-For broader comparison data, including ETL and round-trip workloads against
-`fast-cpp-csv-parser` and `rapidcsv`, see the
-[benchmark results](benchmarks/README.md). On modern desktop and laptop CPUs,
-this is likely one of the fastest general-purpose C++ CSV ETL libraries for
-realistic workloads. For "read once and discard" workflows, the speculative parallel
-memory-mapped I/O path overtakes `fast-cpp-csv-parser` with 2-4 threads, and
-the DataFrame benchmarks beat `rapidcsv` on edit and save workflows.
-
-### Fully RFC 4180-Compliant (and Beyond) Parser
+## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.
 
 Furthermore, this parser can:
@@ -209,7 +167,7 @@ By default:
  * ANSI/UTF-8 encoding is assumed, and UTF-8 byte-order marks (BOM) are automatically stripped
  * Files with UTF-16/32 BOMs are rejected with an error; run them through a transcoder first
 
-### Bug Reports
+## Bug Reports
 This CSV parser has:
  * An extensive Catch2 test suite
  * Tests of various CMake and non-CMake builds across g++, clang, MSVC, and MinGW
@@ -240,9 +198,9 @@ will fund continued maintenance and development of the project.
 
 ## Related Projects
 
-- [csvzall](https://github.com/vincentlaucsb/csvzall) uses csv-parser to filter and transform CSV files from the command line.
+- [csvzall](https://github.com/vincentlaucsb/csvzall) is a command-line tool built on csv-parser for transforming CSV files and loading them into SQLite or PostgreSQL.
 - [obsidian-csvzall](https://github.com/vincentlaucsb/obsidian-csvzall) brings csvzall into Obsidian so you can edit CSV files and chart data in your vault.
-- [svgplot](https://github.com/vincentlaucsb/svgplot) is the C++ plotting library that generates this README's [benchmark charts](#compared-to-other-libraries).
+- [svgplot](https://github.com/vincentlaucsb/svgplot) is the C++ plotting library that generates this README's [benchmark charts](#show-me-the-numbers).
 
 ## Integration
 While C++20 is recommended, C++11 is the minimum version required. This library makes extensive use of string views, and uses
