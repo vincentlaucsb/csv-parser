@@ -36,6 +36,7 @@ jobs:
             cxx_standard: 20
             flag: "-fsanitize=address -fno-omit-frame-pointer"
             name: "AddressSanitizer"
+            indexed_editor: 'ON'
           # Keep the two expensive suites on separate runners without reducing coverage.
           - sanitizer: thread
             cxx_standard: 20
@@ -78,6 +79,7 @@ jobs:
         cmake .. \
           -DCMAKE_BUILD_TYPE=Debug \
           -DCSV_CXX_STANDARD=${{ matrix.cxx_standard }} \
+          -DCSV_BUILD_INDEXED_EDITOR=${{ matrix.indexed_editor || 'OFF' }} \
           -DCMAKE_CXX_COMPILER=g++ \
           -DCMAKE_C_COMPILER=gcc \
           -DCMAKE_CXX_FLAGS="${{ matrix.flag }} -g" \

@@ -33,6 +33,15 @@ namespace csv {
          *  Parser populates fields, data, and parse_flags; main thread reads via CSVRow.
          */
         struct RawCSVData {
+            RawCSVData() = default;
+
+            /** Backing for bounded reads and synthesized rows. Grow directories
+             * as needed instead of reserving a parser-sized window. */
+            RawCSVData(size_t field_block_capacity, size_t quote_block_capacity)
+                : fields(field_block_capacity, 0),
+                  field_scalars(internals::PAGE_SIZE / sizeof(CSVFieldScalar), 0),
+                  quote_arena(quote_block_capacity) {}
+
             std::shared_ptr<void> _data = nullptr;
             csv::string_view data = "";
 

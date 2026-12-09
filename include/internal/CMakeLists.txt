@@ -9,7 +9,10 @@ target_sources(csv
 		csv_format.cpp
 		csv_exceptions.hpp
 		csv_error.hpp
+		csv_binding.hpp
+		reader_queue.hpp
 		parser/core.hpp
+		parser/bound_row.hpp
 		parser/driver.hpp
 		parser/driver.cpp
 		parser/guessing.cpp
@@ -50,9 +53,6 @@ if(CSV_NO_SIMD)
 	target_compile_definitions(csv PUBLIC CSV_NO_SIMD=1)
 endif()
 
-target_compile_definitions(csv PUBLIC
-	CLASSIFY_SCALAR_USE_STD_FLOAT_FROM_CHARS=$<BOOL:${CSV_HAS_STD_FLOATING_POINT_FROM_CHARS}>)
-
 if(CSV_ENABLE_THREADS)
 	target_compile_definitions(csv PUBLIC CSV_ENABLE_THREADS=1)
 	target_link_libraries(csv PRIVATE Threads::Threads)
@@ -73,8 +73,6 @@ get_target_property(_csv_sources csv SOURCES)
 target_sources(csv_no_simd PRIVATE ${_csv_sources})
 set_target_properties(csv_no_simd PROPERTIES LINKER_LANGUAGE CXX)
 target_compile_definitions(csv_no_simd PUBLIC CSV_NO_SIMD=1)
-target_compile_definitions(csv_no_simd PUBLIC
-	CLASSIFY_SCALAR_USE_STD_FLOAT_FROM_CHARS=$<BOOL:${CSV_HAS_STD_FLOATING_POINT_FROM_CHARS}>)
 if(CSV_ENABLE_THREADS)
 	target_compile_definitions(csv_no_simd PUBLIC CSV_ENABLE_THREADS=1)
 	target_link_libraries(csv_no_simd PRIVATE Threads::Threads)
@@ -85,5 +83,6 @@ target_include_directories(csv_no_simd INTERFACE ../)
 
 # PUBLIC options keep downstream headers and the compiled library in one mode.
 foreach(_csv_target csv csv_no_simd)
+    target_link_libraries(${_csv_target} PUBLIC csv_float_backend)
     csv_configure_exceptions(${_csv_target} PUBLIC)
 endforeach()

@@ -18,6 +18,10 @@ on:
     branches: [ "master" ]
     paths:
       - "include/**"
+      - "cmake/**"
+      - "tests/compatibility/fast_float/**"
+      - "third_party/fast_float/**"
+      - "tools/sync_fast_float.py"
       - "single_header.json"
       - "CMakeLists.txt"
       - ".github/actions/optimized-single-header/**"
@@ -27,6 +31,10 @@ on:
     branches: [ "master" ]
     paths:
       - "include/**"
+      - "cmake/**"
+      - "tests/compatibility/fast_float/**"
+      - "third_party/fast_float/**"
+      - "tools/sync_fast_float.py"
       - "single_header.json"
       - "CMakeLists.txt"
       - ".github/actions/optimized-single-header/**"
@@ -35,6 +43,41 @@ on:
   workflow_dispatch:
 
 jobs:
+  fast-float-consumer:
+    name: fast_float consumer (${{ matrix.provider }}, v${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - { provider: parent, major: 8, ref: dd77fb5e4c3339725775fd61e51034a5e5a55cbb } # v8.2.0
+          - { provider: parent, major: 9, ref: 7b546290044a3ad1f44ca7a36f42356048cc4f57 } # v9.0.0
+          - { provider: installed, major: 9, ref: 7b546290044a3ad1f44ca7a36f42356048cc4f57 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: fastfloat/fast_float
+          ref: ${{ matrix.ref }}
+          path: build/app-fast-float
+          persist-credentials: false
+      - name: Verify the bundled headers against the upstream pin
+        if: matrix.provider == 'parent' && matrix.major == 9
+        run: python3 tools/sync_fast_float.py build/app-fast-float --check
+      - name: Build application with its own fast_float
+        run: |
+          source_dir="$PWD/build/app-fast-float"
+          provider="-DAPP_FAST_FLOAT_SOURCE=$source_dir"
+          if [[ "${{ matrix.provider }}" == installed ]]; then
+            cmake -S "$source_dir" -B build/ff-install -DCMAKE_INSTALL_PREFIX="$PWD/build/prefix"
+            cmake --install build/ff-install
+            provider="-DCMAKE_PREFIX_PATH=$PWD/build/prefix"
+          fi
+          cmake -S tests/compatibility/fast_float -B build/consumer -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=11 \
+            -DAPP_FAST_FLOAT_MAJOR=${{ matrix.major }} "$provider"
+          cmake --build build/consumer --target app_first csv_first
+          ctest --test-dir build/consumer --output-on-failure --no-tests=error
+
   header-distribution:
     uses: ./.github/workflows/optimized-single-header.yml
 

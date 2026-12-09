@@ -9,12 +9,18 @@ Subsystem deep-dive:
 - include/internal/THREADSAFE_DEQUE_DESIGN.md
 
 Operational/testing guidance:
-- AGENTS.md
+- [AGENTS.md](AGENTS.md), including [README writing guidance](AGENTS.md#readme-guidance)
 - tests/AGENTS.md
 - include/external/AGENTS.md — upstream-first rule for the vendored header
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation
 
 Notes:
+- Ordinary rows and bound records share source-window scheduling, batch handoff, and the [reader input budget](AGENTS.md#threading-worker--10mb-chunks).
+  The persistent coordinator parses a full window on demand. The default window size scales with the parser worker count. An explicit chunk size sets the total for the reader.
+- The protected DFA switch in `include/internal/parser/core.hpp` owns byte-level transitions. See [the agent guidance](AGENTS.md#protected-parser-dfa-loop) for its bug-fix-only rule.
+- The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
+- The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
+- [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
 - Internal architecture content lives under include/internal to stay close to implementation.
 - Detailed file map, parser data flow, and component relationship diagrams are maintained in include/internal/ARCHITECTURE.md.
 - Unicode BOM ownership and source-offset invariants are maintained in include/internal/ARCHITECTURE.md.

@@ -70,9 +70,14 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 
 ### Parsing core
 
-- CSVParserCore
-  - Templated, non-virtual byte parser core in parser/core.hpp.
-  - Owns DFA state, field/row construction, and concrete row-sink emission.
+- CSVScanner and CSVParserCore
+  - The byte scanner owns DFA state, physical field count, and record offsets.
+    It reports completed fields and records to a compile-time output policy.
+    Keep the tested byte transitions in the switch. The [DFA maintenance rule](../../AGENTS.md#protected-parser-dfa-loop)
+    applies across serial and speculative reads.
+  - CSVParserCore uses the row output policy to build CSVRow views. The bound
+    output policy stages typed values for selected fields as the scanner
+    completes them.
   - Receives source windows after leading BOM handling by the orchestrator.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
@@ -90,7 +95,8 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Compatibility include for speculative chunk helpers.
 
 - speculative/chunks.hpp
-  - Row-fragment repair primitives and chunk parser shell used by speculative parsing.
+  - Chunk results carry an output-specific batch and raw prefix/suffix fragments.
+    Corrected chunks and assembled records use the same parser as worker output.
 
 - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp
   - Speculative scanner, row-fragment validation/repair, and optional threaded chunk parser.
@@ -98,7 +104,11 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Compiled out when `CSV_ENABLE_THREADS=0`.
 
 - parser/orchestrator.hpp
-  - Chooses serial CSVParserCore parsing or speculative parallel parsing for a byte window.
+  - Chooses serial or speculative execution from the same format and window
+    criteria for ordinary and bound records. Speculative workers fill their
+    existing chunk vectors with the requested record type. Validation and
+    repair precede transfer of each vector into the shared queue implementation.
+    Only the caller commits a validated record to its destination variables.
   - Owns Unicode BOM handling: scans the first source window once, rejects UTF-16/UTF-32,
     and hands parsers a BOM-free view while reporting completed prefixes in source bytes.
 
@@ -212,6 +222,43 @@ Operationally:
    `ThreadSafeDeque<CSVRow>` internally; replacing it with `SingleThreadDeque`
    would be a small optimization, not a semantic difference.
 
+### Bound reads
+
+The reader resolves the CSV format before configuring a binding. Named
+selectors resolve against the reader's column names. Positional selectors
+address zero-based physical columns. Both consume the same data records as
+ordinary reads, including the first record when configured with `no_header()`.
+
+A bound read stages only selected fields and applies the reader's row-width
+policy. The caller's destinations are updated in binding argument order after
+validation and conversion succeed.
+
+Background reads publish batches through `ReaderQueue<T>`. For bound reads,
+`T` holds the selected fields. The worker uses a reader-owned conversion plan
+to stage records independently of the binding and caller destinations. A staged
+record owns its selected text and carries its source offset and raw length.
+Serial bound reads stage one record at a time while borrowing the source
+driver's active input window. Files and streams both retain the input window
+until its queued records have drained. A mode switch resumes at the first
+unread record's offset in those bytes. A width error uses that same span.
+
+Direct typed reads retain the latest record mapping on `CSVReader` and share
+the bound-read machinery and active queue. The mapping stores member pointers
+and publishes into the destination supplied with each call. Typed iterators
+use direct typed reads and consume the same cursor. Reader-owned storage for
+published views lets them survive mapping changes until the next successful
+direct typed read. Typed postfix increment uses a second publication slot to
+keep the previous record's text alive through the advance. Slots are swapped
+only after conversion succeeds, so failure and EOF preserve the published text.
+
+Typed `read_chunk` uses that same mapping and worker-produced staged record.
+The consumer detaches a batch through the same queue used by ordinary row
+chunks. It checks width and conversion errors in stream order, publishes the
+mapped members into a fresh record, and appends it to the caller's vector
+with `push_back`. The vector controls its own growth. A partial batch leaves
+the cursor at the first unread record, including when the caller switches
+back to an ordinary row or a different mapping.
+
 ## 4. Key Invariants
 
 ### Internal folders map to internal namespaces
@@ -224,7 +271,18 @@ helpers live in `include/internal/speculative/` and
 
 ### Chunk boundary integrity
 
-Fields spanning chunk boundaries must not be split/corrupted.
+The default source window uses 10,000,000 bytes per parser worker. Setting
+`chunk_size()` explicitly fixes the total window size. Speculative workers parse
+adjacent slices of that window and repair cross-slice records by extending a
+view into the same input. File readers remap from the first incomplete record.
+Stream readers retain that tail, move it to the start of a reusable buffer when
+no rows still refer to it, and fill the remaining space directly from the
+stream. An unknown-length stream starts with 10 MB demand windows under the
+automatic policy. The window can grow to fit a long record or use the full
+worker budget once the stream reaches the speculative parsing threshold.
+A buffer still shared with caller-held rows remains immutable. If a
+full window cannot complete a record, the stream checks for EOF to distinguish
+an exact-fit final record from a record exceeding the budget.
 
 ### Path parity
 
@@ -249,6 +307,14 @@ records may be discarded while searching. The source-exhaustion flag in
 checks in `check_for_rows()` and `initial_read()` occur only after
 `CSVReadScheduler` has joined. Preserve that ownership and join ordering instead
 of exposing the flag to an unsynchronized observer.
+
+Ordinary and bound reads share the queue handoff and scheduling policy. A threaded
+reader starts one coordinator on its first asynchronous request. The coordinator
+sleeps between requests, and the reader waits for its current task before
+inspecting source state. On demand, the coordinator fills or maps a full input
+window and uses the existing speculative worker pool to parse it. Public row counts
+advance on consumption, and worker failures surface after earlier rows. See
+[ThreadSafeDeque synchronization](THREADSAFE_DEQUE_DESIGN.md).
 
 Speculative diagnostics have a stronger snapshot requirement. The worker merges
 seven cumulative counters after a speculative window, while the consumer may
@@ -284,9 +350,11 @@ speculative chunks carry no BOM state. Format guessing separately checks and
 strips the leading BOM once per `guess_format()` call, before scoring delimiter
 candidates.
 
-Both adapters' first windows include their pre-read head buffer, up to 500KB;
-the stream adapter may append more bytes before parsing. A first window too
-short to classify a BOM therefore occurs only at end of input.
+Both adapters use the pre-read preview of up to 500KB to check for a BOM and
+parse the header. The stream adapter keeps any unread preview bytes for the
+first full data window. It reads beyond the preview during construction if
+the selected header is incomplete. A preview too short to classify a BOM
+occurs only at end of input.
 
 Source adapters advance in original source bytes while parsers receive
 `chunk.substr(skip)` at `base_offset + skip`:
@@ -297,9 +365,9 @@ Source adapters advance in original source bytes while parsers receive
 - `CSVParseWindowResult::complete_prefix_length` includes the skipped bytes,
   also reported as `skipped_prefix_length`. Mmap re-reads and stream leftovers
   must begin after this prefix, even when the window completed no row.
-- Mmap head-window fallback uses `completed_row()` rather than position
-  arithmetic: skipping a BOM advances the source position without completing
-  a row. A BOM-only source emits no row and still consumes the BOM.
+- Preview fallback uses `completed_row()` to distinguish parsed records from
+  source bytes consumed by BOM handling. A BOM-only source still consumes the
+  BOM and emits zero rows.
 
 Regression coverage lives in `tests/test_read_csv.cpp` (`[read_unicode_bom]`)
 for both adapters, guessed/explicit formats, encoding rejection, tiny inputs,

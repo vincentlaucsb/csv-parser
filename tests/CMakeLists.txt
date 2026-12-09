@@ -1,3 +1,8 @@
+add_test(NAME csv_parser_dfa_loop
+    COMMAND "${CMAKE_COMMAND}"
+        "-DCSV_PARSER_CORE=${CSV_INCLUDE_DIR}internal/parser/core.hpp"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_parser_dfa_loop.cmake")
+
 include(FetchContent)
 
 FetchContent_Declare(
@@ -43,6 +48,7 @@ if(CMAKE_CXX_STANDARD LESS 14)
     add_library(csv_catch_cxx14 STATIC ${_csv_catch_sources})
     set_target_properties(csv_catch_cxx14 PROPERTIES CXX_STANDARD 14)
     target_include_directories(csv_catch_cxx14 PUBLIC "${CSV_INCLUDE_DIR}")
+    target_link_libraries(csv_catch_cxx14 PUBLIC csv_float_backend)
     target_compile_definitions(csv_catch_cxx14 PUBLIC
         $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_DEFINITIONS>)
     target_compile_options(csv_catch_cxx14 PUBLIC
@@ -120,6 +126,7 @@ add_test(NAME csv_error_api_smoke COMMAND csv_error_api_smoke)
 # Category suites run their checked cases in both compiler modes. Exception-only
 # cases in these files remain guarded; additional legacy-only files follow below.
 add_csv_parser_test_target(csv_test
+    test_bound_reads.cpp
     test_csv_field.cpp
     test_csv_format.cpp
     test_csv_row.cpp
@@ -160,6 +167,13 @@ endif()
 add_csv_parser_test_target(csv_write_test
     test_write_csv.cpp
 )
+
+# Catch2 requires C++14. Build the add-on in C++11 jobs as well, and link
+# its runtime tests where Catch2 can use the same standard as the library.
+if(TARGET csv_indexed AND CMAKE_CXX_STANDARD GREATER_EQUAL 14)
+    add_csv_parser_test_target(csv_indexed_test test_indexed_csv.cpp)
+    target_link_libraries(csv_indexed_test csv_indexed)
+endif()
 
 add_csv_parser_test_target(data_frame_test
     test_data_frame.cpp

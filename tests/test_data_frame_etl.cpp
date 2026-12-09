@@ -128,6 +128,7 @@ TEST_CASE("DataFrame ETL: chunk_parallel_apply uses the common path", "[data_fra
     auto input = make_people_stream();
     CSVReader reader(input);
 
+    //! [Chunked Column Summary]
     struct ColumnSummary {
         std::string first_value;
         size_t non_empty = 0;
@@ -150,6 +151,7 @@ TEST_CASE("DataFrame ETL: chunk_parallel_apply uses the common path", "[data_fra
         },
         2
     );
+    //! [Chunked Column Summary]
 
     REQUIRE(summaries.size() == 3);
     REQUIRE(summaries[0].first_value == "1");
@@ -631,7 +633,7 @@ using namespace csv_test::explicit_errors;
 
 TEST_CASE("Type inference stops after the first failed batch", "[explicit_errors][chunk_boundary]") {
     // A short KEEP row must fail inference before consuming the remaining
-    // 500K-row source, including when a worker prefetched later windows.
+    // 500K-row source, including when a worker has parsed more resident rows.
     const std::string& filename = large_csv(false, true);
     CSVFormat format;
     format.header_row(0).variable_columns(VariableColumnPolicy::KEEP);
@@ -672,4 +674,92 @@ TEST_CASE("Checked reads reject zero chunks without consuming rows", "[explicit_
     REQUIRE(try_chunk_parallel_apply(*reader, states, count, error, 1));
     REQUIRE_FALSE(error);
     REQUIRE(states == std::vector<size_t>{1, 1});
+}
+
+TEST_CASE("Failed chunk processing leaves later rows available", "[etl][source_budget]") {
+    const size_t first_id = 1000000;
+    const size_t row_bytes = 32;
+    const size_t chunk_bytes = 1024 * 1024;
+    const std::string header = "id,note\n";
+    const std::string note = "abcdefghijklmnopqrstuvw";
+    static csv_test::GeneratedFile fixture("tests/data/fake_data/interrupted_chunk_callback.csv");
+    const auto& filename = fixture.path([&](std::ostream& out) {
+        out << header;
+        for (size_t i = 0; i < large_row_count; ++i) out << first_id + i << ',' << note << '\n';
+    });
+    CSVFormat format = large_format(true);
+    format.speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+    CSVError error;
+    REQUIRE(format.try_chunk_size(chunk_bytes, error));
+    // Leave unread rows in the first data window when the callback fails.
+    const size_t preview_rows = (internals::CSV_HEAD_PREVIEW_SIZE - header.size()) / row_bytes;
+    const size_t skipped = preview_rows + chunk_bytes / 2 / row_bytes;
+    const size_t batch_size = 32;
+    const auto validate = [&](CSVReader& reader, std::ifstream* source) {
+        std::vector<CSVRow> rows;
+        REQUIRE(reader.try_read_chunk(rows, skipped, error));
+        DataFrameExecutor executor(2);
+#if CSV_EXCEPTIONS_ENABLED
+        std::vector<size_t> states(2);
+        struct InterruptedBatch {};
+        const auto fail_batch = [](const DataFrameColumn<std::string>& column, size_t&) {
+            if (column.index() == 0) throw InterruptedBatch{};
+        };
+        REQUIRE_THROWS_AS(try_chunk_parallel_apply(reader, executor, states, fail_batch,
+            error, batch_size), InterruptedBatch);
+#else
+        std::vector<size_t> states(1);
+        const auto count = [](const DataFrameColumn<std::string>&, size_t&) {};
+        REQUIRE_FALSE(try_chunk_parallel_apply(reader, executor, states, count, error, batch_size));
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+#endif
+        const size_t consumed = skipped + batch_size;
+        REQUIRE(reader.n_rows() == consumed);
+
+        // Moving synchronizes the reader before checking the stream position.
+        CSVReader moved(std::move(reader));
+        if (source) {
+            CHECK(source->tellg() == std::streampos(static_cast<std::streamoff>(header.size() + chunk_bytes)));
+        }
+        REQUIRE(moved.try_has_next_row(error));
+        REQUIRE_FALSE(error);
+        CHECK(moved.n_rows() == consumed);
+        size_t first = 0;
+        std::string second;
+        auto binding = moved.try_bind_columns(error, column(0, first), column(1, second));
+        REQUIRE_FALSE(error);
+        REQUIRE(moved.try_read_row(binding, error));
+        CHECK(first == first_id + consumed);
+        CHECK(second == note);
+
+        size_t expected = consumed + 1;
+        while (moved.try_read_chunk(rows, 5000, error)) {
+            for (const auto& row : rows) {
+                size_t value = 0;
+                CSVError field_error;
+                const auto field = row.try_field(0, field_error);
+                if (field_error || !field.try_get(value) || value != first_id + expected) {
+                    CAPTURE(value, expected);
+                    FAIL("The resumed reader must return every record in order");
+                }
+                ++expected;
+            }
+        }
+        REQUIRE_FALSE(error);
+        CHECK(expected == large_row_count);
+        CHECK(moved.n_rows() == large_row_count);
+    };
+#ifndef __EMSCRIPTEN__
+    SECTION("Memory-mapped file") {
+        auto reader = CSVReader::try_open(filename, error, format);
+        REQUIRE(reader);
+        validate(*reader, nullptr);
+    }
+#endif
+    SECTION("Stream") {
+        std::ifstream input(filename, std::ios::binary);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader, &input);
+    }
 }

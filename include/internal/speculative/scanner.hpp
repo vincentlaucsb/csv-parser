@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../parser/driver.hpp"
+#include "../parser/core.hpp"
 #include "diagnostics.hpp"
 
 #include <cmath>

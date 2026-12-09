@@ -16,7 +16,7 @@ endforeach()
 add_library(csv_fuzz_parser STATIC ${_absolute_sources})
 target_include_directories(csv_fuzz_parser PUBLIC ${CSV_INCLUDE_DIR} ${CSV_TEST_DIR})
 target_compile_features(csv_fuzz_parser PUBLIC cxx_std_20)
-# Mirror the shipped library's configuration (SIMD, threads, float parsing,
+# Mirror the shipped library's configuration (SIMD, threads,
 # exception mode) instead of restating it, so new csv settings reach the fuzzers.
 foreach(_property COMPILE_DEFINITIONS COMPILE_OPTIONS
                   INTERFACE_COMPILE_DEFINITIONS INTERFACE_COMPILE_OPTIONS)
@@ -26,7 +26,7 @@ foreach(_property COMPILE_DEFINITIONS COMPILE_OPTIONS
   endif()
 endforeach()
 find_package(Threads REQUIRED)
-target_link_libraries(csv_fuzz_parser PUBLIC Threads::Threads)
+target_link_libraries(csv_fuzz_parser PUBLIC Threads::Threads csv_float_backend)
 # Compile parser implementation AND template/header code with coverage and sanitizers.
 target_compile_options(csv_fuzz_parser PUBLIC -g -O1 -fno-omit-frame-pointer
   -fsanitize=${CSV_FUZZ_SANITIZER})

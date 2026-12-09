@@ -1,0 +1,44 @@
+# Collecting mapped records into a vector
+
+On the 2.186 GB quoted fixture, both methods read all 25 million records
+into a single vector. Each element retains a decoded string, an integer and
+a double. The iterator case constructs the vector from move iterators over
+`rows<T>()`. The chunk case calls `read_chunk(out, out.max_size())` once on
+the same reader configuration. Neither case reserves using the known row
+count. Timing includes file open and reader teardown. Vector destruction and
+the independent ordered checksum are outside the timed region.
+
+| Workers | Previous iterator (s) | Current iterator (s) | Typed chunk (s) | Typed chunk (GB/s) | Gain vs. current iterator |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 9.461 | 10.177 | 9.722 | 0.225 | +4.7% |
+| 4 | 5.236 | 5.291 | 4.785 | 0.457 | +10.6% |
+| 8 | 4.444 | 4.696 | 4.246 | 0.515 | +10.6% |
+| 12 | 3.814 | 3.998 | 3.700 | 0.591 | +8.0% |
+
+These are warm-cache wall-clock medians on an Intel Core i5-12400, using
+MSVC 19.51, C++20 Release/AVX2 and Google Benchmark 1.8.5. The candidate
+used seven randomly interleaved repetitions at each worker count for each
+method. The previous iterator used five repetitions on commit `8097c28b`
+in two runs bracketing the candidate. The percentage compares methods in
+the same executable. The reader used the default 10 MB per worker and
+read-ahead off. Each independent validation returned the ordered checksum
+`2409521572366396405`. Single-threaded validation reported zero speculative
+chunks and parallel validation reported 219. [Raw measurements and build metadata](results/25000000_rows/quoted/native_structs_read_chunk.json)
+
+The initial single-thread iterator median was 7.6% slower than the previous
+commit. In a follow-up targeting only that iterator, five pairs of fresh
+processes alternated the old and new binaries. Medians were 9.543 s before
+and 9.084 s after, and the current build finished first in three pairs.
+The initial serial regression did not reproduce.
+
+Use the quoted input from the [file-to-native-struct benchmark](../../comparisons/native_structs/README.md#reproduce-the-google-benchmark-run).
+The PowerShell commands build only the csv-parser variant and run both methods
+at all four worker counts.
+
+```powershell
+cmake -S benchmarks -B build/internal-bench -DCSV_BENCH_INTERNAL_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/internal-bench --config Release --target csv_parser_multi_pass_bench
+$exe = "build/internal-bench/Release/csv_parser_multi_pass_bench.exe"
+& $exe '--benchmark_filter=BM_csv_parser_collect_trade(_chunk)?_8col/(1|4|8|12)/real_time$' `
+    --benchmark_min_time=1x --benchmark_repetitions=7 --benchmark_enable_random_interleaving=true $file
+```

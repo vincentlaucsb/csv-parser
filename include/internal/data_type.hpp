@@ -33,60 +33,49 @@ namespace csv {
     namespace internals {
         /** Cached scalar classification and parsed value for one CSV field. */
         struct CSVFieldScalar {
+            constexpr CSVFieldScalar() noexcept : floating(0) {}
+
             DataType type = DataType::UNKNOWN;
-            std::int64_t integer = 0;
-            long double floating = 0;
-            std::uint64_t timestamp = 0;
-            bool boolean = false;
+            // Both the classifier and custom decimal parser produce double.
+            union {
+                std::int64_t integer;
+                double floating;
+                std::uint64_t timestamp;
+                bool boolean;
+            };
+
+            template<classify_scalar::ScalarKind Kind>
+            void set(std::int64_t parsed) noexcept { integer = parsed; }
+
+            template<classify_scalar::ScalarKind Kind>
+            void set(double parsed) noexcept { floating = parsed; }
+
+            template<classify_scalar::ScalarKind Kind>
+            void set(bool parsed) noexcept { boolean = parsed; }
+
+            template<classify_scalar::ScalarKind Kind>
+            void set(std::uint64_t parsed) noexcept { timestamp = parsed; }
         };
 
-        struct CSVFieldScalarOutput {
-            CSVFieldScalar& value;
+        using CSVNumericPolicy = classify_scalar::builtin_numeric_policy<'.', false>;
+        using CSVFieldPolicyPack = classify_scalar::policy_pack<
+            CSVNumericPolicy,
+            classify_scalar::builtin_timestamp_policy,
+            classify_scalar::builtin_bool_policy>;
 
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<
-                Kind == classify_scalar::scalar_int8
-                || Kind == classify_scalar::scalar_int16
-                || Kind == classify_scalar::scalar_int32
-                || Kind == classify_scalar::scalar_int64,
-                void>::type set(std::int64_t parsed) const noexcept {
-                value.integer = parsed;
-            }
+        template<class Output, class Policy = CSVFieldPolicyPack>
+        inline DataType classify_field_span(csv::string_view in, Output output, Policy policy = {}) noexcept {
+            if (in.empty())
+                return DataType::CSV_NULL;
 
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<Kind == classify_scalar::scalar_float, void>::type set(long double parsed) const noexcept {
-                value.floating = parsed;
-            }
-
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<Kind == classify_scalar::scalar_bool, void>::type set(bool parsed) const noexcept {
-                value.boolean = parsed;
-            }
-
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<Kind == classify_scalar::scalar_timestamp, void>::type set(std::uint64_t parsed) const noexcept {
-                value.timestamp = parsed;
-            }
-        };
+            const char* first = in.data();
+            return classify_scalar::classify_scalar<DataType, true, Output>(
+                first, first + in.size(), output, policy);
+        }
 
         inline CSVFieldScalar classify_field_scalar(csv::string_view in) {
             CSVFieldScalar scalar;
-            if (in.empty()) {
-                scalar.type = DataType::CSV_NULL;
-                return scalar;
-            }
-
-            const char* first = in.data();
-            const char* last = first + in.size();
-            typedef classify_scalar::policy_pack<
-                classify_scalar::builtin_numeric_policy<'.', false>,
-                classify_scalar::builtin_timestamp_policy,
-                classify_scalar::builtin_bool_policy
-            > csv_field_policy_pack;
-
-            scalar.type = classify_scalar::classify_scalar<
-                DataType,
-                true>(first, last, CSVFieldScalarOutput{ scalar }, csv_field_policy_pack());
+            scalar.type = classify_field_span<CSVFieldScalar&>(in, scalar);
             return scalar;
         }
 
@@ -96,20 +85,7 @@ namespace csv {
 
         /** Classify values using the CSVField scalar policy without materializing parsed output. */
         inline DataType data_type(csv::string_view in) {
-            if (in.empty())
-                return DataType::CSV_NULL;
-
-            const char* first = in.data();
-            const char* last = first + in.size();
-            typedef classify_scalar::policy_pack<
-                classify_scalar::builtin_numeric_policy<'.', false>,
-                classify_scalar::builtin_timestamp_policy,
-                classify_scalar::builtin_bool_policy
-            > csv_field_policy_pack;
-
-            return classify_scalar::classify_scalar<
-                DataType,
-                true>(first, last, classify_scalar::classify_only_output(), csv_field_policy_pack());
+            return classify_field_span(in, classify_scalar::classify_only_output());
         }
     }
 }

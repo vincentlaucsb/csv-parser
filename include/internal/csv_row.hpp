@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <string>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -39,10 +40,10 @@
 #include "raw_csv_data.hpp"
 
 namespace csv {
+    template<class... T> class CSVBinding;
+
     namespace internals {
-        template<typename RowSink, typename ParsePolicy, typename FieldPolicy, typename RowPolicy>
-        class CSVParserCore;
-        struct CSVRowRowPolicy;
+        template<typename, bool, typename, bool> class CSVRowOutput;
         namespace parser {
             class CSVParserDriverBase;
         }
@@ -58,6 +59,142 @@ namespace csv {
             "Attempted to convert a floating point value to an integral type.";
         static const std::string ERROR_NEG_TO_UNSIGNED = "Negative numbers cannot be converted to unsigned types.";
     
+        inline bool scalar_is_integer(DataType type) noexcept {
+            return type >= DataType::CSV_INT8 && type <= DataType::CSV_INT64;
+        }
+
+        template<typename T>
+        CSVConversionError assign_scalar(std::int64_t parsed, T& out) noexcept {
+            IF_CONSTEXPR(std::is_unsigned<T>::value) {
+                if (parsed < 0)
+                    return CSVConversionError::NegativeToUnsigned;
+            }
+
+            // Compare in the integer domain so rounding cannot hide a range error.
+            IF_CONSTEXPR(std::numeric_limits<T>::is_integer &&
+                std::numeric_limits<T>::digits < std::numeric_limits<std::int64_t>::digits) {
+                if (parsed < static_cast<std::int64_t>((std::numeric_limits<T>::min)())
+                    || parsed > static_cast<std::int64_t>((std::numeric_limits<T>::max)()))
+                    return CSVConversionError::Overflow;
+            }
+            out = static_cast<T>(parsed);
+            return CSVConversionError::None;
+        }
+
+        template<typename T>
+        typename std::enable_if<std::is_integral<T>::value, CSVConversionError>::type
+        assign_scalar(double, T&) noexcept {
+            return CSVConversionError::FloatToInt;
+        }
+
+        template<typename T>
+        typename std::enable_if<!std::is_integral<T>::value, CSVConversionError>::type
+        assign_scalar(double parsed, T& out) noexcept {
+            out = static_cast<T>(parsed);
+            return CSVConversionError::None;
+        }
+
+        inline CSVConversionError assign_scalar(bool parsed, bool& out) noexcept {
+            out = parsed;
+            return CSVConversionError::None;
+        }
+
+        template<typename Rep, typename Period>
+        CSVConversionError assign_scalar(std::uint64_t parsed, std::chrono::duration<Rep, Period>& out) noexcept {
+            out = std::chrono::duration_cast<std::chrono::duration<Rep, Period>>(
+                std::chrono::milliseconds(parsed));
+            return CSVConversionError::None;
+        }
+
+        template<typename Duration>
+        CSVConversionError assign_scalar(
+            std::uint64_t parsed, std::chrono::time_point<std::chrono::system_clock, Duration>& out) noexcept {
+            Duration duration{};
+            assign_scalar(parsed, duration);
+            out = std::chrono::time_point<std::chrono::system_clock, Duration>(duration);
+            return CSVConversionError::None;
+        }
+
+        // A classified bigint has no parsed payload. The long double overload preserves its cached zero.
+        template<typename T>
+        CSVConversionError assign_bigint(double, T&) noexcept {
+            return CSVConversionError::Overflow;
+        }
+
+        inline CSVConversionError assign_bigint(double parsed, long double& out) noexcept {
+            return assign_scalar(parsed, out);
+        }
+
+        template<typename T>
+        CSVConversionError convert_scalar(const CSVFieldScalar& value, T& out) noexcept {
+            if (scalar_is_integer(value.type))
+                return assign_scalar(value.integer, out);
+            if (value.type == DataType::CSV_DOUBLE)
+                return assign_scalar(value.floating, out);
+            if (value.type == DataType::CSV_BIGINT)
+                return assign_bigint(value.floating, out);
+            return CSVConversionError::NotANumber;
+        }
+
+        inline CSVConversionError convert_scalar(const CSVFieldScalar& value, bool& out) noexcept {
+            return value.type == DataType::CSV_BOOL
+                ? assign_scalar(value.boolean, out) : CSVConversionError::NotANumber;
+        }
+
+        template<typename Rep, typename Period>
+        CSVConversionError convert_scalar(
+            const CSVFieldScalar& value, std::chrono::duration<Rep, Period>& out) noexcept {
+            return value.type == DataType::CSV_TIMESTAMP
+                ? assign_scalar(value.timestamp, out) : CSVConversionError::NotANumber;
+        }
+
+        template<typename Duration>
+        CSVConversionError convert_scalar(
+            const CSVFieldScalar& value, std::chrono::time_point<std::chrono::system_clock, Duration>& out) noexcept {
+            return value.type == DataType::CSV_TIMESTAMP
+                ? assign_scalar(value.timestamp, out) : CSVConversionError::NotANumber;
+        }
+
+        template<typename T>
+        struct CSVTypedOutput {
+            T& out;
+            CSVConversionError& error;
+
+            template<classify_scalar::ScalarKind Kind, class Parsed>
+            void set(Parsed parsed) const noexcept {
+                error = assign_scalar(parsed, out);
+            }
+        };
+
+        template<class Policy, typename T>
+        CSVConversionError convert_field_span_with_policy(csv::string_view text, T& out) noexcept {
+            // The classifier supplies a value only when it recognizes a scalar.
+            CSVConversionError error = CSVConversionError::NotANumber;
+            const auto type = classify_field_span(text, CSVTypedOutput<T>{ out, error },
+                classify_scalar::policy_pack<Policy>{});
+            return type == DataType::CSV_BIGINT ? assign_bigint(0, out) : error;
+        }
+
+        template<typename T>
+        CSVConversionError convert_field_span(csv::string_view text, T& out) noexcept {
+            return convert_field_span_with_policy<CSVNumericPolicy>(text, out);
+        }
+
+        inline CSVConversionError convert_field_span(csv::string_view text, bool& out) noexcept {
+            return convert_field_span_with_policy<classify_scalar::builtin_bool_policy>(text, out);
+        }
+
+        template<typename Rep, typename Period>
+        CSVConversionError convert_field_span(csv::string_view text, std::chrono::duration<Rep, Period>& out) noexcept {
+            return convert_field_span_with_policy<classify_scalar::builtin_timestamp_policy>(text, out);
+        }
+
+        template<typename Duration>
+        CSVConversionError convert_field_span(
+            csv::string_view text, std::chrono::time_point<std::chrono::system_clock, Duration>& out) noexcept {
+            return convert_field_span_with_policy<classify_scalar::builtin_timestamp_policy>(text, out);
+        }
+
         // Applied when CSVRow exposes a field view with configured whitespace trimming.
         csv::string_view get_trimmed(csv::string_view sv, const WhitespaceMap& ws_flags) noexcept;
     }
@@ -78,29 +215,7 @@ namespace csv {
             : sv(_sv.data() ? _sv : csv::string_view("")) {}
 
         CSVField(csv::string_view _sv, const internals::CSVFieldScalar& scalar) noexcept
-            : sv(_sv.data() ? _sv : csv::string_view("")),
-              type_(scalar.type) {
-            switch (scalar.type) {
-            case DataType::CSV_INT8:
-            case DataType::CSV_INT16:
-            case DataType::CSV_INT32:
-            case DataType::CSV_INT64:
-                this->value_.integer = scalar.integer;
-                break;
-            case DataType::CSV_DOUBLE:
-            case DataType::CSV_BIGINT:
-                this->value_.floating = scalar.floating;
-                break;
-            case DataType::CSV_TIMESTAMP:
-                this->value_.timestamp = scalar.timestamp;
-                break;
-            case DataType::CSV_BOOL:
-                this->value_.boolean = scalar.boolean;
-                break;
-            default:
-                break;
-            }
-        }
+            : value_(scalar), sv(_sv.data() ? _sv : csv::string_view("")) {}
 
         operator csv::string_view() const noexcept {
             return this->sv;
@@ -306,7 +421,7 @@ namespace csv {
                 "T should be a numeric value.");
 
             this->get_value();
-            if (this->type_ < DataType::CSV_INT8 || this->type_ > DataType::CSV_DOUBLE || this->type_ == DataType::CSV_BIGINT) {
+            if (value_.type < DataType::CSV_INT8 || value_.type > DataType::CSV_DOUBLE || value_.type == DataType::CSV_BIGINT) {
                 return false;
             }
 
@@ -344,86 +459,19 @@ namespace csv {
         /** Return the type of the underlying CSV data */
         inline DataType type() const noexcept {
             this->get_value();
-            return type_;
+            return value_.type;
         }
 
     private:
-        // GCC emits a psABI note for by-value APIs involving unions with long double.
-        // This is a workaround to keep the logs clean without sacrificing the benefits of a union on other compilers.
-        // Give only GCC users the struct tax so normal builds and strict CI logs stay quiet.
-#if defined(__GNUC__) && !defined(__clang__)
-        struct FieldValue {
-            constexpr FieldValue() noexcept
-                : integer(0), floating(0), timestamp(0), boolean(false) {}
-
-            std::int64_t integer;
-            long double floating;
-            std::uint64_t timestamp;
-            bool boolean;
-        };
-#else
-        union FieldValue {
-            constexpr FieldValue() noexcept : floating(0) {}
-
-            std::int64_t integer;
-            long double floating;
-            std::uint64_t timestamp;
-            bool boolean;
-        };
-#endif
-
-        struct FieldValueOutput {
-            FieldValue& value;
-
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<
-                Kind == classify_scalar::scalar_int8
-                || Kind == classify_scalar::scalar_int16
-                || Kind == classify_scalar::scalar_int32
-                || Kind == classify_scalar::scalar_int64,
-                void>::type set(std::int64_t parsed) const noexcept {
-                value.integer = parsed;
-            }
-
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<Kind == classify_scalar::scalar_float, void>::type set(long double parsed) const noexcept {
-                value.floating = parsed;
-            }
-
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<Kind == classify_scalar::scalar_bool, void>::type set(bool parsed) const noexcept {
-                value.boolean = parsed;
-            }
-
-            template<classify_scalar::ScalarKind Kind>
-            typename std::enable_if<Kind == classify_scalar::scalar_timestamp, void>::type set(std::uint64_t parsed) const noexcept {
-                value.timestamp = parsed;
-            }
-        };
-
-        mutable FieldValue value_; /**< Cached typed values; logically const reads may populate them. */
+        mutable internals::CSVFieldScalar value_; /**< Cached classification and parsed value. */
         csv::string_view sv = ""; /**< A pointer to this field's text */
-        mutable DataType type_ = DataType::UNKNOWN; /**< Cached data type value */
 
         bool stores_integral() const noexcept {
-            return type_ >= DataType::CSV_INT8 && type_ <= DataType::CSV_INT64;
+            return internals::scalar_is_integer(value_.type);
         }
 
         long double numeric_value_as_long_double() const noexcept {
-            return stores_integral()
-                ? static_cast<long double>(value_.integer)
-                : value_.floating;
-        }
-
-        void cache_parsed_value(DataType parsed_type, long double parsed_value) noexcept {
-            type_ = parsed_type;
-
-            if (parsed_type >= DataType::CSV_INT8 && parsed_type <= DataType::CSV_INT64) {
-                value_.integer = static_cast<std::int64_t>(parsed_value);
-            }
-            else if (parsed_type == DataType::CSV_DOUBLE || parsed_type == DataType::CSV_BIGINT) {
-                value_.floating = parsed_value;
-            }
+            return stores_integral() ? static_cast<long double>(value_.integer) : value_.floating;
         }
 
         /** Shared validation + conversion kernel used by get(), try_get(), and as().
@@ -439,92 +487,16 @@ namespace csv {
             return CSVConversionError::None;
         }
 
-        CSVConversionError check_convert(long double& out) const noexcept {
-            if (!is_num()) return CSVConversionError::NotANumber;
-            out = this->numeric_value_as_long_double();
-            return CSVConversionError::None;
-        }
-
-        CSVConversionError check_convert(bool& out) const noexcept {
-            if (this->type() != DataType::CSV_BOOL)
-                return CSVConversionError::NotANumber;
-
-            out = this->value_.boolean;
-            return CSVConversionError::None;
-        }
-
-        template<typename Rep, typename Period>
-        CSVConversionError check_convert(std::chrono::duration<Rep, Period>& out) const noexcept {
-            if (this->type() != DataType::CSV_TIMESTAMP)
-                return CSVConversionError::NotANumber;
-
-            out = std::chrono::duration_cast<std::chrono::duration<Rep, Period>>(
-                std::chrono::milliseconds(this->value_.timestamp));
-            return CSVConversionError::None;
-        }
-
-        template<typename Duration>
-        CSVConversionError check_convert(std::chrono::time_point<std::chrono::system_clock, Duration>& out) const noexcept {
-            if (this->type() != DataType::CSV_TIMESTAMP)
-                return CSVConversionError::NotANumber;
-
-            out = std::chrono::time_point<std::chrono::system_clock, Duration>(
-                std::chrono::duration_cast<Duration>(std::chrono::milliseconds(this->value_.timestamp)));
-            return CSVConversionError::None;
-        }
-
         template<typename T>
         CSVConversionError check_convert(T& out) const noexcept {
-            IF_CONSTEXPR(std::is_arithmetic<T>::value) {
-                if (!this->is_num())
-                    return CSVConversionError::NotANumber;
-                if (this->type_ == DataType::CSV_BIGINT)
-                    return CSVConversionError::Overflow;
-            }
-
-            IF_CONSTEXPR(std::is_integral<T>::value) {
-                if (this->is_float())
-                    return CSVConversionError::FloatToInt;
-
-                IF_CONSTEXPR(std::is_unsigned<T>::value) {
-                    if (this->numeric_value_as_long_double() < 0)
-                        return CSVConversionError::NegativeToUnsigned;
-                }
-            }
-
-            IF_CONSTEXPR(!std::is_floating_point<T>::value) {
-                const long double value = this->numeric_value_as_long_double();
-                if (value < static_cast<long double>(std::numeric_limits<T>::min())
-                    || value > static_cast<long double>(std::numeric_limits<T>::max())) {
-                    return CSVConversionError::Overflow;
-                }
-            }
-
-            out = this->stores_integral()
-                ? static_cast<T>(this->value_.integer)
-                : static_cast<T>(this->value_.floating);
-            return CSVConversionError::None;
+            this->get_value();
+            return internals::convert_scalar(value_, out);
         }
 
         /** Check to see if value has been cached previously before evaluating. */
         inline void get_value() const noexcept {
-            if ((int)type_ < 0) {
-                if (this->sv.empty()) {
-                    type_ = DataType::CSV_NULL;
-                    return;
-                }
-
-                const char* first = this->sv.data();
-                const char* last = first + this->sv.size();
-                typedef classify_scalar::policy_pack<
-                    classify_scalar::builtin_numeric_policy<'.', false>,
-                    classify_scalar::builtin_timestamp_policy,
-                    classify_scalar::builtin_bool_policy
-                > csv_field_policy_pack;
-
-                type_ = classify_scalar::classify_scalar<
-                    DataType,
-                    true>(first, last, FieldValueOutput{ this->value_ }, csv_field_policy_pack());
+            if (value_.type == DataType::UNKNOWN) {
+                value_.type = internals::classify_field_span<internals::CSVFieldScalar&>(sv, value_);
             }
         }
     };
@@ -532,9 +504,8 @@ namespace csv {
     /** Data structure for representing CSV rows */
     class CSVRow {
     public:
-        template<typename RowSink, typename ParsePolicy, typename FieldPolicy, typename RowPolicy>
-        friend class internals::CSVParserCore;
-        friend struct internals::CSVRowRowPolicy;
+        template<class...> friend class CSVBinding;
+        template<typename, bool, typename, bool> friend class internals::CSVRowOutput;
         friend struct internals::data_frame::RowViewAccessor;
         friend internals::parser::CSVParserDriverBase;
         friend struct internals::speculative::CSVRowFragment;
@@ -542,11 +513,11 @@ namespace csv {
         CSVRow() = default;
         
         /** Construct a CSVRow view over parsed row storage. */
-        CSVRow(internals::RawCSVDataPtr _data) : data(_data) {}
+        CSVRow(internals::RawCSVDataPtr _data) : data(std::move(_data)) {}
         CSVRow(internals::RawCSVDataPtr _data, size_t _data_start, size_t _field_bounds)
-            : data(_data), data_start(_data_start), fields_start(_field_bounds) {}
+            : data(std::move(_data)), data_start(_data_start), fields_start(_field_bounds) {}
         CSVRow(internals::RawCSVDataPtr _data, size_t _data_start, size_t _field_bounds, size_t _row_length)
-            : data(_data), data_start(_data_start), fields_start(_field_bounds), row_length(_row_length) {}
+            : data(std::move(_data)), data_start(_data_start), fields_start(_field_bounds), row_length(_row_length) {}
 
         /** Indicates whether row is empty or not */
         CONSTEXPR bool empty() const noexcept { return this->size() == 0; }

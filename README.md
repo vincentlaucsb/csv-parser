@@ -1,68 +1,130 @@
 # Vince's CSV Parser
 [![CMake on Windows](https://github.com/vincentlaucsb/csv-parser/actions/workflows/cmake-multi-platform.yml/badge.svg)](https://github.com/vincentlaucsb/csv-parser/actions/workflows/cmake-multi-platform.yml) [![Memory and Thread Sanitizers](https://github.com/vincentlaucsb/csv-parser/actions/workflows/sanitizers.yml/badge.svg)](https://github.com/vincentlaucsb/csv-parser/actions/workflows/sanitizers.yml) [![codecov](https://codecov.io/gh/vincentlaucsb/csv-parser/graph/badge.svg?token=8gJtCOfP3d)](https://codecov.io/gh/vincentlaucsb/csv-parser)
 
-- [Vince's CSV Parser](#vinces-csv-parser)
-  - [Quick Start](#quick-start)
-  - [Motivation](#motivation)
-    - [Performance and Memory Requirements](#performance-and-memory-requirements)
-      - [Show me the numbers](#show-me-the-numbers)
-      - [Compared to other libraries](#compared-to-other-libraries)
-    - [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
-    - [Bug Reports](#bug-reports)
-  - [Documentation](#documentation)
-  - [Sponsors](#sponsors)
-  - [Integration](#integration)
-    - [Threading Modes](#threading-modes)
-      - [Chunk Size and Thread Count Tuning](#chunk-size-and-thread-count-tuning)
-    - [Emscripten / WebAssembly](#emscripten--webassembly)
-    - [Single Header](#single-header)
-    - [CMake Instructions](#cmake-instructions)
-      - [Avoid cloning with FetchContent](#avoid-cloning-with-fetchcontent)
-    - [Bazel Instructions](#bazel-instructions)
-    - [Python Bindings](#python-bindings)
-  - [Features \& Examples](#features--examples)
-    - [Reading an Arbitrarily Large File](#reading-an-arbitrarily-large-file)
-      - [Idiomatic C++ Iterators](#idiomatic-c-iterators)
-      - [While Loop](#while-loop)
-    - [Memory-Mapped I/O and Streams](#memory-mapped-io-and-streams)
-    - [Indexing by Column Names](#indexing-by-column-names)
-    - [Numeric, Boolean, and Timestamp Conversions](#numeric-boolean-and-timestamp-conversions)
-    - [Converting to JSON](#converting-to-json)
-    - [Specifying the CSV Format](#specifying-the-csv-format)
-      - [Trimming Whitespace](#trimming-whitespace)
-      - [Handling Variable Numbers of Columns and Empty Rows](#handling-variable-numbers-of-columns-and-empty-rows)
-      - [Setting Column Names](#setting-column-names)
-    - [Parsing an In-Memory String](#parsing-an-in-memory-string)
-    - [DataFrames for Random Access and Editing](#dataframes-for-random-access-and-editing)
-    - [High Performance Extract-Transform-Load with the DataFrame](#high-performance-extract-transform-load-with-the-dataframe)
-      - [`chunk_parallel_apply()`](#chunk_parallel_apply)
-      - [Building a batch-scoped `DataFrame` yourself](#building-a-batch-scoped-dataframe-yourself)
-      - [Writing Back to CSV](#writing-back-to-csv)
-    - [Writing CSV Files](#writing-csv-files)
-      - [C++20 Ranges: Efficient writing for `CSVRow`, `DataFrameRow`, and STL containers](#c20-ranges-efficient-writing-for-csvrow-dataframerow-and-stl-containers)
-
-## Quick Start
-
-```cpp
-#include "csv.hpp"
-#include <iostream>
-
-int main() {
-    csv::CSVReader reader("data.csv");
-    for (const auto& row : reader) {
-        std::cout << row["column"].get<>() << '\n';
-    }
-}
-```
-
-## Motivation
 I wanted a CSV library that was fast and reliable without forcing you into either:
  * A 1990s C-style API
  * A high-level wrapper that murders `malloc()` and your cache
 
 This library tries to be **fast for developers** and **fast for your computer**.
 
-### Performance and Memory Requirements
+- [Quick Start](#quick-start)
+  - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+  - [Reading into a struct](#reading-into-a-struct)
+  - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
+- [Performance and Memory Requirements](#performance-and-memory-requirements)
+- [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
+- [Bug Reports](#bug-reports)
+- [Documentation](#documentation)
+- [Sponsors](#sponsors)
+- [Related Projects](#related-projects)
+- [Integration](#integration)
+- [Features & Examples](#features--examples)
+
+## Quick Start
+
+These examples use `trades.csv`.
+
+```csv
+price,symbol,quantity
+189.25,AAPL,10
+422.50,MSFT,5
+```
+
+### Streaming large files with iterators
+
+`CSVReader` reads the input in chunks. You can process files larger than RAM
+by consuming each row as it arrives.
+
+```cpp
+#include "csv.hpp"
+#include <iostream>
+
+int main() {
+    csv::CSVReader reader("trades.csv");
+    for (const auto& row : reader) {
+        std::cout << row["symbol"].get<>() << '\n';
+    }
+}
+```
+
+The reader infers the header and skips rows with a different field count by
+default. For a headerless file, pass `csv::CSVFormat().no_header()` to keep the
+first row and look up fields by position, such as `row[0]`.
+
+The reader's iterator is single-pass. If you need to revisit rows, collect
+them in a container or use a [DataFrame](#dataframes-for-random-access-and-editing).
+For loops over the fields within a row, see [Field iteration and lifetimes](https://vincentlaucsb.github.io/csv-parser/row_iterators.html).
+
+### Reading into a struct
+
+`read_row(trade)` fills the same object on each successful read. In C++11 and
+later, specialize `csv::record_traits` to map members by header name. Here
+`price` is first in the file and last in the struct.
+
+```cpp
+#include "csv.hpp"
+#include <iostream>
+#include <string>
+
+struct Trade {
+    std::string symbol;
+    int quantity;
+    double price;
+};
+
+template<>
+struct csv::record_traits<Trade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("symbol", &Trade::symbol),
+             csv::column("quantity", &Trade::quantity),
+             csv::column("price", &Trade::price));
+    }
+};
+
+int main() {
+    csv::CSVReader reader("trades.csv");
+    Trade trade{};
+    while (reader.read_row(trade)) {
+        std::cout << trade.symbol << ' ' << trade.quantity << ' '
+                  << trade.price << '\n';
+    }
+}
+```
+
+With C++26 reflection enabled in the compiler and standard library, you can
+omit the specialization. Public direct data members match headers by name.
+An explicit `record_traits` specialization takes precedence. For checked reads,
+including builds without exceptions, use `reader.try_read_row(trade, error)`.
+See the [typed record guide](docs/source/high_performance_etl.md#reading-typed-records).
+
+### Collecting records in a vector or deque
+
+To keep all the records, pass the iterators from `rows<Trade>()` to the
+container's constructor. This example uses the same mapping and requires `<vector>`.
+
+```cpp
+csv::CSVReader reader("trades.csv");
+auto rows = reader.rows<Trade>();
+std::vector<Trade> trades(rows.begin(), rows.end());
+```
+
+For a deque, include `<deque>` and change the last line to
+`std::deque<Trade> trades(rows.begin(), rows.end());`.
+Use `std::string` for text you keep. A `csv::string_view` member can be
+invalidated by the next successful typed read, including an iterator advance.
+
+You can also fill a vector directly with `read_chunk()`. Pass
+`trades.max_size()` to collect the remaining records in one call, or call it
+in a loop with a limit such as `4096` to process one batch at a time.
+
+```cpp
+csv::CSVReader reader("trades.csv");
+std::vector<Trade> trades;
+reader.read_chunk(trades, trades.max_size());
+```
+
+## Performance and Memory Requirements
 This library combines SIMD-accelerated parsing, memory-mapped I/O, careful memory layout, minimal allocation, and parallel parsing to process large CSV files quickly, even when they exceed available RAM.
 
 Specifically, this library implements a speculative parallel parsing algorithm based on the approach described by Ge, Li,
@@ -70,25 +132,28 @@ Eilebrecht, Chandramouli, and Kossmann in "Speculative Distributed CSV Data
 Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
-#### Show me the numbers
-On my computer (12th Gen Intel(R) Core(TM) i5-12400 @ 2.50 GHz), this parser can read
- * a [1.4 GB Craigslist Used Vehicles Dataset](https://www.kaggle.com/austinreese/craigslist-carstrucks-data/version/7) in 0.48 seconds
- * a [2.9 GB Car Accidents Dataset](https://www.kaggle.com/sobhanmoosavi/us-accidents) in 2.2 seconds
- * an 11.3 GB tab-delimited metadata file in 12.36 seconds
+### Show me the numbers
+On modern consumer PCs, this is the fastest production-grade C++ library [as measured by our benchmarks](benchmarks/README.md).
 
-All benchmarks shown are warm cache runs to focus on parser/CPU performance rather than disk I/O variability.
+These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
+(6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
-#### Compared to other libraries
+![File to native structs. csv-parser with 12 workers leads at 531 MB/s.](docs/assets/file-to-native-structs.svg)
 
-For broader comparison data, including ETL and round-trip workloads against
-`fast-cpp-csv-parser` and `rapidcsv`, see the
-[benchmark results](benchmarks/README.md). On modern desktop and laptop CPUs,
-this is likely one of the fastest general-purpose C++ CSV ETL libraries for
-realistic workloads. For "read once and discard" workflows, the speculative parallel
-memory-mapped I/O path overtakes `fast-cpp-csv-parser` with 2-4 threads, and
-the DataFrame benchmarks beat `rapidcsv` on edit and save workflows.
+Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
+retaining a decoded string, an integer, and a double per row. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
-### Fully RFC 4180-Compliant (and Beyond) Parser
+![Checksum of all fields. csv-parser with 12 workers leads at 391 MB/s and uses 513.3 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
+
+Each reader hashes all 200 million decoded fields in the same file, in order.
+The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/comparisons/all_columns_checksum/README.md)
+
+![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 3004.7 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+
+Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
+**0.48 seconds (3.00 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+
+## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.
 
 Furthermore, this parser can:
@@ -102,7 +167,7 @@ By default:
  * ANSI/UTF-8 encoding is assumed, and UTF-8 byte-order marks (BOM) are automatically stripped
  * Files with UTF-16/32 BOMs are rejected with an error; run them through a transcoder first
 
-### Bug Reports
+## Bug Reports
 This CSV parser has:
  * An extensive Catch2 test suite
  * Tests of various CMake and non-CMake builds across g++, clang, MSVC, and MinGW
@@ -131,10 +196,11 @@ In addition to the [Features & Examples](#features--examples) below, an [extensi
 If you use this library for work, please [become a sponsor](https://github.com/sponsors/vincentlaucsb). Your donation
 will fund continued maintenance and development of the project.
 
-Shameless plug: If you like this library, check out my side project
-[Experiencer](https://www.experiencer.app) — a WYSIWYG resume editor with clean ATS-friendly HTML/CSS output and powerful AI integration with MCP or REST.
+## Related Projects
 
-[![Experiencer Banner](https://experiencer.app/brand/oss-banner.png)](https://www.experiencer.app)
+- [csvzall](https://github.com/vincentlaucsb/csvzall) is a command-line tool built on csv-parser for transforming CSV files and loading them into SQLite or PostgreSQL.
+- [obsidian-csvzall](https://github.com/vincentlaucsb/obsidian-csvzall) brings csvzall into Obsidian so you can edit CSV files and chart data in your vault.
+- [svgplot](https://github.com/vincentlaucsb/svgplot) is the C++ plotting library that generates this README's [benchmark charts](#show-me-the-numbers).
 
 ## Integration
 While C++20 is recommended, C++11 is the minimum version required. This library makes extensive use of string views, and uses
@@ -148,73 +214,13 @@ API. See the [Godot / no-exceptions guide](https://vincentlaucsb.github.io/csv-p
 for engine-owned resources, conversions, DataFrames, writing, and error semantics.
 
 ### Threading Modes
-By default, `csv-parser` uses threads. If CMake cannot find a thread library, threading is disabled automatically.
 
-Threading has two layers:
+`CSVReader` automatically chooses a parser worker count for large files and
+streams. Consume each reader from one thread. The default input budget is
+10 MB per parser worker. If you set `chunk_size()`, that size is the total
+budget shared by all workers and must fit your longest record.
 
-- **Reader threading:** a background producer thread keeps `CSVReader` fed while
-  your code consumes rows.
-- **Speculative parallel parsing:** automatic multi-worker parsing for sufficiently
-  large input windows when runtime threading is enabled.
-
-For programs that parse many small CSVs, you can disable threading for an individual reader:
-
-```cpp
-CSVFormat format;
-format.threading(false);
-
-CSVReader reader("small.csv", format); // parses synchronously on the caller thread
-```
-
-To disable threading for every reader at build time:
-
-**CMake**
-```cmake
-set(CSV_ENABLE_THREADS OFF)
-add_subdirectory(csv-parser)
-```
-
-**Non-CMake (define the macro before any csv-parser header)**
-```cpp
-#define CSV_ENABLE_THREADS 0
-#include "csv.hpp"
-```
-
-For large inputs, speculative parallel parsing is automatic.
-
-`CSVReader::parse_worker_count()` reports the active parser worker count, and
-`CSVReader::speculative_diagnostics()` reports chunk/repair counters. Both file
-and stream readers can use speculative parsing on sufficiently large inputs.
-
-#### Chunk Size and Thread Count Tuning
-
-By default, the parser reads CSV data in 10MB chunks. 10MB was chosen after empirical testing to optimize throughput while minimizing memory and thread synchronization costs, but feel free to experiment with different numbers yourself.
-
-A custom `CSVFormat` with `chunk_size()` can be passed to:
- * Shrink the chunk size (down to a minimum of 500KB)
- * Expand the chunk size (necessary if you encounter very large rows)
-
-```cpp
-CSVFormat fmt;
-fmt.chunk_size(100 * 1024 * 1024);  // 100MB chunks
-CSVReader reader("massive_rows.csv", fmt);
-```
-
-When speculative parsing is enabled, the parser may read a window of
-`chunk_size * worker_count` bytes at a time.
-
-Speculative parallel parsing starts at 50MB by default when runtime threading is
-enabled. You can adjust both the source-size threshold and worker count:
-
-```cpp
-CSVFormat fmt;
-fmt.speculative_parallel_min_bytes(50 * 1024 * 1024)
-   .speculative_parallel_threads(4);
-CSVReader reader("large.csv", fmt);
-```
-
-For workload-specific tuning, build and run `csv_tuning`; see the
-[CSV Tuning Doxygen page](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html).
+For more details and how to tune the parser, see the [CSV Tuning guide](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html).
 
 ### Emscripten / WebAssembly
 On Emscripten, `CSV_ENABLE_THREADS` is forced off and memory-mapped parsing is replaced by the stream-based parser. The filename constructor (`CSVReader("file.csv")`) still works—it opens an `std::ifstream` internally instead of using mmap.
@@ -239,9 +245,6 @@ If you're including this in another CMake project, you can simply clone this rep
 and add the following to your CMakeLists.txt:
 
 ```
-# Optional: disable background parsing threads
-# set(CSV_ENABLE_THREADS OFF)
-
 add_subdirectory(csv-parser)
 
 # ...
@@ -250,6 +253,11 @@ add_executable(<your program> ...)
 target_link_libraries(<your program> csv)
 
 ```
+
+CMake builds use fast_float for floating-point conversion. They reuse a compatible
+fast_float 9.x target or installed package when available and bundle v9.0.0 for
+offline builds. Set `CSV_USE_FAST_FLOAT=OFF` to use the same conversion paths as
+the standalone header. [Bundled dependency details](third_party/fast_float/README.md)
 
 `csv-parser` respects the normal CMake `CMAKE_CXX_STANDARD` variable. If no
 standard is provided, it defaults to C++20. The project-specific
@@ -294,62 +302,6 @@ Experimental Python bindings live under [`python/`](python/). See
 benchmarks.
 
 ## Features & Examples
-### Reading an Arbitrarily Large File
-With this library, you can easily stream over a large file without reading its entirety into memory.
-
-#### Idiomatic C++ Iterators
-```cpp
-# include "csv.hpp"
-
-using namespace csv;
-
-...
-
-CSVReader reader("very_big_file.csv");
-
-for (const auto& row : reader) { // Input iterator
-    for (const auto& field : row) {
-        // By default, get<>() produces a std::string.
-        // A more efficient get<string_view>() is also available, where the resulting
-        // string_view is valid as long as the parent CSVRow is alive
-        std::cout << field.get<>() << ...
-    }
-}
-
-...
-```
-
-For read-only row and field loops, prefer `const auto&`. Reverse traversal over
-a row's fields through `row.rbegin()`/`rend()` works since C++11; standard reverse
-adaptors and `std::views::reverse` are supported in C++20 and later.
-
-See the [field iteration guide](docs/source/row_iterators.md) for lifetimes,
-iterator categories, and migration details.
-
-**⚠️ IMPORTANT - CSVReader::iterator is an _input iterator_**:
-`CSVReader::iterator` is _not_ a forward or random-access iterator. This design allows us to stream an unbounded CSV file, but
-may fail with some standard algorithms that require forward iterators.
-
-If you need forward iteration or random access, I recommend either loading all rows into an STL container,
-e.g. `std::vector<CSVRow>`, or using the [`DataFrame` class](#dataframes-for-random-access-and-editing) which supports row and column random access.
-
-#### While Loop
-```cpp
-...
-
-CSVReader reader("very_big_file.csv");
-CSVRow row;
-
-while (reader.read_row(row)) {
-    // Do stuff with row here
-}
-
-...
-```
-
- * For non-consuming lookahead, use `has_next_row()`; the check may block while parsing.
- * `try_read_row()` and `try_has_next_row()` are checked counterparts that distinguish ordinary exhaustion from failure.
- * `CSVReader` is single-consumer; do not read, look ahead, or iterate it concurrently.
 
 ### Memory-Mapped I/O and Streams
 When passing in a file path to `CSVReader`, memory-mapped I/O is used as it is the most performant.
@@ -396,14 +348,54 @@ for (const auto& row : reader) {
 ...
 ```
 
+### Reading Into Typed Fields
+
+See [Reading into a struct](#reading-into-a-struct) to read whole records into a mapped struct.
+To bind selected CSV columns to specific variables or members of an existing
+object, use `bind_columns()`. For example, with the `Trade` type from the
+Quick Start, you can read just `symbol` and `price` in C++11 and later.
+
+```cpp
+csv::CSVReader reader("trades.csv");
+Trade trade{};
+auto binding = reader.bind_columns(csv::column("symbol", trade.symbol),
+                                   csv::column("price", trade.price));
+while (reader.read_row(binding)) {
+    std::cout << trade.symbol << ' ' << trade.price << '\n';
+}
+```
+
+Use `reader.bind_columns(trade.symbol, trade.quantity, trade.price)` for the
+first three physical columns, or use `csv::column(index, destination)` for
+specific zero-based positions. File and stream readers use the same header
+and delimiter inference as ordinary reads. Named bindings resolve once
+against the reader's inferred or explicitly supplied column names.
+Positional bindings skip the inferred header just as ordinary reads do.
+For headerless input, use `CSVFormat::no_header()` to read the first record
+as data, or use `CSVFormat::column_names(...)` to also supply names for
+named bindings.
+
+Each read stages the selected values before updating the destinations in
+binding argument order. A CSV conversion or width error preserves every
+destination. See the [ETL guide](docs/source/high_performance_etl.md) for
+explicit-error calls and string-view lifetimes.
+
 ### Numeric, Boolean, and Timestamp Conversions
-CSV fields are heterogeneous, and this library provides several conversion APIs besides treating everything as a string.
 
-These conversions are powered by [classify_scalar](https://github.com/vincentlaucsb/classify_scalar), a separately maintained scalar classification library with its own test suite, configurable scalar grammars, and benchmarking notes. Use it directly if you want csv-parser's scalar behavior outside CSV parsing, or if you want to define a related classification policy for another data format.
+Use `get<T>()` when the field must convert and `try_get(out)` when your code
+handles empty or malformed values. Integer conversions check the target's
+range and reject negative values for unsigned types.
 
-For the full conversion contract, see the [Scalar Conversion Reference](https://vincentlaucsb.github.io/csv-parser/scalar_conversions.html).
-
-Type checking is performed on conversions to prevent undefined behavior and integer overflow. Negative numbers cannot be blindly converted to unsigned integer types.
+```cpp
+csv::CSVReader reader("trades.csv");
+for (const auto& row : reader) {
+    const int quantity = row["quantity"].get<int>();  // Throws on an invalid quantity.
+    double price;
+    if (row["price"].try_get(price)) {
+        std::cout << quantity * price << '\n';
+    }
+}
+```
 
 | API | Behavior | Notes |
 | --- | --- | --- |
@@ -424,50 +416,9 @@ Additional conversion details:
 | `bool` | `true` or `false`, case-insensitive. |
 | `std::chrono::system_clock::time_point` / `std::chrono::duration` | ISO 8601 timestamps such as `2024-01-01T12:00:00Z`, plus compact forms such as `2024-01-01 12:00:00`. |
 
-```cpp
-# include "csv.hpp"
-
-using namespace csv;
-
-...
-
-CSVReader reader("very_big_file.csv");
-
-for (const auto& row : reader) {
-    int timestamp = 0;
-    if (row["timestamp"].try_get(timestamp)) {
-        // Non-throwing conversion
-        std::cout << "Timestamp: " << timestamp << std::endl;
-    }
-
-    if (row["timestamp"].is_int()) {
-        // Can use get<>() with any integer type, but negative
-        // numbers cannot be converted to unsigned types
-        row["timestamp"].get<int>();
-
-        // You can also attempt to parse hex values
-        long long value;
-        if (row["hexValue"].try_parse_hex(value)) {
-            std::cout << "Hex value is " << value << std::endl;
-        }
-
-        // Or specify a different integer type
-        int smallValue;
-        if (row["smallHex"].try_parse_hex<int>(smallValue)) {
-            std::cout << "Small hex value is " << smallValue << std::endl;
-        }
-
-        // Decimal values with a custom separator can be handled this way
-        long double decimalValue;
-        if (row["decimalNumber"].try_parse_decimal(decimalValue, ',')) {
-            std::cout << "Decimal value is " << decimalValue << std::endl;
-        }
-
-        // ..
-    }
-}
-
-```
+For hex, custom decimal separators, and timestamp examples, see the
+[Scalar Conversion Reference](https://vincentlaucsb.github.io/csv-parser/scalar_conversions.html).
+The same conversion rules are available outside csv-parser through [classify_scalar](https://github.com/vincentlaucsb/classify_scalar).
 
 ### Converting to JSON
 You can serialize individual rows as JSON objects keyed by column name, or as plain JSON arrays.
@@ -616,194 +567,24 @@ The filename constructor creates an unkeyed frame and guesses the input format,
 like `CSVReader`. An explicit `CSVFormat` can be passed as the second
 argument, e.g. `DataFrame<>("data.csv", CSVFormat().delimiter(';').header_row(0))`.
 
-**Creating a DataFrame with Keyed Access**
-```cpp
-# include "csv.hpp"
+In C++20, use `writer.write_rows(doc)` to append data rows to a file that already
+has a header. For keyed lookups, duplicate-key policies, and grouping, see the
+[DataFrame examples](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#dataframe_keys).
 
-using namespace csv;
+### File-backed indexing and editing
 
-...
+Use the optional [indexed editor](docs/source/indexed_editor.md) to browse and
+edit a seekable CSV without retaining every decoded cell in memory. The editor
+can return the first page while the rest of the file remains unindexed. Saving
+copies unchanged record ranges and encodes only affected records.
+Enable `CSV_BUILD_INDEXED_EDITOR` in a source build, link `csv_indexed`, and
+include `<csv_indexed.hpp>`.
 
-// Shortest form: pass a filename directly with DataFrameOptions
-DataFrame<int> df("employees.csv",
-    DataFrameOptions().set_key_column("employee_id"));
+### Batch ETL
 
-// Or construct from an existing CSVReader (e.g. when you need a custom format)
-CSVReader reader("employees.csv");
-DataFrame<int> df2(reader, "employee_id");
-
-// O(1) lookups by key
-auto salary = df[12345]["salary"].get<double>();
-
-// Positional access: operator[](size_t) is disabled when KeyType is an integer
-// type to prevent ambiguity with operator[](const KeyType&). Use at(size_t) instead.
-auto first_row = df.at(0);
-auto name = first_row["name"].get<std::string>();
-
-// Check if a key exists
-if (df.contains(99999)) {
-    std::cout << "Employee exists" << std::endl;
-}
-```
-
-**Using DataFrameOptions for Fine-Grained Control**
-```cpp
-// Configure key column, duplicate-key policy, and missing-key behaviour
-DataFrameOptions opts;
-opts.set_key_column("employee_id")
-    .set_duplicate_key_policy(
-        DataFrameOptions::DuplicateKeyPolicy::KEEP_FIRST)  // or OVERWRITE / THROW
-    .set_throw_on_missing_key(false);  // silently skip rows with no key value
-
-DataFrame<int> df("employees.csv", opts);
-```
-
-**Creating a DataFrame with a Custom Key Function**
-```cpp
-CSVReader reader("employees.csv");
-
-// Build a composite key from two columns
-auto make_key = [](const CSVRow& row) {
-    return row["first_name"].get<std::string>() + "_" +
-           row["last_name"].get<std::string>();
-};
-
-DataFrame<std::string> by_name(reader, make_key);
-
-// Lookups by composite key
-auto employee = by_name["Ada_Lovelace"]["department"].get<std::string>();
-```
-
-**Updating Values**
-```cpp
-// Updates are stored in an efficient overlay without copying the entire dataset
-df[12345]["salary"] = "95000";
-df[67890]["department"] = "Engineering";
-
-// Access methods return updated values transparently
-std::cout << df[12345]["salary"].get<std::string>(); // "95000"
-
-// Iterate with edits visible
-for (auto& row : df) {
-    std::cout << row["salary"].get<std::string>(); // Shows edited values
-}
-```
-
-**Grouping and Analysis**
-```cpp
-// Group by department
-auto groups = df.group_by("department");
-for (const auto& group : groups) {
-    const auto& dept = group.first;
-    const auto& row_indices = group.second;
-    double total_salary = 0;
-    for (size_t i : row_indices) {
-        total_salary += df.at(i)["salary"].get<double>();
-    }
-    std::cout << dept << " total: $" << total_salary << std::endl;
-}
-
-// Group using a custom function
-auto by_salary_range = df.group_by([](auto row) {
-    double salary = row["salary"].get<double>();
-    return salary < 50000 ? "junior" : salary < 100000 ? "mid" : "senior";
-});
-
-// C++11 fallback if generic lambdas are unavailable:
-auto by_salary_range_cpp11 = df.group_by([](DataFrame<>::row_type row) {
-    double salary = row["salary"].get<double>();
-    return salary < 50000 ? "junior" : salary < 100000 ? "mid" : "senior";
-});
-```
-
-### High Performance Extract-Transform-Load with the DataFrame
-
-`DataFrame` is intentionally useful as a short-lived batch object, not just as a
-fully materialized table that lives for the rest of the program. That makes it
-a convenient bridge for ETL workflows, filtered row subsets, chunked analysis,
-and executor-driven column processing.
-
-*See also: the [High Performance ETL Doxygen page](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html).*
-
-#### `chunk_parallel_apply()`
-
-For large-file ETL work, `chunk_parallel_apply()` is the most concise way to
-combine `CSVReader`, `DataFrame`, and `DataFrameExecutor`. It reads the source in
-chunks, wraps each chunk in a batch-scoped `DataFrame`, and runs your per-column
-callback with parallel execution support.
-
-```cpp
-struct ColumnSummary {
-    size_t non_empty = 0;
-};
-
-CSVReader big_reader("employees.csv");
-std::vector<ColumnSummary> direct_summaries(big_reader.get_col_names().size());
-
-chunk_parallel_apply(big_reader, direct_summaries,
-    [](DataFrame<>::column_type column, ColumnSummary& summary) {
-        summary.non_empty = 0;
-        for (size_t row_index = 0; row_index < column.size(); ++row_index) {
-            if (!column[row_index].get<std::string>().empty()) {
-                summary.non_empty++;
-            }
-        }
-    }
-);
-```
-
-#### Building a batch-scoped `DataFrame` yourself
-
-```cpp
-// DataFrame can wrap a custom subset of rows that you collected yourself.
-// This makes it a convenient bridge object for ETL workflows, filtered
-// batches, and executor-driven column analysis.
-std::vector<CSVRow> promoted_rows;
-
-for (const auto& row : reader) {
-    if (row["department"] == "Engineering") {
-        promoted_rows.push_back(row);
-    }
-}
-
-DataFrame<> engineering(std::move(promoted_rows));
-
-// Run grouping, edits, vectorization, or executor-driven analysis on just that subset.
-auto salaries = engineering.column<double>("salary");
-
-struct ColumnSummary {
-    size_t non_empty = 0;
-};
-
-std::vector<ColumnSummary> column_summaries(engineering.n_cols());
-DataFrameExecutor exec;
-
-engineering.column_parallel_apply(exec, column_summaries,
-    [](DataFrame<>::column_type column, ColumnSummary& summary) {
-        summary.non_empty = 0;
-        for (size_t row_index = 0; row_index < column.size(); ++row_index) {
-            if (!column[row_index].get<std::string>().empty()) {
-                summary.non_empty++;
-            }
-        }
-    }
-);
-```
-
-#### Writing Back to CSV
-
-Write the whole frame, including its header, with `writer << df`. Sparse overlay
-edits and selected rows are reflected automatically.
-
-```cpp
-std::ofstream out("edited_employees.csv");
-auto writer = make_csv_writer(out).set_auto_flush(false);
-writer << df;
-writer.flush();
-```
-
-In C++20, `writer.write_rows(df)` writes only data rows, without a header. Use it
-when appending rows to a document whose header has already been written.
+Use `read_chunk()` to process a large file in bounded batches or
+`chunk_parallel_apply()` to aggregate columns independently across batches.
+See the [High Performance ETL guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html) for worked examples.
 
 ### Writing CSV Files
 *For a more in-depth guide, check out the [Doxygen page on CSV writing](https://vincentlaucsb.github.io/csv-parser/csv_writing_guide.html).*

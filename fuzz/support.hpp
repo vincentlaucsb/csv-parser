@@ -1,6 +1,7 @@
 #pragma once
 #include "csv.hpp"
 #include "shared/file_guard.hpp"
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <sstream>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace csv_fuzz {
 inline void require(bool ok) { if (!ok) std::abort(); }
@@ -48,6 +50,7 @@ struct Result {
     char quote = 0;
     bool quoting = false;
     csv::CSVErrorCode error = csv::CSVErrorCode::None;
+    std::string row_length_context;
     bool operator==(const Result&) const = default;
 };
 inline Result consume(std::unique_ptr<csv::CSVReader> reader, csv::CSVError error,
@@ -90,6 +93,8 @@ inline Result consume(std::unique_ptr<csv::CSVReader> reader, csv::CSVError erro
         reader.reset();
     }
     out.error = error.code;
+    if (error.code == csv::CSVErrorCode::RowLengthMismatch)
+        out.row_length_context = error.context;
     return out;
 }
 inline Result stream(const std::string& bytes, csv::CSVFormat config, bool scheduling) {
@@ -105,7 +110,60 @@ inline void equal(const Result& expected, const Result& actual, const char* back
         expected.count, actual.count, static_cast<int>(expected.error), static_cast<int>(actual.error));
     std::abort();
 }
-inline void compare(const std::string& bytes, csv::CSVFormat config) {
+template<size_t... Slots>
+inline void check_projection(std::unique_ptr<csv::CSVReader> reader, csv::CSVError error,
+                             const Result& reference, const char* backend, bool threaded,
+                             bool require_repair, const std::array<size_t, sizeof...(Slots)>& columns,
+                             std::index_sequence<Slots...>) {
+    auto check = [backend, threaded](bool ok, const char* description, size_t row) {
+        if (ok) return;
+        std::fprintf(stderr, "CSV bound differential mismatch: backend=%s threaded=%d row=%zu check=%s\n",
+            backend, static_cast<int>(threaded), row, description);
+        std::abort();
+    };
+    size_t row = 0;
+    const auto has_columns = [&](const auto& fields) { return ((columns[Slots] < fields.size()) && ...); };
+    csv::CSVErrorCode terminal_error = reference.error;
+    size_t terminal_count = reference.count;
+    if (reader) {
+        // A view keeps the projection small even for long fields. Compare it
+        // before the next read reuses the binding's storage.
+        std::array<csv::string_view, sizeof...(Slots)> values{};
+        auto binding = reader->try_bind_columns(error, csv::column(columns[Slots], values[Slots])...);
+        check(!error, "binding", row);
+        while (reader->try_read_row(binding, error)) {
+            check(row < reference.rows.size(), "extra row", row);
+            const auto& fields = reference.rows[row];
+            check(has_columns(fields) && ((values[Slots] == fields[columns[Slots]]) && ...),
+                "selected fields", row);
+            ++row;
+            if (threaded && (row % 127 == 0)) std::this_thread::yield();
+        }
+        if (row < reference.rows.size()) {
+            // KEEP can accept rows shorter than the projection, including a
+            // blank record. A binding stops at the first missing column.
+            check(!has_columns(reference.rows[row]), "missing rows", row);
+            terminal_error = csv::CSVErrorCode::IndexOutOfBounds;
+            terminal_count = row;
+        }
+        // Moving a reader ends an active binding, so join without retrying it.
+        reader = std::make_unique<csv::CSVReader>(std::move(*reader));
+        check(reader->n_rows() == terminal_count, "reader count", row);
+        if (require_repair && threaded) {
+            const auto diagnostics = reader->speculative_diagnostics();
+            check(diagnostics.validation_repairs > 0, "validation repair", row);
+        }
+    } else {
+        check(reference.rows.empty(), "missing rows", row);
+    }
+    check(error.code == terminal_error, "terminal error code", row);
+    if (error.code == csv::CSVErrorCode::RowLengthMismatch)
+        check(error.context == reference.row_length_context, "terminal row length context", row);
+}
+
+enum class Projection { None, Ordinary, Repair };
+
+inline Result compare(const std::string& bytes, csv::CSVFormat config, Projection projection = Projection::None) {
     auto& file = input_file();
     {
         std::ofstream output(file.filename, std::ios::binary | std::ios::trunc);
@@ -114,13 +172,30 @@ inline void compare(const std::string& bytes, csv::CSVFormat config) {
         require(bool(output));
     }
     config.threading(false);
-    const auto baseline = stream(bytes, config, false);
+    auto baseline = stream(bytes, config, false);
+    const bool project_two = projection == Projection::Ordinary &&
+        (baseline.names.size() >= 2 || (!baseline.rows.empty() && baseline.rows.front().size() >= 2));
     for (bool threaded : {false, true}) {
         config.threading(threaded);
         equal(baseline, stream(bytes, config, threaded), "stream", threaded);
         csv::CSVError error;
         auto reader = csv::CSVReader::try_open(file.filename, error, config);
         equal(baseline, consume(std::move(reader), error, threaded), "mmap", threaded);
+        auto project = [&]<size_t N>(const std::array<size_t, N>& columns, bool require_repair) {
+            const std::make_index_sequence<N> slots;
+            std::istringstream source(bytes);
+            reader = csv::CSVReader::try_open(source, error, config);
+            check_projection(std::move(reader), error, baseline, "stream", threaded, require_repair, columns, slots);
+            reader = csv::CSVReader::try_open(file.filename, error, config);
+            check_projection(std::move(reader), error, baseline, "mmap", threaded, require_repair, columns, slots);
+        };
+        if (projection == Projection::Repair) {
+            project(std::array<size_t, 2>{2, 0}, true);
+        } else if (projection == Projection::Ordinary) {
+            if (project_two) project(std::array<size_t, 2>{1, 0}, false);
+            else project(std::array<size_t, 1>{0}, false);
+        }
     }
+    return baseline;
 }
 }

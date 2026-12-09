@@ -4,6 +4,10 @@ Architectural overview for AI assistants working with this codebase.
 
 > **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change. `CLAUDE.md` is only a compatibility shim that points here.
 
+## README guidance
+
+Keep common workflows and correctness pitfalls beside the examples in the README. Link to the specific Doxygen guide for tuning, advanced options, and extended examples.
+
 ## Critical: single_include/csv.hpp Is A Shim
 
 `single_include/csv.hpp` is intentionally **non-functional** and exists only as a compatibility shim.
@@ -13,6 +17,39 @@ Architectural overview for AI assistants working with this codebase.
 - For unamalgamated usage, include headers from `include/`
 
 This guard exists to prevent stale-in-repo amalgamated headers and to force use of the canonical generated distribution.
+
+## Protected parser DFA loop
+
+Preserve the byte-scanning loop and its `switch (compound_parse_flag(...))` in
+`include/internal/parser/core.hpp`. Its case bodies, ordering, fallthrough,
+lookahead, and cursor advances have been tested for correctness and throughput.
+Keep field and record output behind the existing compile-time policy boundary
+introduced to decouple the scanner from `CSVRow`.
+
+Change the loop only to fix a demonstrated parser bug. Add a regression test
+that fails on the old loop, keep the fix local to the failing transition, and
+compare single-threaded and speculative read throughput. Feature work,
+optimization, cleanup, deduplication, and method-length requests all work
+around this loop. In particular, keep the transitions in the switch even
+when a general style rule would suggest extracting handlers. This rule also
+applies to delegated work and code review. The `csv_parser_dfa_loop` CTest
+checks the loop against its reviewed source. Update its fingerprint only
+alongside the bug fix and its regression test.
+
+## Read performance priorities
+
+Aim for high throughput on both parallel and single-threaded reads. Evaluate
+parser optimizations on the same representative inputs in both modes and
+report both results. When measurements show a tradeoff, parallel throughput
+takes precedence. Quantify any serial regression and look for ways to recover
+it while preserving the parallel gain.
+
+Prefer a read path with fewer logical branches when it preserves behavior
+and adds no potentially expensive work elsewhere. Count work in the helpers
+and callers too, including allocations, copies, and synchronization. Keep
+the simpler implementation when timings are inconclusive. Reconsider it
+when representative benchmarks show a clear, repeatable regression. Use
+`CSV_FORCE_INLINE` for small helpers on the per-row path.
 
 ## Critical: Two Independent Code Paths
 
@@ -31,7 +68,13 @@ CSVReader reader(infile, format);
 
 ## Threading: Worker + 10MB Chunks
 
-- Worker thread reads in 10MB chunks (`CSV_CHUNK_SIZE_DEFAULT`)
+- Default the source-input budget to 10,000,000 bytes per parser worker. An
+  explicit `CSVFormat::chunk_size()` fixes the total for the reader, including
+  when the caller explicitly sets 10,000,000. Workers share each window. Keep process
+  peak memory measurements separate from this budget because decoded fields,
+  row metadata, and caller-retained results also use memory.
+- Ordinary and bound reads use the same queue handoff and request the next
+  input window on demand. The output type determines how a parser builds a record.
 - Communicates via `ThreadSafeDeque<CSVRow>`
 - Operational errors propagate explicitly as `CSVError`; exception-enabled builds also transport user exceptions via `std::exception_ptr`
 - A caller can consume queued rows while the internal worker is still finishing a

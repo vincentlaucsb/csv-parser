@@ -17,22 +17,25 @@ Important nuance:
 
 - `is_waitable() == false` does **not** always mean global end-of-file by itself.
 - It means: no more rows will be pushed by the **current** active worker.
-- `CSVReader::read_row()` may start another worker for the next chunk when parser EOF has not been reached yet.
+- `CSVReader::read_row()` may schedule another read while the source has more input.
 - If parser EOF is true, then `is_waitable() == false` also implies no more CSV rows remain to be parsed.
 
 ## Architectural Note: Consumer-Driven Pacing
 
 The producer is intentionally not always running.
 
-- It parses one chunk, enqueues rows, and stops for that cycle.
-- The consumer drains queued rows and only then triggers the next worker cycle if EOF is not reached.
-- This keeps parsed rows bounded in memory instead of allowing unbounded producer run-ahead.
+- The coordinator sleeps between requests and publishes completion after each
+  task. The consumer waits for completion before inspecting source state.
+- Ordinary and bound reads request another input window when the consumer
+  needs more rows. Detaching a batch leaves the source cursor alone.
+- The reader holds at most one detached batch alongside the active window's
+  output. Pending worker errors surface after earlier queued rows are consumed.
 
 ## Non-Consuming Row Lookahead
 
-`CSVReader::has_next_row()` and `try_has_next_row()` use
-`ThreadSafeDeque::try_copy_front()` to copy the front `CSVRow` while holding the
-queue mutex. A returnable row remains queued, so the next `read_row()`,
+`CSVReader::has_next_row()` and `try_has_next_row()` copy the front `CSVRow`
+from the consumer's detached batch or use `ThreadSafeDeque::try_copy_front()`
+to copy it under the queue mutex. A returnable row remains queued, so the next `read_row()`,
 `read_chunk()`, or iterator operation still receives it. Records excluded by a
 variable-column policy are popped while lookahead searches for the next logical
 row.
@@ -223,7 +226,7 @@ this->_cond.wait(lock, [this] {
 t=0:   Consumer: read_row() → records->empty() == true
        Consumer: is_waitable() == true → go to wait()
 
-t=1:   Producer: read_csv() worker thread starts
+t=1:   Producer: scheduled read begins
        Producer: notify_all() → _is_waitable = true, signal
 
 t=2:   Producer: parser->next() reads and parses 2 rows
@@ -264,12 +267,12 @@ t=5:   Consumer: pop_front() → returns row1
 
 | Component | Where | What |
 |-----------|-------|------|
-| **Consumer** | [csv_reader.cpp](../csv_reader.cpp) | `read_row()` flow on main thread |
-| **Consumer** | [csv_reader.cpp](../csv_reader.cpp) | Empty/is_waitable checks and wait() call |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | `read_csv()` worker lifecycle |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | notify_all() at cycle start |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | parser->next() push cycle |
-| **Producer** | [csv_reader.cpp](../csv_reader.cpp) | kill_all() terminal signal |
+| **Consumer** | [csv_reader.cpp](csv_reader.cpp) | `read_row()` flow on main thread |
+| **Consumer** | [csv_reader.hpp](csv_reader.hpp) | Shared request_rows wait protocol |
+| **Producer** | [csv_reader.hpp](csv_reader.hpp) | `publish_rows()` worker lifecycle |
+| **Producer** | [csv_reader.hpp](csv_reader.hpp) | notify_all() at cycle start |
+| **Producer** | [csv_reader.cpp](csv_reader.cpp) | parser->next() push cycle |
+| **Producer** | [csv_reader.hpp](csv_reader.hpp) | kill_all() terminal signal |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | push_back() producer path |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | pop_front() consumer path |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | try_copy_front() synchronized lookahead |

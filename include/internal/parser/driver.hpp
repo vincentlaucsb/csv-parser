@@ -8,6 +8,7 @@
 #include <cmath>
 #include <exception>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <unordered_map>
@@ -24,8 +25,10 @@
 #include "../csv_exceptions.hpp"
 #include "../csv_format.hpp"
 #include "core.hpp"
+#include "bound_row.hpp"
 #include "../csv_row.hpp"
 #include "../speculative/diagnostics.hpp"
+#include "../speculative/parallel_parser.hpp"
 
 namespace csv {
     namespace internals {
@@ -49,34 +52,38 @@ namespace csv {
         CSVGuessResult guess_format(
             csv::string_view head, const std::vector<char>& delims, CSVError& error);
 
+        template<typename TStream>
+        size_t read_stream_bytes(TStream& source, char* destination, size_t size, CSVError& error) {
+#if !CSV_EXCEPTIONS_ENABLED
+            if (source.exceptions() != std::ios::goodbit) {
+                fail_static(error, CSVErrorCode::InvalidArgument,
+                    "Explicit CSV reads require a non-throwing stream exception mask.");
+                return 0;
+            }
+#endif
+            CSV_TRY {
+                source.read(destination, static_cast<std::streamsize>(size));
+            }
+            CSV_CATCH((const std::ios_base::failure&), {
+                if (!source.eof() || source.bad()) {
+                    fail_static(error, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
+                    return 0;
+                }
+            })
+            if (source.bad() || (source.fail() && !source.eof())) {
+                fail_static(error, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
+                return 0;
+            }
+            return static_cast<size_t>(source.gcount());
+        }
+
         /** Read the first 500KB from a seekless stream source. */
         template<typename TStream,
             csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
         std::string get_csv_head_stream(TStream& source, CSVError& error) {
             error.clear();
-#if !CSV_EXCEPTIONS_ENABLED
-            if (source.exceptions() != std::ios::goodbit) {
-                fail_static(error, CSVErrorCode::InvalidArgument,
-                    "Explicit CSV reads require a non-throwing stream exception mask.");
-                return {};
-            }
-#endif
-            const size_t limit = CSV_HEAD_PREVIEW_SIZE;
-            std::string buf(limit, '\0');
-            CSV_TRY {
-                source.read(&buf[0], static_cast<std::streamsize>(limit));
-            }
-            CSV_CATCH((const std::ios_base::failure&), {
-                if (!source.eof() || source.bad()) {
-                    fail_static(error, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                    return {};
-                }
-            })
-            if (source.bad() || (source.fail() && !source.eof())) {
-                fail_static(error, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                return {};
-            }
-            buf.resize(static_cast<size_t>(source.gcount()));
+            std::string buf(CSV_HEAD_PREVIEW_SIZE, '\0');
+            buf.resize(read_stream_bytes(source, &buf[0], buf.size(), error));
             return buf;
         }
 
@@ -86,13 +93,12 @@ namespace csv {
 #endif
 
 #if !defined(__EMSCRIPTEN__)
-        /** Read the first 500KB from a filename using mmap.
-         *  Also returns the total file size so callers avoid a second mmap open.
-         */
-        std::pair<std::string, size_t> get_csv_head_mmap(csv::string_view filename, CSVError& error);
+        /** Read the format preview and obtain the total size for the mmap adapter. */
+        std::pair<std::string, size_t> get_csv_head_mmap(csv::string_view filename, CSVError& error,
+            size_t budget = CSV_HEAD_PREVIEW_SIZE);
 #endif
 
-        /** Compatibility shim selecting stream on Emscripten and mmap otherwise. */
+        /** Read the format preview from a file. */
         std::string get_csv_head(csv::string_view filename, CSVError& error);
 
         struct ResolvedFormat {
@@ -143,25 +149,46 @@ namespace csv {
     namespace internals {
         namespace parser {
 
+        struct CSVSourceWindow {
+            csv::string_view bytes;
+            std::shared_ptr<void> owner;
+            size_t offset = 0;
+            size_t capacity = 0; // Stream buffer capacity, including any consumed prefix.
+            size_t staged_budget = 0; // A provisional physical window below the stream's threshold.
+            bool exhausted = false;
+            bool head = false;
+        };
+
+#if CSV_ENABLE_THREADS
+        using ParseBoundWindow = std::function<speculative::ParallelCSVParseResult(
+            const CSVSourceWindow&, const ParseFlagMap&, const WhitespaceMap&,
+            const std::shared_ptr<parallel::IndexedTaskPool>&,
+            const std::vector<speculative::SpeculativeParseChunk>&)>;
+#endif
+
         class ICSVParseOrchestrator {
         public:
             virtual ~ICSVParseOrchestrator() {}
 
             virtual size_t worker_count() const noexcept = 0;
             virtual SpeculativeParseDiagnostics diagnostics() const noexcept = 0;
-            virtual size_t read_window_size(size_t chunk_size) const noexcept = 0;
             virtual bool utf8_bom() const noexcept = 0;
             virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
             virtual ParserDFAState ending_state() const noexcept = 0;
 
             virtual CSVParseWindowResult parse_window(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                size_t base_offset,
-                size_t serial_chunk_size,
-                bool source_exhausted,
+                const CSVSourceWindow&, size_t budget,
                 RowCollection& output, CSVError& error
             ) = 0;
+
+            virtual CSVParseWindowResult parse_header(
+                const CSVSourceWindow&, size_t limit, RowCollection&, CSVError&) = 0;
+            virtual CSVParseWindowResult parse_bound(
+                const CSVSourceWindow&, BoundRowSink&, bool resume, CSVError&) = 0;
+#if CSV_ENABLE_THREADS
+            virtual CSVParseWindowResult parse_bound_window(
+                const CSVSourceWindow&, size_t, const ParseBoundWindow&, CSVError&) = 0;
+#endif
         };
 
         inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
@@ -199,7 +226,42 @@ namespace csv {
             ResolvedFormat get_resolved_format() { return this->format; }
 
             /** Parse the next block of data */
-            virtual void next(size_t bytes) = 0;
+            virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
+
+            void next_header(size_t bytes, size_t limit);
+            bool next_bound(size_t bytes, BoundRowSink& sink);
+#if CSV_ENABLE_THREADS
+            csv::string_view resident_text(size_t offset) const noexcept;
+            void resume_at_record(size_t offset);
+
+            template<class Plan, class Record>
+            void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output) {
+                using Parser = BoundChunkParser<Plan, Record>;
+                using Rows = std::vector<Record>;
+                next_bound_window(bytes,
+                    [&plan, &output](const CSVSourceWindow& window, const ParseFlagMap& flags,
+                        const WhitespaceMap& whitespace, const std::shared_ptr<parallel::IndexedTaskPool>& pool,
+                        const std::vector<speculative::SpeculativeParseChunk>& chunks)
+                        -> speculative::ParallelCSVParseResult {
+                        if (!chunks.empty()) {
+                            speculative::ParallelChunkParser<Parser, Rows, const Plan*> parser(
+                                flags, whitespace, pool, &plan);
+                            return parser.parse_chunks(chunks, output, window.exhausted);
+                        }
+                        Parser parser(flags, whitespace, &plan);
+                        Rows rows;
+                        const auto parsed = parser.parse_chunk(
+                            window.bytes, window.owner, rows, ParserChunkOptions({}, window.offset));
+                        if (window.exhausted) parser.end_feed();
+                        csv_append_rows(output, std::move(rows));
+                        speculative::ParallelCSVParseResult result;
+                        result.complete_prefix_length = window.exhausted
+                            ? window.bytes.size() : parsed.complete_prefix_length;
+                        result.ending_state = parsed.ending_state;
+                        return result;
+                    });
+            }
+#endif
 
             virtual SpeculativeParseDiagnostics speculative_diagnostics() const noexcept {
                 return this->parse_orchestrator_
@@ -233,9 +295,39 @@ namespace csv {
 
             std::unique_ptr<ICSVParseOrchestrator> parse_orchestrator_;
 
-            virtual std::string& get_csv_head() = 0;
+            virtual csv::string_view get_csv_head(size_t budget) = 0;
 
             void resolve_format_from_head(const CSVFormat& format);
+            void resolve_source_budget() noexcept;
+            bool uses_automatic_source_budget() const noexcept { return !format.format.chunk_size_explicitly_set_; }
+
+            // Sources that combine the preview with the first data window can
+            // expose it separately for header parsing before fetching more bytes.
+            virtual bool load_header_preview(CSVSourceWindow&) { return false; }
+
+            virtual CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) = 0;
+            // A stream can reach its byte limit before its EOF flag is set.
+            virtual bool probe_source_eof() { return false; }
+
+        private:
+            template<class Parse>
+            bool read_window(size_t bytes, const Parse& parse, bool retain_completed);
+#if CSV_ENABLE_THREADS
+            void next_bound_window(size_t bytes, const ParseBoundWindow& parse);
+#endif
+            bool prepare_window(size_t bytes);
+            void consume_window(size_t consumed, bool refill);
+            bool retry_incomplete_window(size_t budget, bool short_window, size_t consumed);
+
+#if CSV_ENABLE_THREADS
+            // View of the entire backing allocation or mapping, owned by window_.
+            // A queued bound record can be replayed until the next physical read.
+            csv::string_view resident_bytes_;
+            size_t resident_offset_ = 0;
+#endif
+            CSVSourceWindow window_;
+            bool refill_window_ = true;
+            bool resume_bound_ = false;
         };
         }
     }

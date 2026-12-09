@@ -30,9 +30,14 @@ bytes are CSV (including NULs and malformed encodings).
 `differential` uses that same encoding and compares stream versus mmap in both
 synchronous and threaded scheduling, yielding periodically in the consumer. It
 copies every field into owned strings and compares rows, column names, resolved
-format, row count and terminal error code. Backend-specific diagnostic text and
-system errors are intentionally excluded. At terminal status, a move construction joins the worker before the final checked
-error read; reader destruction also joins before the temporary file is rewritten.
+format, row count and terminal error code. It also reads the first physical
+column through a binding and checks each bound value against the ordinary row.
+When the header or first accepted row has at least two fields, it binds the
+first two columns in reverse order. An accepted row missing a selected column
+must end the bound read with an index error after the matching row prefix.
+Terminal comparisons include the record text in row-length errors. At terminal
+status, a move construction joins the worker before the final checked ordinary
+read. Reader destruction also joins before the temporary file is rewritten.
 One process-unique file is reused across iterations and owned by `FileGuard`.
 
 `boundary` consumes up to 64 recipe bytes: byte 0 chooses an offset from -8 to +8
@@ -47,8 +52,13 @@ input right after the tail. Boundary recipes use one
 parser worker so speculative window expansion cannot move the boundary.
 Default-window recipes expand to over 500K rows with distinct column values;
 minimum-window recipes provide faster mutation. Use `-max_len=64` for this target.
-The maximum synthesis is about 11MB, avoiding giant checked-in seeds. Differential
-snapshots deliberately retain owned values, so allow 2GB RSS for sanitizer runs.
+The committed `bound-repair` recipe uses two speculative workers and puts a
+multiline skipped column across a worker split in both backends. It binds the
+last and first columns in that order, checks the values in the repaired row and
+the following row, and requires a validation repair on both threaded reads.
+A final ragged record exercises terminal error parity after the successful rows.
+The repair recipe synthesizes about 14MB and the other recipes at most about 11MB.
+Differential snapshots retain owned values, so allow 2GB RSS for sanitizer runs.
 Harnesses expose only `LLVMFuzzerTestOneInput`, allowing other compatible engines.
 
 The dedicated workflow replays committed seeds on every PR and master push,

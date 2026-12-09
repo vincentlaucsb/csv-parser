@@ -1,7 +1,5 @@
 #pragma once
 
-#include <atomic>
-
 #include "driver.hpp"
 #include "../speculative/parallel_parser.hpp"
 
@@ -20,11 +18,10 @@ namespace csv {
                 bool enable_speculative_parallel = true,
                 bool source_size_known = true
             )
-                : serial_parser_(parse_flags, ws_flags, col_names)
+                : serial_parser_(parse_flags, ws_flags, col_names),
+                  parse_flags_(parse_flags), ws_flags_(ws_flags)
 #if CSV_ENABLE_THREADS
-                  , parse_flags_(parse_flags),
-                  ws_flags_(ws_flags),
-                  scanner_(parse_flags)
+                  , col_names_(col_names), scanner_(parse_flags)
 #endif
             {
 #if CSV_ENABLE_THREADS
@@ -39,6 +36,7 @@ namespace csv {
                     }
                 }
 
+                minimum_source_extent_ = source_size_known ? 0 : format.get_speculative_parallel_min_bytes();
                 this->worker_count_ = n_threads == 0 ? 1 : n_threads;
                 this->use_speculative_parallel_ = format.is_threading_enabled()
                     && enable_speculative_parallel
@@ -47,17 +45,7 @@ namespace csv {
                         source_size,
                         this->worker_count_
                     ));
-                if (this->use_speculative_parallel_) {
-                    this->speculative_parser_.reset(new speculative::ParallelCSVParser<EagerClassify>(
-                        this->parse_flags_,
-                        this->ws_flags_,
-                        this->worker_count_,
-                        col_names
-                    ));
-                }
 #else
-                (void)parse_flags;
-                (void)ws_flags;
                 (void)format;
                 (void)source_size;
                 (void)enable_speculative_parallel;
@@ -75,30 +63,9 @@ namespace csv {
 
             SpeculativeParseDiagnostics diagnostics() const noexcept override {
 #if CSV_ENABLE_THREADS
-                this->lock_speculative_diagnostics_();
-                const SpeculativeParseDiagnostics diagnostics = this->speculative_diagnostics_;
-                this->unlock_speculative_diagnostics_();
-                return diagnostics;
-#else
+                std::lock_guard<std::mutex> lock(diagnostics_mutex_);
+#endif
                 return this->speculative_diagnostics_;
-#endif
-            }
-
-            size_t read_window_size(size_t chunk_size) const noexcept override {
-#if CSV_ENABLE_THREADS
-                if (!this->use_speculative_parallel_ || this->worker_count_ <= 1) {
-                    return chunk_size;
-                }
-
-                const size_t max_size = (std::numeric_limits<size_t>::max)();
-                if (chunk_size > max_size / this->worker_count_) {
-                    return max_size;
-                }
-
-                return chunk_size * this->worker_count_;
-#else
-                return chunk_size;
-#endif
             }
 
             bool utf8_bom() const noexcept override {
@@ -106,6 +73,7 @@ namespace csv {
             }
 
             void reset_with_initial_state(ParserDFAState state) noexcept override {
+                pending_linefeed_ = false;
                 this->serial_parser_.reset_with_initial_state(state);
             }
 
@@ -114,165 +82,186 @@ namespace csv {
             }
 
             CSVParseWindowResult parse_window(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                size_t base_offset,
-                size_t serial_chunk_size,
-                bool source_exhausted,
+                const CSVSourceWindow& window, size_t budget,
                 RowCollection& output, CSVError& error
             ) override {
-                // BOM handling is a source-window concern: detect it once on the
-                // first window, reject unsupported encodings before any parser
-                // (serial or speculative) sees the bytes, and hand parsers a
-                // BOM-free view. Source adapters speak in original source-byte
-                // offsets, so the skipped bytes are added back to the completed
-                // prefix. That also keeps a re-read of the first window (e.g. an
-                // mmap head that completed no row, issue #337) from starting at
-                // the BOM again.
-                //
-                // Both adapters' first windows include the pre-read head buffer
-                // (up to 500KB); streams may append more bytes before parsing.
-                // A first window too short to classify a BOM therefore occurs
-                // only at end of input.
-                size_t bom_skip = 0;
-                if (!this->bom_scanned_) {
-                    bom_skip = get_bom_skip(chunk, this->utf8_bom_, error);
-                    if (error) return {};
-                    this->bom_scanned_ = true;
-                }
-
-                CSVParseWindowResult result = this->dispatch_window(
-                    chunk.substr(bom_skip),
-                    std::move(owner),
-                    base_offset + bom_skip,
-                    serial_chunk_size,
-                    source_exhausted,
-                    output
-                );
-                result.complete_prefix_length += bom_skip;
-                result.skipped_prefix_length = bom_skip;
-                return result;
-            }
-
-        private:
+                const size_t skip = scan_window_prefix(window.bytes, error);
+                if (error) return {};
+                const auto chunk = window.bytes.substr(skip);
+                const size_t base_offset = window.offset + skip;
+                size_t consumed;
 #if CSV_ENABLE_THREADS
-            void lock_speculative_diagnostics_() const noexcept {
-                while (this->speculative_diagnostics_lock_.test_and_set(std::memory_order_acquire)) {}
-            }
-
-            void unlock_speculative_diagnostics_() const noexcept {
-                this->speculative_diagnostics_lock_.clear(std::memory_order_release);
-            }
-#endif
-
-            CSVParseWindowResult dispatch_window(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                size_t base_offset,
-                size_t serial_chunk_size,
-                bool source_exhausted,
-                RowCollection& output
-            ) {
-#if CSV_ENABLE_THREADS
-                if (this->use_speculative_parallel_
-                    && this->worker_count_ > 1
-                    && serial_chunk_size > 0
-                    && chunk.size() > serial_chunk_size) {
-                    return this->parse_speculative_window(
-                        chunk,
-                        std::move(owner),
-                        base_offset,
-                        serial_chunk_size,
-                        source_exhausted,
-                        output
-                    );
+                const size_t slice = speculative_slice_size(window, budget);
+                if (chunk.size() > slice) {
+                    if (!speculative_parser_) {
+                        speculative_parser_.reset(new speculative::ParallelCSVParser<EagerClassify>(
+                            parse_flags_, ws_flags_, task_pool(), col_names_));
+                    }
+                    consumed = parse_speculative_window(*speculative_parser_, chunk,
+                        window.owner, base_offset, slice, window.exhausted, output);
+                    return window_result(consumed, skip);
                 }
 #else
-                (void)serial_chunk_size;
+                (void)budget;
 #endif
-
-                return this->parse_serial_window(
-                    chunk,
-                    std::move(owner),
-                    base_offset,
-                    source_exhausted,
-                    output
-                );
-            }
-
-            CSVParseWindowResult parse_serial_window(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                size_t base_offset,
-                bool source_exhausted,
-                RowCollection& output
-            ) {
-                CSVParseWindowResult result;
-                const ParserChunkResult parse_result = this->serial_parser_.parse_chunk(
-                    chunk,
-                    std::move(owner),
-                    output,
-                    base_offset
-                );
-                result.complete_prefix_length = parse_result.complete_prefix_length;
-                if (source_exhausted) {
-                    this->serial_parser_.end_feed();
+                const auto result = serial_parser_.parse_chunk(chunk, window.owner, output, base_offset);
+                note_linefeed(result, chunk.size());
+                consumed = result.complete_prefix_length;
+                if (window.exhausted) {
+                    serial_parser_.end_feed();
+                    consumed = chunk.size();
                 }
-                return result;
+                serial_parser_.output_policy().release_chunk();
+                return window_result(consumed, skip);
+            }
+
+            CSVParseWindowResult parse_header(const CSVSourceWindow& window, size_t limit,
+                RowCollection& output, CSVError& error) override {
+                const size_t skip = scan_window_prefix(window.bytes, error);
+                if (error || limit == 0) return window_result(0, skip);
+                const auto chunk = window.bytes.substr(skip);
+                const auto result = serial_parser_.parse_prefix(chunk, window.owner, output,
+                    ParserChunkOptions({}, window.offset + skip), limit, window.exhausted);
+                // Published header rows retain their data independently.
+                serial_parser_.output_policy().release_chunk();
+                note_linefeed(result, chunk.size());
+                return window_result(result.complete_prefix_length, skip);
+            }
+
+            CSVParseWindowResult parse_bound(const CSVSourceWindow& window,
+                BoundRowSink& sink, bool resume, CSVError& error) override {
+                if (resume) {
+                    const auto result = bound_scanner_->resume_prefix(sink, window.exhausted);
+                    note_linefeed(result, window.bytes.size());
+                    return window_result(result.complete_prefix_length, 0);
+                }
+                if (!bound_scanner_) bound_scanner_.reset(new BoundScanner(parse_flags_, ws_flags_));
+#if CSV_EXCEPTIONS_ENABLED
+                const bool checked_bom = bom_scanned_;
+                const bool pending_linefeed = pending_linefeed_;
+#endif
+                const size_t skip = scan_window_prefix(window.bytes, error);
+                if (error) return {};
+                const auto chunk = window.bytes.substr(skip);
+                CSV_TRY {
+                    const auto result = bound_scanner_->parse_prefix(chunk, {}, sink,
+                        ParserChunkOptions({}, window.offset + skip), 1, window.exhausted);
+                    note_linefeed(result, chunk.size());
+                    return window_result(result.complete_prefix_length, skip);
+                }
+                CSV_CATCH((...), {
+                    // The driver did not advance past the BOM or split CRLF.
+                    bom_scanned_ = checked_bom;
+                    pending_linefeed_ = pending_linefeed;
+                    throw;
+                })
             }
 
 #if CSV_ENABLE_THREADS
-            CSVParseWindowResult parse_speculative_window(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                size_t base_offset,
-                size_t serial_chunk_size,
-                bool source_exhausted,
-                RowCollection& output
-            ) {
+            CSVParseWindowResult parse_bound_window(const CSVSourceWindow& window, size_t budget,
+                const ParseBoundWindow& parse, CSVError& error) override {
+                const size_t skip = scan_window_prefix(window.bytes, error);
+                if (error) return {};
+                auto input = window;
+                input.bytes.remove_prefix(skip);
+                input.offset += skip;
+                const size_t slice = speculative_slice_size(window, budget);
+                if (input.bytes.size() > slice) {
+                    const auto chunks = speculative::make_speculative_parse_chunks(
+                        input.bytes, input.owner, slice, scanner_, input.offset);
+                    const auto result = parse(input, parse_flags_, ws_flags_, task_pool(), chunks);
+                    return window_result(finish_speculative_window(result, input.bytes.size()), skip);
+                }
+                const auto result = parse(input, parse_flags_, ws_flags_, {}, {});
+                return window_result(finish_speculative_window(result, input.bytes.size()), skip);
+            }
+#endif
+        private:
+            // Source offsets include the BOM and the LF of a CRLF split
+            // across windows. Neither byte sequence belongs to a record.
+            size_t scan_window_prefix(csv::string_view chunk, CSVError& error) {
+                if (!bom_scanned_) {
+                    const size_t skip = get_bom_skip(chunk, utf8_bom_, error);
+                    bom_scanned_ = !error;
+                    return skip;
+                }
+                if (!pending_linefeed_ || chunk.empty()) return 0;
+                pending_linefeed_ = false;
+                return parse_flags_[chunk.front() + CHAR_OFFSET] == ParseFlags::NEWLINE ? 1 : 0;
+            }
+
+            static CSVParseWindowResult window_result(size_t consumed, size_t skipped) noexcept {
                 CSVParseWindowResult result;
-                auto chunks = speculative::make_speculative_parse_chunks(
-                    chunk,
-                    owner,
-                    serial_chunk_size,
-                    this->scanner_,
-                    base_offset
-                );
-
-                const speculative::ParallelCSVParseResult parse_result = this->speculative_parser_->parse_chunks(
-                    chunks,
-                    output,
-                    source_exhausted
-                );
-
-                result.complete_prefix_length = parse_result.complete_prefix_length;
-                this->lock_speculative_diagnostics_();
-                this->speculative_diagnostics_.merge(parse_result.diagnostics);
-                this->unlock_speculative_diagnostics_();
+                result.complete_prefix_length = consumed + skipped;
+                result.skipped_prefix_length = skipped;
                 return result;
+            }
+
+            void note_linefeed(const ParserChunkResult& result, size_t chunk_size) noexcept {
+                if (result.complete_prefix_length == chunk_size && result.ending_state.pending_linefeed) {
+                    pending_linefeed_ = true;
+                    serial_parser_.reset_with_initial_state({});
+                }
+            }
+
+#if CSV_ENABLE_THREADS
+            const std::shared_ptr<parallel::IndexedTaskPool>& task_pool() {
+                if (!task_pool_) {
+                    task_pool_ = std::make_shared<parallel::IndexedTaskPool>(worker_count_);
+                }
+                return task_pool_;
+            }
+
+            size_t speculative_slice_size(const CSVSourceWindow& window, size_t budget) const noexcept {
+                // For seekless input the highest offset read so far is the
+                // lower bound on its size.
+                if (!use_speculative_parallel_ || window.offset + window.bytes.size() < minimum_source_extent_) {
+                    return window.bytes.size();
+                }
+                // A short request may reuse a larger preview or retained tail.
+                const size_t window_size = std::max(budget, window.bytes.size());
+                return window_size / worker_count_ + (window_size % worker_count_ != 0);
+            }
+
+            template<typename Parser, typename Output>
+            size_t parse_speculative_window(Parser& parser, csv::string_view chunk,
+                const std::shared_ptr<void>& owner, size_t base_offset, size_t slice_size,
+                bool source_exhausted, Output& output) {
+                const auto chunks = speculative::make_speculative_parse_chunks(
+                    chunk, owner, slice_size, scanner_, base_offset);
+                const auto result = parser.parse_chunks(chunks, output, source_exhausted);
+                return finish_speculative_window(result, chunk.size());
+            }
+
+            size_t finish_speculative_window(const speculative::ParallelCSVParseResult& result, size_t chunk_size) {
+                // The consumer may inspect diagnostics after the first batch is published.
+                std::lock_guard<std::mutex> lock(diagnostics_mutex_);
+                speculative_diagnostics_.merge(result.diagnostics);
+                note_linefeed(ParserChunkResult({}, result.ending_state, result.complete_prefix_length), chunk_size);
+                return result.complete_prefix_length;
             }
 #endif
 
-            CSVParserCore<
-                RowCollection,
-                PermissiveParsePolicy,
-                CSVRowFieldPolicy<EagerClassify>,
-                CSVRowRowPolicy> serial_parser_;
-            SpeculativeParseDiagnostics speculative_diagnostics_;
+            CSVParserCore<RowCollection, EagerClassify> serial_parser_;
 #if CSV_ENABLE_THREADS
-            /** Keeps cumulative diagnostics coherent while a parser window is merged. */
-            mutable std::atomic_flag speculative_diagnostics_lock_ = ATOMIC_FLAG_INIT;
+            mutable std::mutex diagnostics_mutex_;
 #endif
+            SpeculativeParseDiagnostics speculative_diagnostics_;
 
             /** Whether the first source window has been checked for a Unicode BOM. */
             bool bom_scanned_ = false;
             bool utf8_bom_ = false;
-#if CSV_ENABLE_THREADS
+            bool pending_linefeed_ = false;
             ParseFlagMap parse_flags_;
             WhitespaceMap ws_flags_;
+            std::unique_ptr<BoundScanner> bound_scanner_;
+#if CSV_ENABLE_THREADS
+            ColNamesPtr col_names_;
             speculative::SpeculativeScanner scanner_;
             bool use_speculative_parallel_ = false;
             size_t worker_count_ = 1;
+            size_t minimum_source_extent_ = 0;
+            std::shared_ptr<parallel::IndexedTaskPool> task_pool_;
             std::unique_ptr<speculative::ParallelCSVParser<EagerClassify>> speculative_parser_;
 #endif
         };

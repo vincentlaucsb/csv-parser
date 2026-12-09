@@ -167,9 +167,12 @@ if (error) std::cerr << error.message() << '\n';
 ## Error-reporting boundaries
 
 Throwing constructors, `CSVField::get<T>()`, throwing convenience accessors,
-and CSVReader iteration are unavailable when exceptions are disabled. Use the
-checked operations and explicit row/batch reads. The corresponding convenience
-APIs retain their exception categories when exceptions are enabled.
+and CSVReader iteration, including `rows<T>()`, are unavailable when exceptions
+are disabled. Use the checked operations and explicit row/batch reads. For a
+mapped record, `try_read_row(record, error)` uses `csv::record_traits` or the
+compiler's enabled C++26 reflection support. See @ref high_performance_etl.
+The corresponding convenience APIs retain their exception categories when
+exceptions are enabled.
 
 Explicit errors cover library validation and I/O. Allocation failures, resource
 exhaustion, and exceptions from user callbacks remain outside this contract.

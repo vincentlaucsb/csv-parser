@@ -7,7 +7,10 @@
 namespace csv {
     namespace internals {
         namespace speculative {
-        template<typename RowSink, typename Parser = CSVParserCore<std::vector<CSVRow>>>
+        template<
+            typename RowSink,
+            typename Parser = CSVParserCore<std::vector<CSVRow>>,
+            typename Payload = std::vector<CSVRow>>
         class SpeculativeParseValidator {
         public:
             SpeculativeParseValidator(
@@ -18,7 +21,7 @@ namespace csv {
                 output_(output),
                 expected_start_state_(initial_state) {}
 
-            ParserChunkResult validate_and_release(ParsedChunkRows&& chunk) {
+            ParserChunkResult validate_and_release(ParsedChunk<Payload>&& chunk) {
                 if (!parser_dfa_state_equal(chunk.parse_result.initial_state, this->expected_start_state_)) {
                     chunk = repair_parsed_chunk_rows(
                         this->repair_parser_,
@@ -56,7 +59,7 @@ namespace csv {
             }
 
         private:
-            void release(ParsedChunkRows&& chunk) {
+            void release(ParsedChunk<Payload>&& chunk) {
                 if (!chunk.prefix_fragment.empty()) {
                     if (!this->pending_suffix_.empty()) {
                         this->pending_suffix_ = concatenate_row_fragments(
@@ -87,7 +90,7 @@ namespace csv {
                     return;
                 }
 
-                auto rows = materialize_row_fragment(this->repair_parser_, this->pending_suffix_);
+                auto rows = materialize_row_fragment<Payload>(this->repair_parser_, this->pending_suffix_);
                 csv_append_rows(this->output_, std::move(rows));
 
                 this->pending_suffix_ = CSVRowFragment();

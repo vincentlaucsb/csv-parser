@@ -1,0 +1,303 @@
+{
+  "file": "vehicles.csv",
+  "input_bytes": 1447955215,
+  "commits": {
+    "aa2e5237": "aa2e5237c6a272cd743af25deab596d257261747",
+    "HEAD": "9b83b543df3bed6338713c6cff5dbcc6eaf42d33"
+  },
+  "rounds": 7,
+  "rows": 426880,
+  "fields": 11098880,
+  "seed": 359,
+  "summary": [
+    {
+      "ref": "aa2e5237",
+      "workers": 1,
+      "median_ms": 1698.3952,
+      "gb_per_s": 0.8525431625101154,
+      "min_ms": 1650.4849,
+      "max_ms": 1892.2306
+    },
+    {
+      "ref": "aa2e5237",
+      "workers": 8,
+      "median_ms": 581.5622,
+      "gb_per_s": 2.4897684460922664,
+      "min_ms": 562.9007,
+      "max_ms": 598.0384
+    },
+    {
+      "ref": "HEAD",
+      "workers": 1,
+      "median_ms": 1689.2319,
+      "gb_per_s": 0.8571678139632575,
+      "min_ms": 1660.2346,
+      "max_ms": 1733.77
+    },
+    {
+      "ref": "HEAD",
+      "workers": 8,
+      "median_ms": 567.2888,
+      "gb_per_s": 2.5524128362837413,
+      "min_ms": 564.6455,
+      "max_ms": 602.1652
+    }
+  ],
+  "samples": [
+    {
+      "ms": 1700.6063,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 1
+    },
+    {
+      "ms": 598.0384,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 1
+    },
+    {
+      "ms": 1733.77,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 1
+    },
+    {
+      "ms": 566.8104,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 1
+    },
+    {
+      "ms": 581.3069,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 2
+    },
+    {
+      "ms": 1689.2319,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 2
+    },
+    {
+      "ms": 1698.3952,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 2
+    },
+    {
+      "ms": 564.6455,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 2
+    },
+    {
+      "ms": 581.5622,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 3
+    },
+    {
+      "ms": 1660.2346,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 3
+    },
+    {
+      "ms": 586.2022,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 3
+    },
+    {
+      "ms": 1767.9476,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 3
+    },
+    {
+      "ms": 602.1652,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 4
+    },
+    {
+      "ms": 584.9525,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 4
+    },
+    {
+      "ms": 1710.1536,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 4
+    },
+    {
+      "ms": 1650.4849,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 4
+    },
+    {
+      "ms": 567.2888,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 5
+    },
+    {
+      "ms": 1670.4909,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 5
+    },
+    {
+      "ms": 1674.9137,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 5
+    },
+    {
+      "ms": 562.9007,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 5
+    },
+    {
+      "ms": 579.55,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 6
+    },
+    {
+      "ms": 1662.4554,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 6
+    },
+    {
+      "ms": 1892.2306,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 6
+    },
+    {
+      "ms": 566.3913,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 6
+    },
+    {
+      "ms": 1719.6187,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "HEAD",
+      "round": 7
+    },
+    {
+      "ms": 1672.761,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 1,
+      "speculative_chunks": 0,
+      "ref": "aa2e5237",
+      "round": 7
+    },
+    {
+      "ms": 590.2223,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "aa2e5237",
+      "round": 7
+    },
+    {
+      "ms": 567.8302,
+      "rows": 426880,
+      "fields": 11098880,
+      "workers": 8,
+      "speculative_chunks": 144,
+      "ref": "HEAD",
+      "round": 7
+    }
+  ],
+  "sha256": "54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c",
+  "host_cpu": "Intel Core i5-12400",
+  "compiler": "MSVC 19.51 Release AVX2"
+}

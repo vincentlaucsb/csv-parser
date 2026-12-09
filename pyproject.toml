@@ -7,7 +7,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "fastpycsv"
-version = "5.8.0"
+version = "5.9.0"
 description = "Fast ETL-focused CSV parsing for Python, backed by Vince's CSV Parser"
 readme = "python/README.md"
 requires-python = ">=3.9"
@@ -69,6 +69,10 @@ cmake.args = [
 ]
 wheel.packages = [
     "python/fastpycsv",
+]
+wheel.license-files = [
+    "LICENSE",
+    "third_party/fast_float/LICENSE-*",
 ]
 
 [tool.cibuildwheel]

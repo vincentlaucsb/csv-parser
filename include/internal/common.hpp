@@ -403,15 +403,12 @@ namespace csv {
         const int PAGE_SIZE = 4096;
 #endif
 
-        /** Default chunk size for lazy-loading large CSV files
-         * 
-         * The worker thread reads this many bytes at a time by default (10MB).
+        /** Default source-input budget per parser worker (10MB).
          * 
          * CRITICAL INVARIANT: Field boundaries at chunk transitions must be preserved.
          * Bug #280 was caused by fields spanning chunk boundaries being corrupted.
          * 
-         * @note Tests must write >10MB of data to cross chunk boundaries
-         * @see parser/mmap.cpp MmapParser::next() for chunk transition logic
+         * @note Tests must exceed the total budget to cross window boundaries.
          */
         constexpr size_t CSV_CHUNK_SIZE_DEFAULT = 10000000; // 10MB
 

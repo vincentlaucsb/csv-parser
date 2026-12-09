@@ -1,0 +1,322 @@
+{
+  "benchmark": "BM_csv_parser_mmap_count_rows_workers",
+  "shuffle_seed": 359,
+  "fixtures": {
+    "vehicles": {
+      "file": "vehicles.csv",
+      "size_bytes": 1447955215,
+      "sha256": "54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c",
+      "rows": 426880,
+      "columns": 26
+    },
+    "quoted": {
+      "file": "bench_8col_quoted_25000000_rows_standard.csv",
+      "size_bytes": 2186286530,
+      "sha256": "142fa31521ff90f758b700f28162ead88445cbc6327dd4a53277779e4cc57637",
+      "rows": 25000000,
+      "columns": 8
+    }
+  },
+  "samples": [
+    {
+      "fixture": "quoted",
+      "round": 1,
+      "workers": 12,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 2.6057304000132717,
+      "peak_working_set_bytes": 539058176
+    },
+    {
+      "fixture": "vehicles",
+      "round": 1,
+      "workers": 4,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.7306091999926139,
+      "peak_working_set_bytes": 118587392
+    },
+    {
+      "fixture": "vehicles",
+      "round": 1,
+      "workers": 12,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.45321450001210906,
+      "peak_working_set_bytes": 310792192
+    },
+    {
+      "fixture": "quoted",
+      "round": 1,
+      "workers": 1,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 0,
+      "seconds": 8.547774500009837,
+      "peak_working_set_bytes": 72953856
+    },
+    {
+      "fixture": "quoted",
+      "round": 1,
+      "workers": 4,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 3.627118200005498,
+      "peak_working_set_bytes": 200318976
+    },
+    {
+      "fixture": "vehicles",
+      "round": 1,
+      "workers": 1,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 0,
+      "seconds": 1.5995371000026353,
+      "peak_working_set_bytes": 39018496
+    },
+    {
+      "fixture": "vehicles",
+      "round": 2,
+      "workers": 4,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.7863641000003554,
+      "peak_working_set_bytes": 118513664
+    },
+    {
+      "fixture": "quoted",
+      "round": 2,
+      "workers": 12,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 2.6679544000071473,
+      "peak_working_set_bytes": 538136576
+    },
+    {
+      "fixture": "vehicles",
+      "round": 2,
+      "workers": 1,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 0,
+      "seconds": 1.5828972000163049,
+      "peak_working_set_bytes": 39022592
+    },
+    {
+      "fixture": "quoted",
+      "round": 2,
+      "workers": 1,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 0,
+      "seconds": 8.841009399999166,
+      "peak_working_set_bytes": 73220096
+    },
+    {
+      "fixture": "vehicles",
+      "round": 2,
+      "workers": 12,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.4811714000243228,
+      "peak_working_set_bytes": 311033856
+    },
+    {
+      "fixture": "quoted",
+      "round": 2,
+      "workers": 4,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 3.5994242999877315,
+      "peak_working_set_bytes": 200650752
+    },
+    {
+      "fixture": "quoted",
+      "round": 3,
+      "workers": 1,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 0,
+      "seconds": 9.545805800007656,
+      "peak_working_set_bytes": 73183232
+    },
+    {
+      "fixture": "vehicles",
+      "round": 3,
+      "workers": 12,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.4449571000004653,
+      "peak_working_set_bytes": 310861824
+    },
+    {
+      "fixture": "quoted",
+      "round": 3,
+      "workers": 4,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 3.947297600010643,
+      "peak_working_set_bytes": 200040448
+    },
+    {
+      "fixture": "vehicles",
+      "round": 3,
+      "workers": 4,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.7711166000226513,
+      "peak_working_set_bytes": 118288384
+    },
+    {
+      "fixture": "vehicles",
+      "round": 3,
+      "workers": 1,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 0,
+      "seconds": 1.585470499994699,
+      "peak_working_set_bytes": 38985728
+    },
+    {
+      "fixture": "quoted",
+      "round": 3,
+      "workers": 12,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 2.7550447000248823,
+      "peak_working_set_bytes": 538157056
+    },
+    {
+      "fixture": "quoted",
+      "round": 4,
+      "workers": 4,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 4.003438799991272,
+      "peak_working_set_bytes": 200224768
+    },
+    {
+      "fixture": "vehicles",
+      "round": 4,
+      "workers": 12,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.45254269998986274,
+      "peak_working_set_bytes": 310702080
+    },
+    {
+      "fixture": "vehicles",
+      "round": 4,
+      "workers": 1,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 0,
+      "seconds": 1.604509800003143,
+      "peak_working_set_bytes": 39002112
+    },
+    {
+      "fixture": "vehicles",
+      "round": 4,
+      "workers": 4,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.7407849000010174,
+      "peak_working_set_bytes": 118833152
+    },
+    {
+      "fixture": "quoted",
+      "round": 4,
+      "workers": 1,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 0,
+      "seconds": 8.80924849997973,
+      "peak_working_set_bytes": 73199616
+    },
+    {
+      "fixture": "quoted",
+      "round": 4,
+      "workers": 12,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 2.670994000014616,
+      "peak_working_set_bytes": 538333184
+    },
+    {
+      "fixture": "vehicles",
+      "round": 5,
+      "workers": 1,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 0,
+      "seconds": 1.602254900004482,
+      "peak_working_set_bytes": 38998016
+    },
+    {
+      "fixture": "quoted",
+      "round": 5,
+      "workers": 12,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 2.5955169000080787,
+      "peak_working_set_bytes": 538198016
+    },
+    {
+      "fixture": "vehicles",
+      "round": 5,
+      "workers": 12,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.48699829998076893,
+      "peak_working_set_bytes": 310747136
+    },
+    {
+      "fixture": "quoted",
+      "round": 5,
+      "workers": 4,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 219,
+      "seconds": 3.9297241999884136,
+      "peak_working_set_bytes": 200466432
+    },
+    {
+      "fixture": "vehicles",
+      "round": 5,
+      "workers": 4,
+      "rows": 426880,
+      "fields": 11098880,
+      "speculative_chunks": 144,
+      "seconds": 0.7231244999857154,
+      "peak_working_set_bytes": 118988800
+    },
+    {
+      "fixture": "quoted",
+      "round": 5,
+      "workers": 1,
+      "rows": 25000000,
+      "fields": 200000000,
+      "speculative_chunks": 0,
+      "seconds": 8.537475099990843,
+      "peak_working_set_bytes": 73293824
+    }
+  ]
+}

@@ -46,6 +46,7 @@ jobs:
         cmake -B build
         -DCMAKE_BUILD_TYPE=Debug
         -DENABLE_CODE_COVERAGE=ON
+        -DCSV_BUILD_INDEXED_EDITOR=ON
         -DCMAKE_CXX_COMPILER=g++
         -DCMAKE_C_COMPILER=gcc
         -DCSV_CXX_STANDARD=17
@@ -56,7 +57,7 @@ jobs:
 
     - name: Run tests
       working-directory: build
-      run: ctest --build-config Debug --output-on-failure
+      run: ctest --build-config Debug --output-on-failure --no-tests=error
 
     - name: Capture coverage data
       run: |
@@ -66,13 +67,20 @@ jobs:
           --directory build \
           --exclude '/usr/*' \
           --exclude '*/external/*' \
+          --exclude '*/third_party/fast_float/csv_fast_float_v9/*' \
           --exclude '*/catch2/*' \
           --exclude '*/Catch2/*' \
           --exclude '*/tests/*' \
           --output-file coverage.info \
           --ignore-errors mismatch,source,empty,unused,negative \
           --rc lcov_branch_coverage=1
-        lcov --list coverage.info --ignore-errors empty,unused --rc lcov_branch_coverage=1
+        awk '
+          /^SF:/ { editor = /\/extras\/csv_indexed\.cpp$/ }
+          editor && /^LH:[1-9]/ { print "Indexed editor lines hit: " substr($0, 4); covered = 1 }
+          END { if (!covered) { print "Missing executed lines for extras/csv_indexed.cpp"; exit 1 } }
+        ' coverage.info
+        # GCC can count a lambda's body lines while its function counter stays zero.
+        lcov --list coverage.info --ignore-errors empty,unused,inconsistent --rc lcov_branch_coverage=1
 
     - name: Upload to Codecov
       uses: codecov/codecov-action@v4

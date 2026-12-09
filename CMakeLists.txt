@@ -18,6 +18,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BUILD_PYTHON "Build Python Binding" OFF)
 option(CSV_BUILD_SINGLE_INCLUDE_TEST "Build single-header smoke test (requires single_header)" OFF)
+option(CSV_BUILD_INDEXED_EDITOR "Build the optional file-backed indexed editor" OFF)
 option(ENABLE_CODE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(CSV_ENABLE_THREADS "Enable multi-threaded CSV parsing" ON)
 option(CSV_ENABLE_EXCEPTIONS "Allow exception-based CSV APIs when compiler exceptions are enabled" ON)
@@ -145,7 +146,7 @@ set(CSV_TEST_DIR ${CMAKE_CURRENT_LIST_DIR}/tests)
 
 include_directories(${CSV_INCLUDE_DIR})
 
-include(${CMAKE_CURRENT_LIST_DIR}/cmake/CheckFeatures.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/FloatBackend.cmake)
 
 ## Load developer specific CMake settings
 if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -154,6 +155,9 @@ endif()
 
 ## Main Library
 add_subdirectory(${CSV_SOURCE_DIR})
+if(CSV_BUILD_INDEXED_EDITOR)
+  add_subdirectory(extras)
+endif()
 
 set(FASTPYCSV_BOOTSTRAP_BINARY_DIR "${CSV_BUILD_DIR}/fastpycsv" CACHE PATH
     "Build directory used by the fastpycsv bootstrap target when BUILD_PYTHON is OFF")
@@ -219,6 +223,11 @@ if(CSV_BUILD_PROGRAMS AND NOT CSV_ENABLE_EXCEPTIONS)
     message(STATUS "Skipping command-line programs: they use exception-based CSV APIs")
 elseif(CSV_BUILD_PROGRAMS)
     add_subdirectory("programs")
+endif()
+
+option(CSV_BUILD_BENCHMARK_CHARTS "Build the README benchmark chart generator" OFF)
+if(CSV_BUILD_BENCHMARK_CHARTS)
+    add_subdirectory(benchmarks/charts)
 endif()
 
 ## Tests

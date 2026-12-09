@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../parallel/indexed_task_pool.hpp"
+#include "../parser/bound_row.hpp"
 #include "scanner.hpp"
 #include "validator.hpp"
 
@@ -8,6 +9,55 @@
 
 namespace csv {
     namespace internals {
+        namespace parser {
+        template<class Plan, class Record>
+        class BoundChunkParser {
+        public:
+            BoundChunkParser(const ParseFlagMap& flags, const WhitespaceMap& whitespace, const Plan* plan)
+                : scanner_(flags, whitespace), plan_(plan) {}
+
+            ParserChunkResult parse_chunk(csv::string_view bytes, const std::shared_ptr<void>&,
+                std::vector<Record>& output, const ParserChunkOptions& options) {
+                output_ = &output;
+                auto sink = row_sink();
+                return scanner_.parse_chunk(bytes, {}, sink, options);
+            }
+
+            void release_chunk() noexcept {}
+
+            void end_feed() {
+                auto sink = row_sink();
+                scanner_.set_output(sink);
+                scanner_.end_feed();
+            }
+
+        private:
+            BoundRowSink row_sink() {
+                return { plan_->columns, this,
+                    [](void* context) {
+                        auto& parser = *static_cast<BoundChunkParser*>(context);
+                        parser.plan_->begin(parser.row_);
+                    },
+                    [](void* context, size_t slot, csv::string_view text) {
+                        auto& parser = *static_cast<BoundChunkParser*>(context);
+                        parser.plan_->field(parser.row_, slot, text);
+                    },
+                    [](void* context, size_t width, csv::string_view raw, size_t source_offset) {
+                        auto& parser = *static_cast<BoundChunkParser*>(context);
+                        parser.row_.width = width;
+                        parser.row_.source_offset = source_offset;
+                        parser.row_.raw_length = raw.size();
+                        parser.output_->push_back(std::move(parser.row_));
+                    } };
+            }
+
+            BoundScanner scanner_;
+            const Plan* plan_;
+            Record row_;
+            std::vector<Record>* output_ = nullptr;
+        };
+        }
+
         namespace speculative {
         struct SpeculativeParseChunk {
             size_t sequence_number = 0;
@@ -68,28 +118,37 @@ namespace csv {
             return chunks;
         }
 
-        template<bool EagerClassify = false>
-        class ParallelCSVParser {
+        template<typename Parser, typename Payload, typename Config>
+        class ParallelChunkParser {
         public:
-            ParallelCSVParser(
+            ParallelChunkParser(
                 const ParseFlagMap& parse_flags,
                 const WhitespaceMap& ws_flags,
                 size_t worker_count = 1,
-                const ColNamesPtr& col_names = nullptr
+                const Config& config = Config()
+            ) : ParallelChunkParser(parse_flags, ws_flags,
+                std::make_shared<internals::parallel::IndexedTaskPool>(worker_count == 0 ? 1 : worker_count),
+                config) {}
+
+            ParallelChunkParser(
+                const ParseFlagMap& parse_flags,
+                const WhitespaceMap& ws_flags,
+                const std::shared_ptr<internals::parallel::IndexedTaskPool>& task_pool,
+                const Config& config
             ) : parse_flags_(parse_flags),
                 ws_flags_(ws_flags),
-                col_names_(col_names),
-                task_pool_(worker_count == 0 ? 1 : worker_count) {
+                config_(config),
+                task_pool_(task_pool) {
                 this->init_worker_parsers();
             }
 
-            ~ParallelCSVParser() {}
+            ~ParallelChunkParser() {}
 
-            ParallelCSVParser(const ParallelCSVParser&) = delete;
-            ParallelCSVParser& operator=(const ParallelCSVParser&) = delete;
+            ParallelChunkParser(const ParallelChunkParser&) = delete;
+            ParallelChunkParser& operator=(const ParallelChunkParser&) = delete;
 
-            ParsedChunkRows parse_chunk(const SpeculativeParseChunk& chunk) const {
-                ChunkParserCoreT<EagerClassify> parser(this->parse_flags_, this->ws_flags_, this->col_names_);
+            ParsedChunk<Payload> parse_chunk(const SpeculativeParseChunk& chunk) const {
+                Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
                 return this->parse_chunk_with(parser, chunk);
             }
 
@@ -105,11 +164,11 @@ namespace csv {
                     observe_speculation(result.diagnostics, chunks[i].speculation);
                 }
 
-                std::vector<ParsedChunkRows> parsed(chunks.size());
+                std::vector<ParsedChunk<Payload>> parsed(chunks.size());
                 this->parse_chunks_into(chunks, parsed);
 
-                ChunkParserCoreT<EagerClassify> repair_parser(this->parse_flags_, this->ws_flags_, this->col_names_);
-                SpeculativeParseValidator<RowSink, ChunkParserCoreT<EagerClassify>> validator(repair_parser, output);
+                Parser repair_parser(this->parse_flags_, this->ws_flags_, this->config_);
+                SpeculativeParseValidator<RowSink, Parser, Payload> validator(repair_parser, output);
                 for (size_t i = 0; i < parsed.size(); ++i) {
                     validator.validate_and_release(std::move(parsed[i]));
                 }
@@ -132,40 +191,47 @@ namespace csv {
             }
 
         private:
-            ParsedChunkRows parse_chunk_with(
-                ChunkParserCoreT<EagerClassify>& parser,
+            // Reserve once using the density already measured by the speculative prefix scan.
+            // A dense prefix can misrepresent the rest. Limit the hint to twice the input bytes.
+            static size_t estimated_rows(const SpeculativeParseChunk& chunk) noexcept {
+                const auto& sample = chunk.speculation;
+                const size_t rows = sample.assumed_start_state.quote_escape
+                    ? sample.inside_scan.records_seen : sample.outside_scan.records_seen;
+                if (!rows || !sample.prefix_length) return 0;
+                const size_t bytes_per_row = std::max(size_t(1), sample.prefix_length / rows);
+                const size_t max_bytes = std::min(chunk.bytes.size(), (std::numeric_limits<size_t>::max)() / 2) * 2;
+                const size_t limit = max_bytes / sizeof(typename Payload::value_type);
+                const size_t estimate = std::min(limit, chunk.bytes.size() / bytes_per_row);
+                return estimate + std::min(estimate / 10, limit - estimate);
+            }
+
+            ParsedChunk<Payload> parse_chunk_with(
+                Parser& parser,
                 const SpeculativeParseChunk& chunk
             ) const {
-                std::vector<CSVRow> rows;
-                const ParserChunkResult parse_result = parser.parse_chunk(
-                    chunk.bytes,
-                    chunk.owner,
-                    rows,
-                    ParserChunkOptions(chunk.speculation.assumed_start_state, chunk.offset)
-                );
-
-                ParsedChunkRows result = split_parsed_chunk_rows(
+                auto parsed = parse_and_split_chunk<Payload>(
+                    parser,
                     chunk.sequence_number,
                     chunk.bytes,
                     chunk.owner,
-                    parse_result,
-                    std::move(rows),
+                    ParserChunkOptions(chunk.speculation.assumed_start_state, chunk.offset),
                     chunk.starts_at_record_boundary,
-                    chunk.offset
+                    estimated_rows(chunk)
                 );
-                return result;
+                parser.release_chunk();
+                return parsed;
             }
 
             void parse_chunks_into(
                 const std::vector<SpeculativeParseChunk>& chunks,
-                std::vector<ParsedChunkRows>& parsed
+                std::vector<ParsedChunk<Payload>>& parsed
             ) {
-                if (this->task_pool_.worker_count() > 1 && chunks.size() > 1) {
+                if (this->task_pool_->worker_count() > 1 && chunks.size() > 1) {
                     this->parse_chunks_parallel(chunks, parsed);
                     return;
                 }
 
-                ChunkParserCoreT<EagerClassify> parser(this->parse_flags_, this->ws_flags_, this->col_names_);
+                Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
                 for (size_t i = 0; i < chunks.size(); ++i) {
                     parsed[i] = this->parse_chunk_with(parser, chunks[i]);
                 }
@@ -173,9 +239,9 @@ namespace csv {
 
             void parse_chunks_parallel(
                 const std::vector<SpeculativeParseChunk>& chunks,
-                std::vector<ParsedChunkRows>& parsed
+                std::vector<ParsedChunk<Payload>>& parsed
             ) {
-                this->task_pool_.parallel_for(chunks.size(), [this, &chunks, &parsed](
+                this->task_pool_->parallel_for(chunks.size(), [this, &chunks, &parsed](
                     size_t worker_index,
                     size_t task_index
                 ) {
@@ -188,7 +254,7 @@ namespace csv {
             }
 
             void init_worker_parsers() {
-                const size_t worker_count = this->task_pool_.worker_count();
+                const size_t worker_count = this->task_pool_->worker_count();
                 if (worker_count <= 1) {
                     return;
                 }
@@ -196,17 +262,22 @@ namespace csv {
                 this->worker_parsers_.reserve(worker_count);
                 for (size_t i = 0; i < worker_count; ++i) {
                     this->worker_parsers_.push_back(
-                        ChunkParserCoreT<EagerClassify>(this->parse_flags_, this->ws_flags_, this->col_names_)
+                        Parser(this->parse_flags_, this->ws_flags_, this->config_)
                     );
                 }
             }
 
             ParseFlagMap parse_flags_;
             WhitespaceMap ws_flags_;
-            ColNamesPtr col_names_;
-            internals::parallel::IndexedTaskPool task_pool_;
-            std::vector<ChunkParserCoreT<EagerClassify>> worker_parsers_;
+            Config config_;
+            std::shared_ptr<internals::parallel::IndexedTaskPool> task_pool_;
+            std::vector<Parser> worker_parsers_;
         };
+
+        template<bool EagerClassify = false>
+        using ParallelCSVParser = ParallelChunkParser<
+            ChunkParserCoreT<EagerClassify>, std::vector<CSVRow>, ColNamesPtr>;
+
         }
     }
 }

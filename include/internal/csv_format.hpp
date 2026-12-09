@@ -16,8 +16,8 @@ namespace csv {
     namespace internals {
         /** Read a delimiter after configuration has been validated and resolved to one candidate. */
         char resolved_delimiter(const CSVFormat& format) noexcept;
-        template<typename RowSink, typename ParsePolicy, typename FieldPolicy, typename RowPolicy>
-        class CSVParserCore;
+        template<typename OutputPolicy>
+        class CSVScanner;
         namespace parser {
             class CSVParserDriverBase;
         }
@@ -159,14 +159,14 @@ namespace csv {
             return *this;
         }
 
-        /** Sets the chunk size used when reading the CSV
+        /** Set a fixed total source-input budget in bytes.
          *
-         *  @param[in] size Chunk size in bytes (minimum: CSV_CHUNK_SIZE_FLOOR)
-         *  @throws std::invalid_argument if size < CSV_CHUNK_SIZE_FLOOR or size > CSV_CHUNK_SIZE_MAX
+         *  By default, the reader budgets 10,000,000 bytes per parser worker up
+         *  to the supported maximum. All workers share the total. Rows retained
+         *  by the caller, decoded fields and row metadata use additional memory.
          *
-         *  Use this when constructing a CSVReader from a filename and individual rows
-         *  may exceed the default 10MB chunk size. The value is passed to CSVReader at
-         *  construction time, before any data is read.
+         *  @param[in] size Between CSV_CHUNK_SIZE_FLOOR and CSV_CHUNK_SIZE_MAX, inclusive
+         *  @throws std::invalid_argument if size is outside the supported range
          */
 #if CSV_EXCEPTIONS_ENABLED
         CSVFormat& chunk_size(size_t size);
@@ -186,8 +186,11 @@ namespace csv {
             return *this;
         }
 
-        /** Set the worker count used by speculative parallel parsing.
+        /** Set the total number of speculative parser workers per reader.
          *
+         *  When parallel parsing is active, the reader reuses one pool across
+         *  input windows. The calling thread and at most one background
+         *  coordinator thread are additional.
          *  A value of 0 means "choose automatically" when the reader is created.
          */
         CONSTEXPR_14 CSVFormat& speculative_parallel_threads(size_t n_threads) {
@@ -195,7 +198,10 @@ namespace csv {
             return *this;
         }
 
-        /** Set the minimum source size required for speculative parallel parsing. */
+        /** Set the minimum source size required for speculative parallel parsing.
+         *
+         *  On streams, speculation can begin once this many bytes have been read.
+         */
         CONSTEXPR_14 CSVFormat& speculative_parallel_min_bytes(size_t bytes) {
             this->_speculative_parallel_min_bytes = bytes;
             return *this;
@@ -256,8 +262,8 @@ namespace csv {
         }
 
         friend CSVReader;
-        template<typename RowSink, typename ParsePolicy, typename FieldPolicy, typename RowPolicy>
-        friend class internals::CSVParserCore;
+        template<typename OutputPolicy>
+        friend class internals::CSVScanner;
         friend internals::parser::CSVParserDriverBase;
         friend char internals::resolved_delimiter(const CSVFormat& format) noexcept;
         
@@ -296,8 +302,9 @@ namespace csv {
         /**< Column name lookup policy */
         ColumnNamePolicy _column_name_policy = ColumnNamePolicy::EXACT;
 
-        /**< Chunk size for reading; passed to CSVReader at construction time */
+        /**< Fixed or last resolved source-input budget. */
         size_t _chunk_size = internals::CSV_CHUNK_SIZE_DEFAULT;
+        bool chunk_size_explicitly_set_ = false;
 
         /**< Whether CSVReader may use runtime parser threads */
         bool _threading = true;

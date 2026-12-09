@@ -1,6 +1,4 @@
 #include "driver.hpp"
-#include "../string_view_stream.hpp"
-#include "stream.hpp"
 
 #include <unordered_map>
 #include <vector>
@@ -9,60 +7,51 @@ namespace csv {
     namespace internals {
         namespace parser {
         GuessScore calculate_score(csv::string_view head, const CSVFormat& format) {
-            // Frequency counter of row length
-            std::unordered_map<size_t, size_t> row_tally = { { 0, 0 } };
-
-            // Map row lengths to row num where they first occurred
-            std::unordered_map<size_t, size_t> row_when = { { 0, 0 } };
-
-            // Parse the CSV using the low-level constructor that takes pre-built flag
-            // tables — bypasses format resolution entirely and avoids recursion back
-            // into guess_format.
-            std::vector<CSVRow> rows;
-
             const char delimiter = resolved_delimiter(format);
             const auto parse_flags = format.is_quoting_enabled()
                 ? make_parse_flags(delimiter, format.get_quote_char())
                 : make_parse_flags(delimiter);
             const auto ws_flags = make_ws_flags(format.get_trim_chars());
-            auto head_owner = std::make_shared<std::string>(std::string(head));
-            CSVParserCore<std::vector<CSVRow>> parser(parse_flags, ws_flags);
-            parser.parse_chunk(*head_owner, head_owner, rows);
-            parser.end_feed();
-
-            for (size_t i = 0; i < rows.size(); i++) {
-                auto& row = rows[i];
-
-                // Ignore zero-length rows
-                if (row.size() > 0) {
-                    if (row_tally.find(row.size()) != row_tally.end()) {
-                        row_tally[row.size()]++;
-                    }
-                    else {
-                        row_tally[row.size()] = 1;
-                        row_when[row.size()] = i;
-                    }
+            // Keep the original hash-table insertion order for equal-score widths.
+            std::unordered_map<size_t, std::pair<size_t, size_t>> counts = {{0, {0, 0}}};
+            size_t row_index = 0;
+            size_t first_row_length = 0;
+            auto count_width = [&](size_t width) {
+                if (row_index == 0) first_row_length = width;
+                if (width) {
+                    auto& frequency = counts[width];
+                    if (frequency.first++ == 0) frequency.second = row_index;
                 }
-            }
+                ++row_index; // Blank rows also count toward the header's physical index.
+            };
+            // Guessing uses the same record sink as a binding with no selected fields.
+            const std::vector<size_t> no_columns;
+            BoundRowSink sink{no_columns, &count_width, [](void*) {},
+                [](void*, size_t, csv::string_view) {},
+                [](void* counter, size_t width, csv::string_view, size_t) {
+                    (*static_cast<decltype(count_width)*>(counter))(width);
+                }};
+            BoundScanner parser(parse_flags, ws_flags);
+            parser.parse_chunk(head, {}, sink);
+            parser.end_feed();
 
             double final_score = 0;
             size_t header_row = 0;
             size_t mode_row_length = 0;
 
             // Choose the row-length group with the largest width * frequency score.
-            for (auto& pair : row_tally) {
+            for (const auto& pair : counts) {
                 const size_t row_size = pair.first;
-                const size_t row_count = pair.second;
+                const size_t row_count = pair.second.first;
                 const double score = (double)(row_size * row_count);
                 if (score > final_score) {
                     final_score = score;
                     mode_row_length = row_size;
-                    header_row = row_when[row_size];
+                    header_row = pair.second.second;
                 }
             }
 
             // Prefer the first row as header when it is at least as wide as the winning group.
-            size_t first_row_length = rows.size() > 0 ? rows[0].size() : 0;
             if (first_row_length >= mode_row_length && first_row_length > 0) {
                 header_row = 0;
             }
