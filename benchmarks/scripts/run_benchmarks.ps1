@@ -1,7 +1,7 @@
 param(
     [string] $BuildDir = "build/benchmarks",
     [string] $DataDir = "build/benchmarks/data",
-    [string] $ResultsDir = "benchmarks/results",
+    [string] $ResultsDir,
     [int[]] $Rows = @(500000, 5000000),
     [double[]] $TargetSizeGb = @(),
     [string[]] $Profiles = @("clean", "quoted", "multiline"),
@@ -84,11 +84,46 @@ function Resolve-BenchmarkDataPath {
     return Join-Path $RepoRoot $trimmedDataDir
 }
 
+function Get-MultiPassCase {
+    param([string] $Name)
+
+    switch -Regex ($Name) {
+        '^BM_csv_parser_(materialize|multi_pass)_' { return "comparisons/multi_pass" }
+        '^BM_csv_parser_collect_trade_chunk_'     { return "internal/native_structs" }
+        '^BM_\w+_collect_trade_'                 { return "comparisons/native_structs" }
+        '^BM_\w+_checksum_all_'                  { return "comparisons/all_columns_checksum" }
+        '^benchmark_id/'                         { return "comparisons/vehicle_ids" }
+        '^BM_csv_parser_(decoded_bytes|trade_checksum|checksum_(row|chunk))_' { return "internal/checksum" }
+        default { throw "No benchmark case is configured for '$Name'." }
+    }
+}
+
+function Save-MultiPassCases {
+    param(
+        [object] $Report,
+        [string] $BenchmarkRoot,
+        [string] $ProfileDir,
+        [string] $FileName
+    )
+
+    $groups = $Report.benchmarks | Group-Object -Property { Get-MultiPassCase $_.name }
+    foreach ($group in $groups) {
+        $caseDirectory = Join-Path $BenchmarkRoot "$($group.Name)/results/$ProfileDir"
+        New-Item -ItemType Directory -Force $caseDirectory | Out-Null
+        $output = Join-Path $caseDirectory $FileName
+        $Report.benchmarks = @($group.Group)
+        $Report | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath "$output.tmp" -Encoding utf8
+        Move-Item -LiteralPath "$output.tmp" -Destination $output -Force
+        Write-Host "Saved $output"
+    }
+}
+
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Resolve-Path (Join-Path $scriptDir "..\..")
 $dataPath = Resolve-BenchmarkDataPath $repoRoot $DataDir
-$buildPath = Join-Path $repoRoot $BuildDir
-$resultsPath = Join-Path $repoRoot $ResultsDir
+$buildPath = [IO.Path]::GetFullPath($BuildDir, $repoRoot.Path)
+$benchRoot = Split-Path -Parent $scriptDir
+if ($ResultsDir) { $resultsPath = [IO.Path]::GetFullPath($ResultsDir, $repoRoot.Path) }
 $normalizedProfiles = @()
 $datasetSpecs = @()
 
@@ -145,7 +180,6 @@ if ($PSBoundParameters.ContainsKey("TargetSizeGb")) {
     }
 }
 
-New-Item -ItemType Directory -Force $resultsPath | Out-Null
 Invoke-Native "cmake" @("-S", (Join-Path $repoRoot "benchmarks"), "-B", $buildPath, "-DCMAKE_BUILD_TYPE=$Config")
 Invoke-Native "cmake" @("--build", $buildPath, "--config", $Config)
 
@@ -154,48 +188,18 @@ if (-not (Test-Path $exeDir)) {
     $exeDir = $buildPath
 }
 
-$benches = @(
-    "csv_parser_read_bench",
-    "csv_parser_multi_pass_bench",
-    "csv_parser_fast_cpp_read_bench",
-    "bound_read_bench",
-    "fast_cpp_csv_parser_read_bench",
-    "fast_cpp_csv_parser_multi_pass_bench",
-    "glaze_csv_multi_pass_bench",
-    "dataframe_rapidcsv_roundtrip_bench"
-)
+$targets = [ordered]@{
+    csv_parser_read_bench                = "internal/read"
+    csv_parser_multi_pass_bench          = "comparisons/multi_pass"
+    csv_parser_fast_cpp_read_bench       = "comparisons/read"
+    bound_read_bench                     = "comparisons/bound_reads"
+    fast_cpp_csv_parser_read_bench       = "comparisons/read"
+    fast_cpp_csv_parser_multi_pass_bench = "comparisons/multi_pass"
+    glaze_csv_multi_pass_bench           = "comparisons/multi_pass"
+    dataframe_rapidcsv_roundtrip_bench   = "comparisons/dataframe_roundtrip"
+}
 
 foreach ($datasetSpec in $datasetSpecs) {
-    $rowResultsRoot = Join-Path $resultsPath $datasetSpec.Label
-    New-Item -ItemType Directory -Force $rowResultsRoot | Out-Null
-
-    foreach ($legacyName in @(
-        "benchmark_input.csv",
-        "csv_parser_read_bench.json",
-        "csv_parser_read_bench.json.tmp",
-        "csv_parser_multi_pass_bench.json",
-        "csv_parser_multi_pass_bench.json.tmp",
-        "csv_parser_fast_cpp_read_bench.json",
-        "csv_parser_fast_cpp_read_bench.json.tmp",
-        "bound_read_bench.json",
-        "bound_read_bench.json.tmp",
-        "fast_cpp_csv_parser_read_bench.json",
-        "fast_cpp_csv_parser_read_bench.json.tmp",
-        "fast_cpp_csv_parser_multi_pass_bench.json",
-        "fast_cpp_csv_parser_multi_pass_bench.json.tmp",
-        "glaze_csv_read_bench.json",
-        "glaze_csv_read_bench.json.tmp",
-        "glaze_csv_multi_pass_bench.json",
-        "glaze_csv_multi_pass_bench.json.tmp",
-        "dataframe_rapidcsv_roundtrip_bench.json",
-        "dataframe_rapidcsv_roundtrip_bench.json.tmp"
-    )) {
-        $legacyPath = Join-Path $rowResultsRoot $legacyName
-        if (Test-Path $legacyPath) {
-            Remove-Item -LiteralPath $legacyPath -Force
-        }
-    }
-
     foreach ($profile in $normalizedProfiles) {
         $datasetProfile = if ($profile -eq "realistic") { "multiline" } else { $profile }
         $datasetPath = Join-Path $dataPath "bench_8col_${datasetProfile}_$($datasetSpec.DatasetToken).csv"
@@ -213,17 +217,16 @@ foreach ($datasetSpec in $datasetSpecs) {
         }
         Invoke-Native "python" $datasetArgs
 
-        $profileResultsPath = Join-Path $rowResultsRoot $datasetProfile
-        $resultsDataset = Join-Path $profileResultsPath "benchmark_input.csv"
-        New-Item -ItemType Directory -Force $profileResultsPath | Out-Null
-
-        if (Test-Path $resultsDataset) {
-            Remove-Item -LiteralPath $resultsDataset
+        $profileDir = Join-Path $datasetSpec.Label $datasetProfile
+        if ($ResultsDir) {
+            $profileResultsPath = Join-Path $resultsPath $profileDir
+            New-Item -ItemType Directory -Force $profileResultsPath | Out-Null
+            $copy = Join-Path $profileResultsPath "benchmark_input.csv"
+            Copy-Item -LiteralPath $datasetPath -Destination $copy -Force
+            $datasetPath = $copy
         }
-        Copy-Item -LiteralPath $datasetPath -Destination $resultsDataset
-        Write-Host "Saved benchmark input $resultsDataset"
 
-        foreach ($bench in $benches) {
+        foreach ($bench in $targets.Keys) {
             if (($datasetProfile -eq "multiline") -and (
                 ($bench -eq "csv_parser_fast_cpp_read_bench") -or
                 ($bench -eq "bound_read_bench") -or
@@ -236,6 +239,16 @@ foreach ($datasetSpec in $datasetSpecs) {
 
             $exe = Join-Path $exeDir "$bench.exe"
             if (Test-Path $exe) {
+                $splitMultiPass = -not $ResultsDir -and ($bench -eq "csv_parser_multi_pass_bench")
+                if (-not $ResultsDir) {
+                    if ($splitMultiPass) {
+                        $profileResultsPath = Join-Path $buildPath "results-staging/$profileDir"
+                    } else {
+                        $caseRoot = Join-Path $benchRoot $targets[$bench]
+                        $profileResultsPath = Join-Path $caseRoot "results/$profileDir"
+                    }
+                    New-Item -ItemType Directory -Force $profileResultsPath | Out-Null
+                }
                 $json = Join-Path $profileResultsPath "$bench.json"
                 $tmpJson = "$json.tmp"
 
@@ -255,7 +268,7 @@ foreach ($datasetSpec in $datasetSpecs) {
                     --benchmark_display_aggregates_only=true `
                     "--benchmark_out=$tmpJson" `
                     --benchmark_out_format=json `
-                    $resultsDataset
+                    $datasetPath
 
                 if ($LASTEXITCODE -ne 0) {
                     $formattedExitCode = Format-NativeExitCode $LASTEXITCODE
@@ -263,13 +276,18 @@ foreach ($datasetSpec in $datasetSpecs) {
                 }
 
                 try {
-                    Get-Content -LiteralPath $tmpJson -Raw | ConvertFrom-Json | Out-Null
+                    $report = Get-Content -LiteralPath $tmpJson -Raw | ConvertFrom-Json
                 } catch {
                     throw "$bench produced invalid JSON at $tmpJson"
                 }
 
-                Move-Item -LiteralPath $tmpJson -Destination $json -Force
-                Write-Host "Saved $json"
+                if ($splitMultiPass) {
+                    Save-MultiPassCases $report $benchRoot $profileDir "$bench.json"
+                    Remove-Item -LiteralPath $tmpJson
+                } else {
+                    Move-Item -LiteralPath $tmpJson -Destination $json -Force
+                    Write-Host "Saved $json"
+                }
             }
         }
     }

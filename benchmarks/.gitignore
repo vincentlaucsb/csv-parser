@@ -1,0 +1,6 @@
+# Generated fixtures and process output can be much larger than the measurements.
+**/results/**/*
+!**/results/**/
+!**/results/**/*.json
+!**/results/**/vehicle-id-aggregation.csv
+!**/results/**/rust-csv-samples.csv

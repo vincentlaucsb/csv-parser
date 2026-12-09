@@ -12,6 +12,7 @@ option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
 option(CSV_BENCH_RUST_CSV "Include rust-csv collection and checksum benchmarks (requires Cargo)" OFF)
 option(CSV_BENCH_ZSV "Include libzsv v1.4.4 in the native-struct and vehicle ID benchmarks" OFF)
 option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
+option(CSV_BENCH_INTERNAL_ONLY "Build csv-parser benchmarks without external parser dependencies" OFF)
 
 set(FAST_CPP_CSV_PARSER_INCLUDE_DIR "" CACHE PATH "Path containing fast-cpp-csv-parser csv.h")
 set(RAPIDCSV_INCLUDE_DIR "" CACHE PATH "Path containing rapidcsv.h")
@@ -25,14 +26,19 @@ set(CSV_BUILD_INDEXED_EDITOR ON CACHE BOOL "" FORCE)
 get_filename_component(CSV_PARSER_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 add_subdirectory("${CSV_PARSER_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/csv-parser" EXCLUDE_FROM_ALL)
 
-add_executable(csv_parser_msvc_smoke csv_parser_msvc_smoke.cpp)
+function(csv_bench_add_executable target)
+    add_executable(${target} ${ARGN})
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/shared")
+endfunction()
+
+csv_bench_add_executable(csv_parser_msvc_smoke internal/read/csv_parser_msvc_smoke.cpp)
 target_link_libraries(csv_parser_msvc_smoke PRIVATE csv)
 
-add_executable(csv_parser_indexed_bench csv_parser_indexed_bench.cpp)
+csv_bench_add_executable(csv_parser_indexed_bench internal/indexed_editor/csv_parser_indexed_bench.cpp)
 target_link_libraries(csv_parser_indexed_bench PRIVATE csv_indexed)
 
 if(CSV_ENABLE_EXCEPTIONS AND CSV_COMPILER_HAS_EXCEPTIONS)
-    add_executable(csv_parser_collection_bench csv_parser_collection_bench.cpp)
+    csv_bench_add_executable(csv_parser_collection_bench internal/native_structs/csv_parser_collection_bench.cpp)
     target_link_libraries(csv_parser_collection_bench PRIVATE csv)
 endif()
 
@@ -56,20 +62,33 @@ if(NOT benchmark_FOUND)
     FetchContent_MakeAvailable(google_benchmark)
 endif()
 
-add_executable(csv_parser_read_bench csv_parser_read_bench.cpp)
+csv_bench_add_executable(csv_parser_read_bench internal/read/csv_parser_read_bench.cpp)
 target_link_libraries(csv_parser_read_bench PRIVATE csv benchmark::benchmark)
 
-add_executable(csv_parser_multi_pass_bench
-    csv_parser_multi_pass_bench.cpp
-    all_columns_checksum_bench.cpp
-    all_columns_checksum_peers.cpp
-    chunk_parallel_checksum_bench.cpp
-    vehicle_id_peers.cpp
+csv_bench_add_executable(csv_parser_multi_pass_bench
+    shared/comparison_main.cpp
+    comparisons/multi_pass/csv_parser_multi_pass_bench.cpp
+    comparisons/native_structs/native_structs_bench.cpp
+    comparisons/all_columns_checksum/all_columns_checksum_bench.cpp
+    internal/checksum/csv_parser_checksum_bench.cpp
+)
+if(NOT CSV_BENCH_INTERNAL_ONLY)
+    target_sources(csv_parser_multi_pass_bench PRIVATE
+        comparisons/all_columns_checksum/all_columns_checksum_peers.cpp
+    )
+endif()
+target_sources(csv_parser_multi_pass_bench PRIVATE
+    internal/checksum/chunk_parallel_checksum_bench.cpp
+    comparisons/vehicle_ids/vehicle_id_peers.cpp
 )
 target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchmark)
 
+if(CSV_BENCH_INTERNAL_ONLY)
+    return()
+endif()
+
 if(CSV_BENCH_RUST_CSV)
-    include(rust-csv/benchmark.cmake)
+    include(shared/rust-csv/benchmark.cmake)
 endif()
 
 if(CSV_BENCH_ZSV)
@@ -118,20 +137,20 @@ if(FAST_CPP_CSV_PARSER_INCLUDE_DIR)
     target_compile_definitions(csv_parser_multi_pass_bench PRIVATE
         CSV_BENCH_HAS_STRASSER=1 CSV_IO_NO_THREAD)
 
-    add_executable(bound_read_bench bound_read_bench.cpp)
+    csv_bench_add_executable(bound_read_bench comparisons/bound_reads/bound_read_bench.cpp)
     target_compile_definitions(bound_read_bench PRIVATE CSV_IO_NO_THREAD)
     target_include_directories(bound_read_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
     target_link_libraries(bound_read_bench PRIVATE csv benchmark::benchmark)
 
-    add_executable(fast_cpp_csv_parser_read_bench fast_cpp_csv_parser_read_bench.cpp)
+    csv_bench_add_executable(fast_cpp_csv_parser_read_bench comparisons/read/fast_cpp_csv_parser_read_bench.cpp)
     target_include_directories(fast_cpp_csv_parser_read_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
     target_link_libraries(fast_cpp_csv_parser_read_bench PRIVATE benchmark::benchmark)
 
-    add_executable(fast_cpp_csv_parser_multi_pass_bench fast_cpp_csv_parser_multi_pass_bench.cpp)
+    csv_bench_add_executable(fast_cpp_csv_parser_multi_pass_bench comparisons/multi_pass/fast_cpp_csv_parser_multi_pass_bench.cpp)
     target_include_directories(fast_cpp_csv_parser_multi_pass_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
     target_link_libraries(fast_cpp_csv_parser_multi_pass_bench PRIVATE benchmark::benchmark)
 
-    add_executable(csv_parser_fast_cpp_read_bench csv_parser_fast_cpp_read_bench.cpp)
+    csv_bench_add_executable(csv_parser_fast_cpp_read_bench comparisons/read/csv_parser_fast_cpp_read_bench.cpp)
     target_include_directories(csv_parser_fast_cpp_read_bench PRIVATE "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}")
     target_link_libraries(csv_parser_fast_cpp_read_bench PRIVATE csv benchmark::benchmark)
 else()
@@ -166,12 +185,12 @@ if(GLAZE_INCLUDE_DIR)
         csv_bench_enable_cxx23(csv_parser_fast_cpp_read_bench)
     endif()
 
-    add_executable(glaze_csv_read_bench glaze_csv_read_bench.cpp)
+    csv_bench_add_executable(glaze_csv_read_bench comparisons/read/glaze_csv_read_bench.cpp)
     target_include_directories(glaze_csv_read_bench PRIVATE "${GLAZE_INCLUDE_DIR}")
     target_link_libraries(glaze_csv_read_bench PRIVATE benchmark::benchmark)
     csv_bench_enable_cxx23(glaze_csv_read_bench)
 
-    add_executable(glaze_csv_multi_pass_bench glaze_csv_multi_pass_bench.cpp)
+    csv_bench_add_executable(glaze_csv_multi_pass_bench comparisons/multi_pass/glaze_csv_multi_pass_bench.cpp)
     target_include_directories(glaze_csv_multi_pass_bench PRIVATE "${GLAZE_INCLUDE_DIR}")
     target_link_libraries(glaze_csv_multi_pass_bench PRIVATE benchmark::benchmark)
     csv_bench_enable_cxx23(glaze_csv_multi_pass_bench)
@@ -199,7 +218,7 @@ endif()
 if(RAPIDCSV_INCLUDE_DIR)
     target_include_directories(csv_parser_multi_pass_bench SYSTEM PRIVATE "${RAPIDCSV_INCLUDE_DIR}")
     target_compile_definitions(csv_parser_multi_pass_bench PRIVATE CSV_BENCH_HAS_RAPIDCSV=1)
-    add_executable(dataframe_rapidcsv_roundtrip_bench dataframe_rapidcsv_roundtrip_bench.cpp)
+    csv_bench_add_executable(dataframe_rapidcsv_roundtrip_bench comparisons/dataframe_roundtrip/dataframe_rapidcsv_roundtrip_bench.cpp)
     target_include_directories(dataframe_rapidcsv_roundtrip_bench PRIVATE "${RAPIDCSV_INCLUDE_DIR}")
     target_link_libraries(dataframe_rapidcsv_roundtrip_bench PRIVATE csv benchmark::benchmark)
 else()

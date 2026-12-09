@@ -164,17 +164,17 @@ These graphs show median input throughput in decimal MB/s or GB/s on an Intel Co
 ![File to native structs. csv-parser with 12 workers leads at 531 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
-retaining a decoded string, an integer, and a double per row. [Measurements and reproduction steps](benchmarks/README.md#file-to-native-structs)
+retaining a decoded string, an integer, and a double per row. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
 ![Checksum of all fields. csv-parser with 12 workers leads at 391 MB/s and uses 513.3 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
 
 Each reader hashes all 200 million decoded fields in the same file, in order.
-The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/README.md#streaming-checksum-and-peak-memory)
+The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/comparisons/all_columns_checksum/README.md)
 
 ![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 3004.7 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 Six libraries read the ID column from the same 1.45 GB Craigslist file and compute
-the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/README.md#vehicle-listing-id-aggregation)
+the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 For broader comparison data, including ETL and round-trip workloads against
 `fast-cpp-csv-parser` and `rapidcsv`, see the

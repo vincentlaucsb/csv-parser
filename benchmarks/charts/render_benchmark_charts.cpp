@@ -29,7 +29,6 @@ namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using Rankings = std::vector<svgplot::RankedBarRow>;
 using Samples = std::map<std::int64_t, double>;
-constexpr auto quoted_archive = "benchmarks/results/25000000_rows/quoted";
 constexpr auto zsv_case = "BM_zsv_collect_trade_8col/real_time";
 
 void require(bool condition, const std::string& message) {
@@ -366,7 +365,8 @@ int main(int argc, char** argv) try {
         return 0;
     }
     const auto args = parse_arguments(argc, argv);
-    const fs::path archive(quoted_archive);
+    const fs::path comparisons("benchmarks/comparisons");
+    const fs::path quoted("results/25000000_rows/quoted");
     const fs::path assets("docs/assets");
     constexpr auto struct_subtitle =
         "Intel Core i5-12400 \xC2\xB7 Samsung 990 EVO Plus NVMe SSD"
@@ -382,19 +382,20 @@ int main(int argc, char** argv) try {
         " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     if (args.chart.empty() || args.chart == "structs") {
         auto ranks = struct_rankings(
-            args.results.empty() ? archive / "native_structs_per_worker.json" : args.results,
+            args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_per_worker.json" : args.results,
             args.zsv_results);
         write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, struct_subtitle),
                     args.output.empty() ? assets / "file-to-native-structs.svg" : args.output);
     }
     if (args.chart.empty() || args.chart == "checksum") {
-        auto ranks = checksum_rankings(args.results.empty() ? archive / "all_columns_checksum.json" : args.results);
+        auto ranks = checksum_rankings(args.results.empty()
+            ? comparisons / "all_columns_checksum" / quoted / "all_columns_checksum.json" : args.results);
         write_chart(std::move(ranks), "Checksum of all CSV fields", chart_subtitle(args, checksum_subtitle),
                     args.output.empty() ? assets / "all-fields-checksum.svg" : args.output, "Peak MiB");
     }
     if (args.chart.empty() || args.chart == "vehicles") {
         const bool archived = args.results.empty();
-        auto ranks = vehicle_rankings(archived ? fs::path("benchmarks/results/vehicle-id-aggregation.csv") : args.results, archived);
+        auto ranks = vehicle_rankings(archived ? comparisons / "vehicle_ids/results/vehicle-id-aggregation.csv" : args.results, archived);
         write_chart(std::move(ranks), "Aggregate vehicle listing IDs", chart_subtitle(args, vehicle_subtitle),
                     args.output.empty() ? assets / "vehicle-id-aggregation.svg" : args.output);
     }
