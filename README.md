@@ -150,8 +150,8 @@ The memory column shows the median peak working set in MiB. [Checksum and memory
 
 ![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 3004.7 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
-Six libraries read the ID column from the same 1.45 GB Craigslist file and compute
-the count, minimum, maximum, and sum across 426,880 listings. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
+**0.48 seconds (3.00 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.
