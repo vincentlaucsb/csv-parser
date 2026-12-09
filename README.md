@@ -14,6 +14,7 @@
     - [Bug Reports](#bug-reports)
   - [Documentation](#documentation)
   - [Sponsors](#sponsors)
+  - [Related Projects](#related-projects)
   - [Integration](#integration)
     - [Threading Modes](#threading-modes)
     - [Emscripten / WebAssembly](#emscripten--webassembly)
@@ -237,10 +238,11 @@ In addition to the [Features & Examples](#features--examples) below, an [extensi
 If you use this library for work, please [become a sponsor](https://github.com/sponsors/vincentlaucsb). Your donation
 will fund continued maintenance and development of the project.
 
-Shameless plug: If you like this library, check out my side project
-[Experiencer](https://www.experiencer.app) — a WYSIWYG resume editor with clean ATS-friendly HTML/CSS output and powerful AI integration with MCP or REST.
+## Related Projects
 
-[![Experiencer Banner](https://experiencer.app/brand/oss-banner.png)](https://www.experiencer.app)
+- [csvzall](https://github.com/vincentlaucsb/csvzall) uses csv-parser to filter and transform CSV files from the command line.
+- [obsidian-csvzall](https://github.com/vincentlaucsb/obsidian-csvzall) brings csvzall into Obsidian so you can edit CSV files and chart data in your vault.
+- [svgplot](https://github.com/vincentlaucsb/svgplot) is the C++ plotting library that generates this README's [benchmark charts](#compared-to-other-libraries).
 
 ## Integration
 While C++20 is recommended, C++11 is the minimum version required. This library makes extensive use of string views, and uses
