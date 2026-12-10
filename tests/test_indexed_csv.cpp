@@ -7,7 +7,13 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
+
+#if defined(__linux__)
+#include <signal.h>
+#include <sys/resource.h>
+#endif
 
 namespace {
     using Fields = std::vector<std::string>;
@@ -536,6 +542,28 @@ TEST_CASE("Stale indexed positions report errors and leave the remaining row int
     CHECK_FALSE(error);
 }
 
+TEST_CASE("An in-progress index can transfer ownership between page requests") {
+    FileGuard input("tests/data/indexed-page-handoff.csv");
+    std::string source = "day,note\n";
+    for (size_t day = 1; day <= 730; ++day)
+        source += std::to_string(day) + ",entry " + std::to_string(day) + "\n";
+    write_fixture(input, source);
+    csv::CSVError error;
+    auto initial = csv::IndexedCSV::try_open(input.filename, error);
+    REQUIRE(initial);
+    REQUIRE(initial->try_advance(365, error) == 365);
+    REQUIRE_FALSE(error);
+    csv::IndexedCSV next(std::move(*initial));
+    initial.reset();
+    REQUIRE(next.try_advance(365, error) == 365);
+    REQUIRE_FALSE(error);
+    CHECK(values(next.try_read_rows(364, 2, error)) ==
+        Values{{"365", "entry 365"}, {"366", "entry 366"}});
+    CHECK_FALSE(error);
+    CHECK(next.try_read_cell(729, 0, error) == "730");
+    CHECK_FALSE(error);
+}
+
 TEST_CASE("A rebased editor can recover when its saved file is relocated") {
     FileGuard input("tests/data/indexed-recover-source.csv");
     FileGuard saved("tests/data/indexed-recover-saved.csv");
@@ -570,6 +598,57 @@ TEST_CASE("A rebased editor can recover when its saved file is relocated") {
     CHECK(saved_bytes(published) == "id,note\nadded,available offline\n11,first\n22,second\n");
     CHECK(static_cast<Fields>(retained) == Fields{"11", "first"});
 }
+
+#if defined(__linux__)
+TEST_CASE("A failed destination write preserves the editor and permits saving elsewhere") {
+    FileGuard input("tests/data/indexed-file-limit-input.csv");
+    FileGuard partial("tests/data/indexed-file-limit-partial.csv");
+    FileGuard retry("tests/data/indexed-file-limit-retry.csv");
+    const std::string original = "id,note\n1,original\n";
+    write_fixture(input, original);
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.threading(false);
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(2, error) == 1);
+    // Both a small buffered edit and a larger write must report a storage failure.
+    const std::string edit(GENERATE(128, 128 * 1024), 'x');
+    REQUIRE(file->try_set_cell(0, 1, edit, error));
+
+    std::unique_ptr<csv::IndexedCSV> result;
+    bool limit_applied = false;
+    {
+        // Limit only this test process during the synchronous save. Restore its
+        // signal disposition and limit before Catch reports or gcov writes data.
+        struct rlimit previous;
+        REQUIRE(getrlimit(RLIMIT_FSIZE, &previous) == 0);
+        struct sigaction ignore = {};
+        ignore.sa_handler = SIG_IGN;
+        sigemptyset(&ignore.sa_mask);
+        struct sigaction previous_signal;
+        REQUIRE(sigaction(SIGXFSZ, &ignore, &previous_signal) == 0);
+        struct Restore {
+            struct rlimit size;
+            struct sigaction signal;
+            ~Restore() {
+                setrlimit(RLIMIT_FSIZE, &size);
+                sigaction(SIGXFSZ, &signal, nullptr);
+            }
+        } restore{previous, previous_signal};
+        struct rlimit limited = previous;
+        limited.rlim_cur = 32;
+        limit_applied = setrlimit(RLIMIT_FSIZE, &limited) == 0;
+        if (limit_applied) result = file->try_write_and_open(partial.filename, error);
+    }
+    REQUIRE(limit_applied);
+    REQUIRE_FALSE(result);
+    REQUIRE(error.code == csv::CSVErrorCode::WriteFailed);
+    CHECK(saved_bytes(input) == original);
+    REQUIRE(file->try_write(retry.filename, error));
+    CHECK(saved_bytes(retry) == "id,note\n1," + edit + "\n");
+}
+#endif
 
 TEST_CASE("Indexed reads distinguish a full final window from an oversized record") {
     FileGuard input("tests/data/indexed-final-window-input.csv");
@@ -679,6 +758,7 @@ TEST_CASE("Throwing indexed reads preview current and original rows after reorde
     CHECK(file.is_inserted(2));
     CHECK(file.field_count(2) == 2);
     CHECK(file.read_original_row(2).empty());
+    REQUIRE_THROWS_AS(file.read_original_row(file.row_count()), std::runtime_error);
     CHECK(values(file.read_original_rows(0, 5)) == Values{
         {"1", "first"}, {"2", "before"}, {}, {"3", "third"}, {"4", "last"}});
     CHECK(values(file.read_rows(0, 5)) == Values{
