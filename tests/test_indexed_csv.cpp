@@ -609,7 +609,7 @@ TEST_CASE("A failed destination write preserves the editor and permits saving el
     csv::CSVError error;
     csv::CSVFormat format;
     format.threading(false);
-    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    auto file = csv::IndexedCSV::try_open(input.filename, error, std::move(format));
     REQUIRE(file);
     REQUIRE(file->try_advance(2, error) == 1);
     // Both a small buffered edit and a larger write must report a storage failure.
