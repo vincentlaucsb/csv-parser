@@ -11,11 +11,13 @@
 using namespace csv;
 
 namespace {
+    //! [Typed trade declaration]
     struct TypedTrade {
         std::string symbol;
         int quantity;
         double price;
     };
+    //! [Typed trade declaration]
 
     struct TypedNote {
         csv::string_view note;
@@ -27,6 +29,8 @@ namespace {
         int quantity;
         std::string unmapped = "default metadata for each trade";
     };
+
+    struct UnmappedTrade { int id; };
 
     struct ChunkIdentity {
         int id;
@@ -64,6 +68,7 @@ namespace {
 #endif
 }
 
+//! [Typed trade column mapping]
 template<>
 struct csv::record_traits<TypedTrade> {
     template<class Bind>
@@ -73,6 +78,7 @@ struct csv::record_traits<TypedTrade> {
             csv::column(2, &TypedTrade::quantity));
     }
 };
+//! [Typed trade column mapping]
 
 template<>
 struct csv::record_traits<TypedNote> {
@@ -91,6 +97,13 @@ struct csv::record_traits<ChunkTrade> {
     static void columns(Bind bind) {
         bind(csv::column("ticker", &ChunkTrade::symbol), csv::column(2, &ChunkTrade::quantity));
     }
+};
+
+// A conditional user-provided mapping can finish without selecting any columns.
+template<>
+struct csv::record_traits<UnmappedTrade> {
+    template<class Bind>
+    static void columns(Bind) {}
 };
 
 template<>
@@ -228,6 +241,26 @@ TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bou
         format, check_inferred_bindings);
 }
 
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Selected trade columns fill local variables in the Quick Start", "[bound_reads]") {
+    for_bound_sources("price,symbol,quantity\n189.25,AAPL,10\n422.50,MSFT,5\n", CSVFormat(),
+        [](CSVReader& reader, CSVError&) {
+            //! [Local trade variables]
+            double unit_price = 0;
+            int shares = 0;
+            auto binding = reader.bind_columns(csv::column("price", unit_price),
+                                               csv::column("quantity", shares));
+
+            double total = 0;
+            while (reader.read_row(binding)) {
+                total += unit_price * shares;
+            }
+            //! [Local trade variables]
+            CHECK(total == 4005);
+        });
+}
+#endif
+
 TEST_CASE("Positional bound reads start at the first headerless record", "[bound_reads]") {
     CSVFormat format;
     format.no_header();
@@ -276,6 +309,9 @@ TEST_CASE("Binding identity and views survive reader and binding moves", "[bound
 
 TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_reads]") {
     CSVFormat format;
+#if CSV_ENABLE_THREADS
+    format.threading(GENERATE(false, true));
+#endif
     const std::string input = "id,note,price\n1,first,5\n2,short\n3,long,7,extra\n4,last,9";
     int id = -1;
     int price = -1;
@@ -296,6 +332,19 @@ TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_read
         });
     }
 
+    SECTION("Reject a ragged record without changing either destination") {
+        format.variable_columns(VariableColumnPolicy::THROW);
+        for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+            auto binding = reader.try_bind_columns(error, column(0, id), column(2, price));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(id == 1);
+            CHECK(price == 5);
+        });
+    }
+
     SECTION("Keep widths but report a missing selected column") {
         format.variable_columns(VariableColumnPolicy::KEEP);
         for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
@@ -313,23 +362,28 @@ TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_read
 
 #ifdef CSV_HAS_REFLECTION
 namespace {
+    //! [Reflected trade declaration]
     struct BoundTrade {
         int id = -1;
         double price = -1;
         std::string symbol;
     };
+    //! [Reflected trade declaration]
 }
 
-TEST_CASE("Reflected bound reads resolve reordered members and a renamed header", "[bound_reads]") {
+TEST_CASE("Reflected bound reads resolve reordered members and a renamed header", "[bound_reads][reflection]") {
     for_bound_sources("Unit Price ($),symbol,id\n8.75,GLD,12\n", CSVFormat::guess_csv(),
         [](CSVReader& reader, CSVError& error) {
+            //! [Reflected trade header override]
             BoundTrade trade;
-            auto binding = reader.try_bind_record(error, trade, csv::rename<^^BoundTrade::price>("Unit Price ($)"));
+            auto binding = reader.try_bind_record(error, trade,
+                csv::rename<^^BoundTrade::price>("Unit Price ($)"));
             REQUIRE_FALSE(error);
             REQUIRE(reader.try_read_row(binding, error));
             CHECK(trade.id == 12);
             CHECK(trade.price == 8.75);
             CHECK(trade.symbol == "GLD");
+            //! [Reflected trade header override]
         });
 }
 #endif
@@ -1336,6 +1390,31 @@ TEST_CASE("Typed chunks share the cursor and construct fresh records", "[typed_r
         });
 }
 
+TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_reads][typed_chunks]") {
+    const auto policy = GENERATE(VariableColumnPolicy::IGNORE_ROW, VariableColumnPolicy::THROW);
+    CSVFormat format;
+    format.variable_columns(policy);
+    for_bound_sources("id,quantity\n11,21\n12,22,extra\n13,23\n", format,
+        [&](CSVReader& reader, CSVError& error) {
+            std::vector<ChunkIdentity> rows;
+            const bool ok = reader.try_read_chunk(rows, 3, error);
+            if (policy == VariableColumnPolicy::THROW) {
+                REQUIRE_FALSE(ok);
+                REQUIRE(error.code == CSVErrorCode::RowLengthMismatch);
+                REQUIRE(rows.size() == 1);
+            } else {
+                REQUIRE(ok);
+                REQUIRE_FALSE(error);
+                REQUIRE(rows.size() == 2);
+                CHECK(rows[1].id == 13);
+                CHECK(rows[1].quantity == 23);
+            }
+            CHECK(rows[0].id == 11);
+            CHECK(rows[0].quantity == 21);
+            CHECK(reader.n_rows() == rows.size());
+        });
+}
+
 TEST_CASE("Typed chunks reject mapped borrowed fields before consuming rows", "[typed_reads][typed_chunks]") {
     for_bound_sources("note,quantity\nfirst,12\nsecond,30\n", CSVFormat(),
         [](CSVReader& reader, CSVError& error) {
@@ -1446,3 +1525,16 @@ TEST_CASE("Typed chunks preserve cursor order across speculative and serial sour
     }
 }
 #endif
+
+TEST_CASE("An empty record mapping leaves the first record available", "[typed_reads][explicit_errors]") {
+    for_bound_sources("id,quantity\n17,23\n", CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        UnmappedTrade unmapped{42};
+        REQUIRE_FALSE(reader.try_read_row(unmapped, error));
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+        CHECK(unmapped.id == 42);
+        ChunkIdentity valid{};
+        REQUIRE(reader.try_read_row(valid, error));
+        CHECK(valid.id == 17);
+        CHECK(valid.quantity == 23);
+    });
+}

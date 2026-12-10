@@ -164,7 +164,7 @@ jobs:
           cmake --build build/reflection --target generate_single_header csv_test --parallel 2
 
       - name: Run reflected filename and stream tests
-        run: ./build/reflection/tests/csv_test '[typed_reads][reflection]' --durations yes
+        run: ./build/reflection/tests/csv_test '[reflection]' --durations yes
 
       - name: Build and run the standalone reflection consumer
         run: |

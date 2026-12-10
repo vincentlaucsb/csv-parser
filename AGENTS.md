@@ -7,6 +7,8 @@ Architectural overview for AI assistants working with this codebase.
 ## README guidance
 
 Keep common workflows and correctness pitfalls beside the examples in the README. Link to the specific Doxygen guide for tuning, advanced options, and extended examples.
+For Doxygen examples, prefer `\snippet` regions from unit tests that exercise
+the documented behavior. Follow the examples in `docs/source/csv_writing.md`.
 
 ## Critical: single_include/csv.hpp Is A Shim
 
@@ -91,7 +93,10 @@ CSVReader reader(infile, format);
 
 For detailed file mapping, parser data flow, and component relationships, see `ARCHITECTURE.md` and `include/internal/ARCHITECTURE.md`.
 
-For Codecov/API-based coverage review workflow, see `CODECOV_AGENTS.md`.
+When supervising a PR merge that changes library behavior or coverage reporting,
+review the base and head coverage even when CI is green. Investigate material
+drops and record the disposition before recommending merge. See
+[Codecov merge review](CODECOV_AGENTS.md#before-recommending-merge).
 
 ## Common Pitfalls
 

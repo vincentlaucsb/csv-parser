@@ -594,6 +594,16 @@ TEST_CASE("Const CSVField reads preserve lazy conversion semantics", "[const_csv
         REQUIRE(value == 255);
         REQUIRE(hex.is_str());
     }
+    SECTION("A mismatched decimal separator clears the previous numeric interpretation") {
+        CSVField decimal("1.25");
+        REQUIRE(decimal.is_float());
+        long double value = 0;
+        REQUIRE_FALSE(decimal.try_parse_decimal(value, ','));
+        CHECK(decimal.is_str());
+        CHECK(decimal.get_sv() == "1.25");
+        REQUIRE(decimal.try_parse_decimal(value, '.'));
+        CHECK(value == 1.25L);
+    }
     SECTION("Explicit decimal interpretation is retained in a const view") {
         CSVField decimal("1,5");
         long double value = 0;

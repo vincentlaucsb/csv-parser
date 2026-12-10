@@ -14,7 +14,7 @@ The library supports both low-level batch control and a higher-level chunked
 parallel helper. Which one you choose mainly depends on whether you need to
 mutate a batch before analysis.
 
-## Reading typed records
+## Reading typed records {#typed_record_reads}
 
 `reader.read_row(trade)` fills an existing record. `reader.rows<Trade>()`
 uses the same mapping and can feed any container with an input-iterator
@@ -28,8 +28,12 @@ select by header or `csv::column(0, &Trade::price)` to select by physical
 position. Members omitted from the mapping keep their values in an existing
 destination. With C++26 reflection enabled in the compiler and standard
 library, an unspecialized record maps its public direct data members by name.
-Use an explicit specialization to map a vendor header such as
-`csv::column("Unit Price ($)", &Trade::price)` or to select a subset of members.
+The specialization below maps the CSV header `ticker` to the C++ member `symbol`
+and selects `quantity` by its zero-based position.
+
+\snippet tests/test_bound_reads.cpp Typed trade declaration
+
+\snippet tests/test_bound_reads.cpp Typed trade column mapping
 
 `rows<Trade>()` is single-pass and requires a default-constructible, copyable
 record. Keep the reader alive while using the range or its iterators. Starting
@@ -89,31 +93,17 @@ across reads, including records collected in a vector or deque.
 
 ## Reading selected columns into variables
 
-Use a binding for a fixed set of destinations, such as the members of your
-own C++11 struct. The reader resolves column names once using the same format
-resolution as ordinary row reads. The same binding API works on files and
-streams and follows the reader's speculative parsing settings.
+With a reader open on the Quick Start's `trades.csv`, bind two local variables
+and calculate the total value of the trades. Only `price` and `quantity` are
+selected. Each successful read writes into `unit_price` and `shares`.
 
-```cpp
-csv::CSVReader reader("trades.csv");
-struct Trade {
-    std::string symbol;
-    int quantity;
-    double price;
-};
-Trade trade{};
-auto binding = reader.bind_columns(csv::column("symbol", trade.symbol),
-                                   csv::column("quantity", trade.quantity),
-                                   csv::column("Unit Price ($)", trade.price));
-while (reader.read_row(binding)) {
-    // Process trade.
-}
-```
+\snippet tests/test_bound_reads.cpp Local trade variables
 
-Pass the destination members directly to `bind_columns()` for the first
-physical columns in order, or use `csv::column(index, destination)` for sparse
-zero-based positions. Named and positional reads share the reader's header
-and delimiter resolution. Named bindings resolve once against the reader's
+You can also pass members of an existing object as destinations. For the first
+physical columns in order, pass destinations directly to `bind_columns()`.
+Use `csv::column(index, destination)` for specific zero-based positions.
+File and stream bindings follow the reader's speculative parsing settings. Named
+and positional reads share its header and delimiter resolution. Named bindings resolve once against the reader's
 inferred or explicitly supplied column names. Positional reads skip the
 inferred header just as ordinary reads do. Configure `CSVFormat::no_header()`
 to read the first record as data. Use `CSVFormat::column_names(...)` to
@@ -127,9 +117,21 @@ conversion or width error preserves every destination. Keep the destinations
 alive while reading. A bound string view remains valid until the next successful
 read into its binding, or until the binding is replaced or destroyed.
 
-With C++26 reflection enabled, `reader.bind_record(trade)` binds the public
-data members of a mutable struct by name. To override a vendor header, pass
-`csv::rename<^^Trade::price>("Unit Price ($)")` as a second argument.
+### Matching headers to differently named members {#binding_header_names}
+
+In C++11 and later, `csv::column("ticker", &TypedTrade::symbol)` in the
+`record_traits` example above maps a header to a differently named member.
+For a single binding, `csv::column("ticker", trade.symbol)` selects the same
+header and writes to that object's member.
+
+With C++26 reflection enabled, `bind_record(trade)` matches public direct
+members by name. Pass `csv::rename` for each header that differs. In this
+example `id` and `symbol` match automatically, and `Unit Price ($)` supplies
+`price`. The test uses the checked form with a `csv::CSVError error`.
+
+\snippet tests/test_bound_reads.cpp Reflected trade declaration
+
+\snippet tests/test_bound_reads.cpp Reflected trade header override
 
 ## Keyed DataFrames and grouping {#dataframe_keys}
 

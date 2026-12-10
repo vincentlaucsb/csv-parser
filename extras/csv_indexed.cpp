@@ -97,6 +97,19 @@ namespace csv {
                 }
 
             protected:
+                // The stream parser peeks when an incomplete record fills a
+                // window. Report the next byte without consuming it.
+                int_type underflow() override {
+                    const auto next = uflow();
+                    if (!traits_type::eq_int_type(next, traits_type::eof())) --offset_;
+                    return next;
+                }
+
+                int_type uflow() override {
+                    char byte;
+                    return xsgetn(&byte, 1) ? traits_type::to_int_type(byte) : traits_type::eof();
+                }
+
                 std::streamsize xsgetn(char* output, std::streamsize count) override {
                     const size_t expected = (std::min)(size_ - offset_, static_cast<size_t>(count));
                     if (!expected) return 0;
