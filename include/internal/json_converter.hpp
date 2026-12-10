@@ -17,7 +17,7 @@
 namespace csv {
     namespace internals {
         /** Escape sequences for ASCII control characters that must be encoded in JSON. */
-        static const char* const json_control_escape_sequences[32] = {
+        CSV_INLINE_VARIABLE const char* const json_control_escape_sequences[32] = {
             "\\u0000", "\\u0001", "\\u0002", "\\u0003",
             "\\u0004", "\\u0005", "\\u0006", "\\u0007",
             "\\b",     "\\t",     "\\n",     "\\u000b",
@@ -28,8 +28,8 @@ namespace csv {
             "\\u001c", "\\u001d", "\\u001e", "\\u001f"
         };
 
-        static const char* const json_quote_escape_sequence = "\\\"";
-        static const char* const json_backslash_escape_sequence = "\\\\";
+        CSV_INLINE_VARIABLE const char* const json_quote_escape_sequence = "\\\"";
+        CSV_INLINE_VARIABLE const char* const json_backslash_escape_sequence = "\\\\";
 
         CSV_CONST inline const char* json_escape_sequence(unsigned char c) noexcept {
             if (c < 0x20) {

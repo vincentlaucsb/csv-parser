@@ -11,7 +11,7 @@
 namespace csv {
     namespace internals {
         namespace speculative {
-        constexpr size_t CSV_SPECULATIVE_PREFIX_SIZE = 64 * 1024;
+        CSV_INLINE_VARIABLE constexpr size_t CSV_SPECULATIVE_PREFIX_SIZE = 64 * 1024;
 
         struct PrefixScanResult {
             ParserDFAState ending_state;

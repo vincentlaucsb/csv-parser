@@ -25,7 +25,7 @@
 
 namespace csv {
 namespace internals {
-    static int DECIMAL_PLACES = 5;
+    CSV_INLINE_VARIABLE int DECIMAL_PLACES = 5;
 
         /** Compute 10 to the power of an integral exponent. */
         template<typename T>
