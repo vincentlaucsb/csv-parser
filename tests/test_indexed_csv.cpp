@@ -2,6 +2,7 @@
 #include "csv_indexed.hpp"
 #include "shared/file_guard.hpp"
 
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -16,6 +17,31 @@ namespace {
         rows.reserve(page.size());
         for (const auto& row : page) rows.push_back(static_cast<Fields>(row));
         return rows;
+    }
+
+    Values values(csv::CSVReader& reader, csv::CSVError& error) {
+        Values rows;
+        csv::CSVRow row;
+        while (reader.try_read_row(row, error)) rows.push_back(static_cast<Fields>(row));
+        return rows;
+    }
+
+    void check_saved_rows(const FileGuard& saved, const csv::CSVFormat& format,
+        const Values& expected) {
+        csv::CSVError error;
+        SECTION("Reopen the output as a mapped file") {
+            auto reader = csv::CSVReader::try_open(saved.filename, error, format);
+            REQUIRE(reader);
+            CHECK(values(*reader, error) == expected);
+            REQUIRE_FALSE(error);
+        }
+        SECTION("Reopen the output as a stream") {
+            std::ifstream source(saved.filename, std::ios::binary);
+            auto reader = csv::CSVReader::try_open(source, error, format);
+            REQUIRE(reader);
+            CHECK(values(*reader, error) == expected);
+            REQUIRE_FALSE(error);
+        }
     }
 
     void write_fixture(const FileGuard& file, const std::string& bytes) {
@@ -99,24 +125,7 @@ TEST_CASE("Moving an EOF record with an unclosed quote preserves the following r
     CHECK(values(rebased->try_read_rows(0, expected.size(), error)) == expected);
     REQUIRE_FALSE(error);
 
-    const auto check_saved = [&](csv::CSVReader& reader) {
-        Values rows;
-        csv::CSVRow row;
-        while (reader.try_read_row(row, error)) rows.push_back(static_cast<Fields>(row));
-        REQUIRE_FALSE(error);
-        CHECK(rows == expected);
-    };
-    SECTION("Reopen the output as a mapped file") {
-        auto reader = csv::CSVReader::try_open(saved.filename, error, format);
-        REQUIRE(reader);
-        check_saved(*reader);
-    }
-    SECTION("Reopen the output as a stream") {
-        std::ifstream source(saved.filename, std::ios::binary);
-        auto reader = csv::CSVReader::try_open(source, error, format);
-        REQUIRE(reader);
-        check_saved(*reader);
-    }
+    check_saved_rows(saved, format, expected);
 }
 
 TEST_CASE("Indexed CSVRows retain names, ragged widths, and storage across edits and cache eviction") {
@@ -219,32 +228,6 @@ TEST_CASE("Reverting an indexed edit restores a clean raw record") {
     CHECK(saved_bytes(saved) == bytes);
 }
 
-TEST_CASE("Incremental indexed paging reaches records beyond the first parser chunk") {
-    FileGuard input("tests/data/indexed-large.csv");
-    const size_t count = 500001;
-    {
-        std::ofstream out(input.filename, std::ios::binary);
-        out << "id,note,value\n";
-        for (size_t i = 0; i < count; ++i)
-            out << i << ",record-number-" << i << ',' << i + 101 << '\n';
-        out.close();
-        REQUIRE(out.good());
-    }
-    csv::CSVFormat format;
-    format.header_row(0).delimiter(',');
-    csv::IndexedCSV file(input.filename, format);
-    file.advance(64);
-    REQUIRE(file.row_count() == 64);
-    REQUIRE_FALSE(file.complete());
-    file.set_cell(36, 1, "early edit");
-    file.swap_rows(0, 36);
-    while (!file.complete()) file.advance(4096);
-    CHECK(file.row_count() == count);
-    CHECK(file.read_cell(0, 1) == "early edit");
-    CHECK(file.read_cell(36, 0) == "0");
-    CHECK(values(file.read_rows(count - 1, 2)) == Values{
-        {"500000", "record-number-500000", "500101"}});
-}
 TEST_CASE("Indexed pages and sparse edits preserve row identity across late wide records") {
     FileGuard input("tests/data/indexed-order-input.csv");
     FileGuard saved("tests/data/indexed-order-output.csv");
@@ -297,3 +280,186 @@ TEST_CASE("Indexed save preserves unchanged bytes on both sides of a sparse edit
     CHECK(row[1].get<std::string>() == "a;longer value");
 }
 #endif
+
+TEST_CASE("Relocating a partial index preserves edits, order, and paging across source windows") {
+    FileGuard input("tests/data/indexed-large.csv");
+    FileGuard relocated("tests/data/indexed-large-relocated.csv");
+    FileGuard saved("tests/data/indexed-large-saved.csv");
+    const size_t count = 500001;
+    {
+        std::ofstream out(input.filename, std::ios::binary);
+        out << "id,note,value\n";
+        for (size_t i = 0; i < count; ++i)
+            out << i << ",record-number-" << i << ',' << i + 101 << '\n';
+        out.close();
+        REQUIRE(out.good());
+    }
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.header_row(0).threading(false).speculative_parallel_threads(1);
+    REQUIRE(format.try_delimiter(',', error));
+    REQUIRE(format.try_chunk_size(10000000, error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(64, error) == 64);
+    REQUIRE_FALSE(error);
+    REQUIRE_FALSE(file->complete());
+
+    REQUIRE(file->try_set_cell(36, 2, "early value edit", error));
+    REQUIRE(file->try_set_cell(36, 1, "early note edit", error));
+    CHECK(file->try_changed_columns(36, error) == std::vector<size_t>{1, 2});
+    REQUIRE(file->try_set_cell(36, 2, "137", error));
+    CHECK(file->try_changed_columns(36, error) == std::vector<size_t>{1});
+    REQUIRE(file->try_swap_rows(0, 36, error));
+    REQUIRE(file->try_insert_row(64, {"inserted", "pending", "600000"}, error));
+    REQUIRE(file->try_set_cell(64, 1, "edited insertion", error));
+
+    // Force future scans and random reads to use the relocated pathname.
+    REQUIRE(std::rename(input.filename.c_str(), relocated.filename.c_str()) == 0);
+    REQUIRE_FALSE(std::ifstream(input.filename, std::ios::binary).is_open());
+    file->rebind_source(relocated.filename);
+    CHECK(file->row_count() == 65);
+    const auto rebased = file->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->complete());
+    REQUIRE(file->row_count() == count + 1);
+    CHECK(rebased->complete());
+    CHECK(rebased->row_count() == count + 1);
+    CHECK(file->try_read_rows(count + 1, 2, error).empty());
+    CHECK_FALSE(error);
+    CHECK(file->try_read_rows(count + 2, 2, error).empty());
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK(file->try_changed_columns(0, error) == std::vector<size_t>{1});
+    CHECK(file->try_read_cell(0, 1, error) == "early note edit");
+    CHECK(file->try_read_cell(36, 0, error) == "0");
+    CHECK(file->try_is_inserted(64, error));
+    CHECK(values(file->try_read_rows(63, 3, error)) == Values{
+        {"63", "record-number-63", "164"},
+        {"inserted", "edited insertion", "600000"},
+        {"64", "record-number-64", "165"}});
+    REQUIRE_FALSE(error);
+
+    CHECK(values(rebased->try_read_rows(64, 2, error)) == Values{
+        {"inserted", "edited insertion", "600000"},
+        {"64", "record-number-64", "165"}});
+    REQUIRE_FALSE(error);
+    CHECK(values(rebased->try_read_rows(count, 2, error)) == Values{
+        {"500000", "record-number-500000", "500101"}});
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("A relocated blank LF record survives a lone CR separator") {
+    FileGuard input("tests/data/indexed-blank-lf-input.csv");
+    FileGuard saved("tests/data/indexed-blank-lf-saved.csv");
+    write_fixture(input, "id\nfirst\rsecond\n\nlast\n");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    format.header_row(0).variable_columns(csv::VariableColumnPolicy::KEEP);
+    REQUIRE(format.try_delimiter(',', error));
+    const auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(5, error) == 4);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->try_move_row(2, 1, error));
+
+    const auto rebased = file->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    REQUIRE_FALSE(error);
+    CHECK(rebased->complete());
+    CHECK(rebased->row_count() == 4);
+    CHECK(saved_bytes(saved) == "id\nfirst\r\n\nsecond\nlast\n");
+    const Values expected{{"first"}, {}, {"second"}, {"last"}};
+    const auto page = rebased->try_read_rows(0, expected.size(), error);
+    REQUIRE_FALSE(error);
+    REQUIRE(values(page) == expected);
+    CHECK(page[1].byte_offset() == 10);
+
+    check_saved_rows(saved, format, expected);
+}
+
+TEST_CASE("Indexed saves reject fields the resolved dialect cannot represent") {
+    FileGuard input("tests/data/indexed-unrepresentable-input.csv");
+    FileGuard failed_write("tests/data/indexed-unrepresentable-write.csv");
+    FileGuard failed_rebase("tests/data/indexed-unrepresentable-rebase.csv");
+    FileGuard saved("tests/data/indexed-unrepresentable-recovery.csv");
+    const std::string original = "id,note\n1,plain\n2,other\n";
+    write_fixture(input, original);
+    csv::CSVError error;
+    csv::CSVFormat format;
+    REQUIRE(format.header_row(0).try_delimiter(',', error));
+    std::string unrepresentable;
+    SECTION("Configured trim characters at the field boundary") {
+        REQUIRE(format.try_trim({' '}, error));
+        unrepresentable = " padded";
+    }
+    SECTION("A delimiter in a field with quoting disabled") {
+        format.quote(false);
+        unrepresentable = "comma,inside";
+    }
+
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(1, error) == 1);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->try_set_cell(0, 1, unrepresentable, error));
+    CHECK_FALSE(file->try_write(failed_write.filename, error));
+    REQUIRE(error.code == csv::CSVErrorCode::InvalidFormat);
+    CHECK_FALSE(file->try_write_and_open(failed_rebase.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::InvalidFormat);
+    CHECK(saved_bytes(input) == original);
+    CHECK(file->try_read_cell(0, 1, error) == unrepresentable);
+    REQUIRE_FALSE(error);
+
+    REQUIRE(file->try_set_cell(0, 1, "recovered", error));
+    const auto recovered = file->try_write_and_open(saved.filename, error);
+    REQUIRE(recovered);
+    REQUIRE_FALSE(error);
+    CHECK(saved_bytes(saved) == "id,note\n1,recovered\n2,other\n");
+    CHECK(values(recovered->try_read_rows(0, 2, error)) == Values{
+        {"1", "recovered"}, {"2", "other"}});
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("Indexed reads distinguish a full final window from an oversized record") {
+    FileGuard input("tests/data/indexed-final-window-input.csv");
+    FileGuard saved("tests/data/indexed-final-window-output.csv");
+    const size_t window_bytes = 512 * 1024;
+    const std::string final_field(window_bytes - std::string("third,").size(), 'x');
+    const auto prefix = "id,note\nfirst,short\nsecond,also short\nthird," + final_field;
+    const bool oversized = GENERATE(false, true);
+    write_fixture(input, oversized ? prefix + "\nfourth,unreachable\n" : prefix);
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.header_row(0).threading(false).speculative_parallel_threads(1);
+    REQUIRE(format.try_delimiter(',', error));
+    REQUIRE(format.try_chunk_size(window_bytes, error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+
+    const auto indexed = file->try_advance(4, error);
+    if (!oversized) {
+        REQUIRE_FALSE(error);
+        CHECK(indexed == 3);
+        CHECK(file->complete());
+        CHECK(file->row_count() == 3);
+        CHECK(file->try_read_cell(2, 0, error) == "third");
+        CHECK(file->try_read_cell(2, 1, error) == final_field);
+        CHECK_FALSE(error);
+    } else {
+        CHECK(indexed == 2);
+        REQUIRE(error.code == csv::CSVErrorCode::RowTooLarge);
+        CHECK(file->row_count() == 2);
+        CHECK_FALSE(file->complete());
+        CHECK(values(file->try_read_rows(0, 4, error)) == Values{
+            {"first", "short"}, {"second", "also short"}});
+        REQUIRE_FALSE(error);
+        CHECK(file->try_advance(1, error) == 0);
+        CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+        CHECK_FALSE(file->try_write(saved.filename, error));
+        CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+        CHECK_FALSE(file->try_write_and_open(saved.filename, error));
+        CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+        CHECK_FALSE(std::ifstream(saved.filename, std::ios::binary).is_open());
+    }
+}
