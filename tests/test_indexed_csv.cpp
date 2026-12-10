@@ -463,6 +463,33 @@ TEST_CASE("Appending to a headerless file uses its original record separator") {
         {"new", "literal\"quote"}});
 }
 
+TEST_CASE("Deleting the last row and rebasing preserves the header and resets the width") {
+    FileGuard input("tests/data/indexed-clear-input.csv");
+    FileGuard cleared("tests/data/indexed-clear-header.csv");
+    FileGuard saved("tests/data/indexed-clear-repopulated.csv");
+    const std::string header = "\xef\xbb\xbf" "id;note\r";
+    write_fixture(input, header + "11;original;extra\r");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    format.header_row(0).variable_columns(csv::VariableColumnPolicy::KEEP);
+    REQUIRE(format.try_delimiter(';', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(2, error) == 1);
+    REQUIRE(file->try_erase_row(0, error));
+    CHECK(file->column_count() == 3);
+    auto empty = file->try_write_and_open(cleared.filename, error);
+    REQUIRE(empty);
+    CHECK(saved_bytes(cleared) == header);
+    CHECK(empty->row_count() == 0);
+    CHECK(empty->column_count() == 2);
+    CHECK(empty->newline() == "\r");
+    REQUIRE(empty->try_insert_row(0, {"22", "new"}, error));
+    REQUIRE(empty->try_write(saved.filename, error));
+    CHECK(saved_bytes(saved) == header + "22;new\r");
+    check_saved_rows(saved, format, {{"22", "new"}});
+}
+
 TEST_CASE("An empty headerless file can be saved and then populated") {
     FileGuard input("tests/data/indexed-empty-source.csv");
     FileGuard empty("tests/data/indexed-empty-saved.csv");
@@ -604,7 +631,12 @@ TEST_CASE("A failed destination write preserves the editor and permits saving el
     FileGuard input("tests/data/indexed-file-limit-input.csv");
     FileGuard partial("tests/data/indexed-file-limit-partial.csv");
     FileGuard retry("tests/data/indexed-file-limit-retry.csv");
-    const std::string original = "id,note\n1,original\n";
+    std::string original_field = "original";
+    std::string edit;
+    SECTION("Small buffered edit") { edit.assign(128, 'x'); }
+    SECTION("Large edited record") { edit.assign(128 * 1024, 'x'); }
+    SECTION("Unchanged source range") { original_field.assign(128 * 1024, 'y'); }
+    const std::string original = "id,note\n1," + original_field + "\n";
     write_fixture(input, original);
     csv::CSVError error;
     csv::CSVFormat format;
@@ -612,9 +644,7 @@ TEST_CASE("A failed destination write preserves the editor and permits saving el
     auto file = csv::IndexedCSV::try_open(input.filename, error, std::move(format));
     REQUIRE(file);
     REQUIRE(file->try_advance(2, error) == 1);
-    // Both a small buffered edit and a larger write must report a storage failure.
-    const std::string edit(GENERATE(128, 128 * 1024), 'x');
-    REQUIRE(file->try_set_cell(0, 1, edit, error));
+    if (!edit.empty()) REQUIRE(file->try_set_cell(0, 1, edit, error));
 
     std::unique_ptr<csv::IndexedCSV> result;
     bool limit_applied = false;
@@ -646,7 +676,7 @@ TEST_CASE("A failed destination write preserves the editor and permits saving el
     REQUIRE(error.code == csv::CSVErrorCode::WriteFailed);
     CHECK(saved_bytes(input) == original);
     REQUIRE(file->try_write(retry.filename, error));
-    CHECK(saved_bytes(retry) == "id,note\n1," + edit + "\n");
+    CHECK(saved_bytes(retry) == (edit.empty() ? original : "id,note\n1," + edit + "\n"));
 }
 #endif
 
