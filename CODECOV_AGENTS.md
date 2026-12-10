@@ -16,6 +16,25 @@ https://api.codecov.io/api/v2/
 If Codecov introduces a v3 API or changes v2 response shapes, verify the
 current API docs before reusing these endpoints.
 
+## Before recommending merge
+
+The project and patch statuses are informational. For a PR affecting the
+library or its coverage reporting, compare reports for the PR head and its
+comparison base. Verify both SHAs and the relevant C++ or Python uploads.
+A missing upload or a stale report leaves coverage unverified.
+
+Investigate a material project drop, a newly introduced module with many
+misses, or an uncovered high-consequence behavior even when the overall
+percentage barely moves. Record the base and head percentages, the files
+driving the change, and a representative missed behavior in the PR review
+or merge summary. Distinguish changes in measured scope from lost tests.
+Check that CI actually selects the tests cited as evidence.
+
+Resolve meaningful gaps with a behavioral test or identify existing coverage
+in another configuration. Surface any remaining material risk to the
+maintainer before recommending merge. Keep the review proportional to the
+risk and avoid artificial failure injection for private guards.
+
 ## Coverage Review Workflow
 
 Prefer the Codecov API over screenshots or visual inspection.

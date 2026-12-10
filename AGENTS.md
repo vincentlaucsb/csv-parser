@@ -91,7 +91,10 @@ CSVReader reader(infile, format);
 
 For detailed file mapping, parser data flow, and component relationships, see `ARCHITECTURE.md` and `include/internal/ARCHITECTURE.md`.
 
-For Codecov/API-based coverage review workflow, see `CODECOV_AGENTS.md`.
+When supervising a PR merge that changes library behavior or coverage reporting,
+review the base and head coverage even when CI is green. Investigate material
+drops and record the disposition before recommending merge. See
+[Codecov merge review](CODECOV_AGENTS.md#before-recommending-merge).
 
 ## Common Pitfalls
 

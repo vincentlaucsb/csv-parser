@@ -10,6 +10,7 @@ Subsystem deep-dive:
 
 Operational/testing guidance:
 - [AGENTS.md](AGENTS.md), including [README writing guidance](AGENTS.md#readme-guidance)
+- [Coverage review before merge](CODECOV_AGENTS.md#before-recommending-merge)
 - tests/AGENTS.md
 - include/external/AGENTS.md — upstream-first rule for the vendored header
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation
