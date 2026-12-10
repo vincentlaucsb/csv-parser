@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -317,36 +318,48 @@ TEST_CASE("Relocating a partial index preserves edits, order, and paging across 
     // Force future scans and random reads to use the relocated pathname.
     REQUIRE(std::rename(input.filename.c_str(), relocated.filename.c_str()) == 0);
     REQUIRE_FALSE(std::ifstream(input.filename, std::ios::binary).is_open());
-    file->rebind_source(relocated.filename);
-    CHECK(file->row_count() == 65);
-    const auto rebased = file->try_write_and_open(saved.filename, error);
-    REQUIRE(rebased);
-    REQUIRE_FALSE(error);
-    REQUIRE(file->complete());
-    REQUIRE(file->row_count() == count + 1);
-    CHECK(rebased->complete());
-    CHECK(rebased->row_count() == count + 1);
-    CHECK(file->try_read_rows(count + 1, 2, error).empty());
-    CHECK_FALSE(error);
-    CHECK(file->try_read_rows(count + 2, 2, error).empty());
-    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
-    CHECK(file->try_changed_columns(0, error) == std::vector<size_t>{1});
-    CHECK(file->try_read_cell(0, 1, error) == "early note edit");
-    CHECK(file->try_read_cell(36, 0, error) == "0");
-    CHECK(file->try_is_inserted(64, error));
-    CHECK(values(file->try_read_rows(63, 3, error)) == Values{
-        {"63", "record-number-63", "164"},
-        {"inserted", "edited insertion", "600000"},
-        {"64", "record-number-64", "165"}});
-    REQUIRE_FALSE(error);
+    SECTION("Losing the source during indexing preserves the completed prefix") {
+        const auto before = file->row_count();
+        const auto added = file->try_advance(count, error);
+        REQUIRE(error.code == csv::CSVErrorCode::ReadFailed);
+        CHECK(file->row_count() == before + added);
+        CHECK(file->row_count() < count);
+        file->rebind_source(relocated.filename);
+        CHECK_FALSE(file->try_write(saved.filename, error));
+        CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    }
+    SECTION("Rebind before reading the next source window") {
+        file->rebind_source(relocated.filename);
+        CHECK(file->row_count() == 65);
+        const auto rebased = file->try_write_and_open(saved.filename, error);
+        REQUIRE(rebased);
+        REQUIRE_FALSE(error);
+        REQUIRE(file->complete());
+        REQUIRE(file->row_count() == count + 1);
+        CHECK(rebased->complete());
+        CHECK(rebased->row_count() == count + 1);
+        CHECK(file->try_read_rows(count + 1, 2, error).empty());
+        CHECK_FALSE(error);
+        CHECK(file->try_read_rows(count + 2, 2, error).empty());
+        CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+        CHECK(file->try_changed_columns(0, error) == std::vector<size_t>{1});
+        CHECK(file->try_read_cell(0, 1, error) == "early note edit");
+        CHECK(file->try_read_cell(36, 0, error) == "0");
+        CHECK(file->try_is_inserted(64, error));
+        CHECK(values(file->try_read_rows(63, 3, error)) == Values{
+            {"63", "record-number-63", "164"},
+            {"inserted", "edited insertion", "600000"},
+            {"64", "record-number-64", "165"}});
+        REQUIRE_FALSE(error);
 
-    CHECK(values(rebased->try_read_rows(64, 2, error)) == Values{
-        {"inserted", "edited insertion", "600000"},
-        {"64", "record-number-64", "165"}});
-    REQUIRE_FALSE(error);
-    CHECK(values(rebased->try_read_rows(count, 2, error)) == Values{
-        {"500000", "record-number-500000", "500101"}});
-    CHECK_FALSE(error);
+        CHECK(values(rebased->try_read_rows(64, 2, error)) == Values{
+            {"inserted", "edited insertion", "600000"},
+            {"64", "record-number-64", "165"}});
+        REQUIRE_FALSE(error);
+        CHECK(values(rebased->try_read_rows(count, 2, error)) == Values{
+            {"500000", "record-number-500000", "500101"}});
+        CHECK_FALSE(error);
+    }
 }
 
 TEST_CASE("A relocated blank LF record survives a lone CR separator") {
@@ -421,6 +434,143 @@ TEST_CASE("Indexed saves reject fields the resolved dialect cannot represent") {
     CHECK_FALSE(error);
 }
 
+TEST_CASE("Appending to a headerless file uses its original record separator") {
+    FileGuard input("tests/data/indexed-headerless-append-source.csv");
+    FileGuard saved("tests/data/indexed-headerless-append-saved.csv");
+    const std::string separator = GENERATE(as<std::string>{}, "\r", "\r\n");
+    write_fixture(input, "old|literal\"quote" + separator + "tail|untouched");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    format.no_header().quote(false);
+    REQUIRE(format.try_delimiter('|', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(3, error) == 2);
+    REQUIRE_FALSE(error);
+    CHECK(file->newline() == separator);
+    CHECK(file->quote() == '\0');
+    REQUIRE(file->try_insert_row(2, {"new", "literal\"quote"}, error));
+    REQUIRE(file->try_write(saved.filename, error));
+    CHECK(saved_bytes(saved) == "old|literal\"quote" + separator +
+        "tail|untouched" + separator + "new|literal\"quote");
+    check_saved_rows(saved, format, {{"old", "literal\"quote"}, {"tail", "untouched"},
+        {"new", "literal\"quote"}});
+}
+
+TEST_CASE("An empty headerless file can be saved and then populated") {
+    FileGuard input("tests/data/indexed-empty-source.csv");
+    FileGuard empty("tests/data/indexed-empty-saved.csv");
+    FileGuard populated("tests/data/indexed-empty-populated.csv");
+    write_fixture(input, "");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.no_header().try_delimiter(',', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    auto rebased = file->try_write_and_open(empty.filename, error);
+    REQUIRE(rebased);
+    REQUIRE_FALSE(error);
+    CHECK(rebased->complete());
+    CHECK(rebased->row_count() == 0);
+    CHECK(saved_bytes(empty).empty());
+    REQUIRE(rebased->try_insert_row(0, {"first", "value"}, error));
+    REQUIRE(rebased->try_write(populated.filename, error));
+    check_saved_rows(populated, format, {{"first", "value"}});
+}
+
+TEST_CASE("An indexed editor distinguishes missing input from an unsupported encoding") {
+    FileGuard input("tests/data/indexed-open-errors.csv");
+    csv::CSVError error;
+    CHECK_FALSE(csv::IndexedCSV::try_open(input.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::OpenFailed);
+
+    write_fixture(input, std::string("\xff\xfe", 2) + "a");
+    CHECK_FALSE(csv::IndexedCSV::try_open(input.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::UnsupportedEncoding);
+}
+
+TEST_CASE("Stale indexed positions report errors and leave the remaining row intact") {
+    FileGuard input("tests/data/indexed-stale-position.csv");
+    write_fixture(input, "id,note\n11,left\n22,right\n");
+    csv::CSVError error;
+    auto file = csv::IndexedCSV::try_open(input.filename, error);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(3, error) == 2);
+    REQUIRE(file->try_erase_row(0, error));
+    const size_t stale = 1;
+    const auto check_stale = [&] { REQUIRE(error.code == csv::CSVErrorCode::IndexOutOfBounds); };
+
+    // A client can still be displaying the old last row after a deletion.
+    CHECK(file->try_read_row(stale, error).empty());
+    check_stale();
+    CHECK(file->try_read_original_row(stale, error).empty());
+    check_stale();
+    CHECK(file->try_field_count(stale, error) == 0);
+    check_stale();
+    CHECK_FALSE(file->try_is_inserted(stale, error));
+    check_stale();
+    CHECK(file->try_changed_columns(stale, error).empty());
+    check_stale();
+    CHECK(file->try_read_cell(stale, 0, error).empty());
+    check_stale();
+    CHECK(file->try_read_cell(0, file->column_count(), error).empty());
+    check_stale();
+    CHECK_FALSE(file->try_erase_row(stale, error));
+    check_stale();
+    CHECK_FALSE(file->try_insert_row(stale + 1, {"outside"}, error));
+    check_stale();
+    CHECK_FALSE(file->try_move_row(0, stale, error));
+    check_stale();
+    CHECK_FALSE(file->try_move_row(stale, 0, error));
+    check_stale();
+    CHECK_FALSE(file->try_swap_rows(0, stale, error));
+    check_stale();
+    CHECK_FALSE(file->try_swap_rows(stale, 0, error));
+    check_stale();
+    CHECK_FALSE(file->try_set_cell(0, (std::numeric_limits<size_t>::max)(), "outside", error));
+    CHECK(error.code == csv::CSVErrorCode::SizeLimitExceeded);
+    REQUIRE(file->try_move_row(0, 0, error));
+    REQUIRE(file->try_swap_rows(0, 0, error));
+    CHECK(file->column_count() == 2);
+    CHECK(values(file->try_read_rows(0, 2, error)) == Values{{"22", "right"}});
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("A rebased editor can recover when its saved file is relocated") {
+    FileGuard input("tests/data/indexed-recover-source.csv");
+    FileGuard saved("tests/data/indexed-recover-saved.csv");
+    FileGuard relocated("tests/data/indexed-recover-relocated.csv");
+    FileGuard published("tests/data/indexed-recover-published.csv");
+    write_fixture(input, "id,note\n11,first\n22,second\n");
+    csv::CSVError error;
+    auto file = csv::IndexedCSV::try_open(input.filename, error);
+    REQUIRE(file);
+    auto output = file->try_write_and_open(saved.filename, error);
+    REQUIRE(output);
+
+    // Install the rebased editor while a view still owns a row from the old source.
+    const auto retained = file->try_read_row(0, error);
+    REQUIRE_FALSE(error);
+    *file = std::move(*output);
+    // A publishing application moves the saved file before rebinding its editor.
+    REQUIRE(std::rename(saved.filename.c_str(), relocated.filename.c_str()) == 0);
+    REQUIRE(file->try_insert_row(0, {"added", "available offline"}, error));
+    CHECK(file->try_read_rows(0, 2, error).empty());
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK(file->try_read_cell(1, 1, error).empty());
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK_FALSE(file->try_set_cell(1, 1, "uncommitted", error));
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK_FALSE(file->try_write(published.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+
+    file->rebind_source(relocated.filename);
+    REQUIRE(file->try_write(published.filename, error));
+    CHECK_FALSE(error);
+    CHECK(saved_bytes(published) == "id,note\nadded,available offline\n11,first\n22,second\n");
+    CHECK(static_cast<Fields>(retained) == Fields{"11", "first"});
+}
+
 TEST_CASE("Indexed reads distinguish a full final window from an oversized record") {
     FileGuard input("tests/data/indexed-final-window-input.csv");
     FileGuard saved("tests/data/indexed-final-window-output.csv");
@@ -463,3 +613,75 @@ TEST_CASE("Indexed reads distinguish a full final window from an oversized recor
         CHECK_FALSE(std::ifstream(saved.filename, std::ios::binary).is_open());
     }
 }
+
+TEST_CASE("Indexed saves keep custom dialect and record boundaries through rebasing") {
+    FileGuard input("tests/data/indexed-custom-input.csv");
+    FileGuard saved("tests/data/indexed-custom-first-save.csv");
+    FileGuard resaved("tests/data/indexed-custom-second-save.csv");
+    const std::string prefix = "\xef\xbb\xbf" "Report;2026\n'Name'\n";
+    write_fixture(input, prefix + "left\rright\n'comma;literal';tail\nfinal");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    format.header_row(1).variable_columns(csv::VariableColumnPolicy::KEEP);
+    REQUIRE(format.try_delimiter(';', error));
+    REQUIRE(format.try_quote('\'', error));
+    const auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(5, error) == 4);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->try_insert_row(1, {}, error));
+    REQUIRE(file->try_move_row(4, 2, error));
+    REQUIRE(file->try_set_cell(3, 0, "", error));
+
+    const auto rebased = file->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    REQUIRE_FALSE(error);
+    CHECK(rebased->has_bom());
+    CHECK(rebased->column_names() == Fields{"Name"});
+    CHECK(rebased->delimiter() == ';');
+    CHECK(rebased->quote() == '\'');
+    CHECK(rebased->newline() == "\n");
+    CHECK(saved_bytes(saved) == prefix + "left\r\n\nfinal\n''\n'comma;literal';tail");
+    const Values expected{{"left"}, {}, {"final"}, {""}, {"comma;literal", "tail"}};
+    CHECK(values(rebased->try_read_rows(0, expected.size(), error)) == expected);
+    REQUIRE_FALSE(error);
+
+    REQUIRE(rebased->try_set_cell(2, 0, "O'Brien;note", error));
+    REQUIRE(rebased->try_write(resaved.filename, error));
+    CHECK(saved_bytes(resaved) ==
+        prefix + "left\r\n\n'O''Brien;note'\n''\n'comma;literal';tail");
+    auto edited = expected;
+    edited[2][0] = "O'Brien;note";
+    check_saved_rows(resaved, format, edited);
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Throwing indexed reads preview current and original rows after reordering") {
+    FileGuard input("tests/data/indexed-throwing-preview.csv");
+    write_fixture(input, "id,note\n1,first\n2,before\n3,third\n4,last\n");
+    csv::CSVFormat format;
+    format.header_row(0).delimiter(',');
+    csv::IndexedCSV file(input.filename, format);
+    REQUIRE(file.advance(5) == 4);
+
+    file.move_row(1, 3);
+    file.set_cell(3, 1, "edited");
+    const auto moved_original = file.read_original_row(3);
+    const auto moved_current = file.read_row(3);
+    CHECK(static_cast<Fields>(moved_original) == Fields{"2", "before"});
+    CHECK(static_cast<Fields>(moved_current) == Fields{"2", "edited"});
+    CHECK(moved_current.byte_offset() == moved_original.byte_offset());
+
+    // Undo the move, keeping the cell edit on the same record.
+    file.move_row(3, 1);
+    file.insert_row(1, {"5", "added"});
+    file.swap_rows(2, 1);
+    CHECK(file.is_inserted(2));
+    CHECK(file.field_count(2) == 2);
+    CHECK(file.read_original_row(2).empty());
+    CHECK(values(file.read_original_rows(0, 5)) == Values{
+        {"1", "first"}, {"2", "before"}, {}, {"3", "third"}, {"4", "last"}});
+    CHECK(values(file.read_rows(0, 5)) == Values{
+        {"1", "first"}, {"2", "edited"}, {"5", "added"}, {"3", "third"}, {"4", "last"}});
+}
+#endif
