@@ -9,6 +9,7 @@ This library tries to be **fast for developers** and **fast for your computer**.
 
 - [Quick Start](#quick-start)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+  - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
 - [Performance and Memory Requirements](#performance-and-memory-requirements)
@@ -55,6 +56,36 @@ The reader's iterator is single-pass. If you need to revisit rows, collect
 them in a container or use a [DataFrame](#dataframes-for-random-access-and-editing).
 For loops over the fields within a row, see [Field iteration and lifetimes](https://vincentlaucsb.github.io/csv-parser/row_iterators.html).
 
+### Reading into local variables
+
+In C++11 and later, bind the columns you need once. Each successful
+`read_row(binding)` updates the same local variables. Here the CSV header
+`price` maps to `unit_price` and `quantity` maps to `shares`, even if the
+columns are reordered.
+
+```cpp
+#include "csv.hpp"
+#include <iostream>
+
+int main() {
+    csv::CSVReader reader("trades.csv");
+    double unit_price = 0;
+    int shares = 0;
+    auto binding = reader.bind_columns(csv::column("price", unit_price),
+                                       csv::column("quantity", shares));
+
+    double total = 0;
+    while (reader.read_row(binding)) {
+        total += unit_price * shares;
+    }
+    std::cout << total << '\n';  // 4005 for trades.csv
+}
+```
+
+For a fixed layout, pass the destinations in file order. With a
+`std::string ticker` for the middle column in this file, the positional form is
+`reader.bind_columns(unit_price, ticker, shares)`.
+
 ### Reading into a struct
 
 `read_row(trade)` fills the same object on each successful read. In C++11 and
@@ -94,9 +125,14 @@ int main() {
 
 With C++26 reflection enabled in the compiler and standard library, you can
 omit the specialization. Public direct data members match headers by name.
-An explicit `record_traits` specialization takes precedence. For checked reads,
-including builds without exceptions, use `reader.try_read_row(trade, error)`.
-See the [typed record guide](docs/source/high_performance_etl.md#reading-typed-records).
+An explicit `record_traits` specialization takes precedence. If a header and
+member have different names, map them with `csv::column` in the specialization
+or use `csv::rename` with a reflected binding. See
+[matching headers to differently named members](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names).
+
+For checked reads, including builds without exceptions, use
+`reader.try_read_row(trade, error)`.
+See the [typed record guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#typed_record_reads).
 
 ### Collecting records in a vector or deque
 
@@ -350,7 +386,8 @@ for (const auto& row : reader) {
 
 ### Reading Into Typed Fields
 
-See [Reading into a struct](#reading-into-a-struct) to read whole records into a mapped struct.
+See [Reading into local variables](#reading-into-local-variables) for a complete loop or
+[Reading into a struct](#reading-into-a-struct) for whole records.
 To bind selected CSV columns to specific variables or members of an existing
 object, use `bind_columns()`. For example, with the `Trade` type from the
 Quick Start, you can read just `symbol` and `price` in C++11 and later.
@@ -365,12 +402,15 @@ while (reader.read_row(binding)) {
 }
 ```
 
-Use `reader.bind_columns(trade.symbol, trade.quantity, trade.price)` for the
-first three physical columns, or use `csv::column(index, destination)` for
-specific zero-based positions. File and stream readers use the same header
-and delimiter inference as ordinary reads. Named bindings resolve once
+Use `reader.bind_columns(trade.price, trade.symbol, trade.quantity)` for the
+first three physical columns of the Quick Start file, or use
+`csv::column(index, destination)` for specific zero-based positions. File and
+stream readers use the same header and delimiter inference as ordinary reads. Named bindings resolve once
 against the reader's inferred or explicitly supplied column names.
-Positional bindings skip the inferred header just as ordinary reads do.
+If a vendor calls its symbol column `ticker`, bind `csv::column("ticker", trade.symbol)`.
+See [header-name overrides](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names)
+for the C++26 reflected equivalent. Positional bindings skip the inferred header
+just as ordinary reads do.
 For headerless input, use `CSVFormat::no_header()` to read the first record
 as data, or use `CSVFormat::column_names(...)` to also supply names for
 named bindings.

@@ -11,11 +11,13 @@
 using namespace csv;
 
 namespace {
+    //! [Typed trade declaration]
     struct TypedTrade {
         std::string symbol;
         int quantity;
         double price;
     };
+    //! [Typed trade declaration]
 
     struct TypedNote {
         csv::string_view note;
@@ -66,6 +68,7 @@ namespace {
 #endif
 }
 
+//! [Typed trade column mapping]
 template<>
 struct csv::record_traits<TypedTrade> {
     template<class Bind>
@@ -75,6 +78,7 @@ struct csv::record_traits<TypedTrade> {
             csv::column(2, &TypedTrade::quantity));
     }
 };
+//! [Typed trade column mapping]
 
 template<>
 struct csv::record_traits<TypedNote> {
@@ -237,6 +241,26 @@ TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bou
         format, check_inferred_bindings);
 }
 
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Selected trade columns fill local variables in the Quick Start", "[bound_reads]") {
+    for_bound_sources("price,symbol,quantity\n189.25,AAPL,10\n422.50,MSFT,5\n", CSVFormat(),
+        [](CSVReader& reader, CSVError&) {
+            //! [Local trade variables]
+            double unit_price = 0;
+            int shares = 0;
+            auto binding = reader.bind_columns(csv::column("price", unit_price),
+                                               csv::column("quantity", shares));
+
+            double total = 0;
+            while (reader.read_row(binding)) {
+                total += unit_price * shares;
+            }
+            //! [Local trade variables]
+            CHECK(total == 4005);
+        });
+}
+#endif
+
 TEST_CASE("Positional bound reads start at the first headerless record", "[bound_reads]") {
     CSVFormat format;
     format.no_header();
@@ -338,23 +362,28 @@ TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_read
 
 #ifdef CSV_HAS_REFLECTION
 namespace {
+    //! [Reflected trade declaration]
     struct BoundTrade {
         int id = -1;
         double price = -1;
         std::string symbol;
     };
+    //! [Reflected trade declaration]
 }
 
 TEST_CASE("Reflected bound reads resolve reordered members and a renamed header", "[bound_reads][reflection]") {
     for_bound_sources("Unit Price ($),symbol,id\n8.75,GLD,12\n", CSVFormat::guess_csv(),
         [](CSVReader& reader, CSVError& error) {
+            //! [Reflected trade header override]
             BoundTrade trade;
-            auto binding = reader.try_bind_record(error, trade, csv::rename<^^BoundTrade::price>("Unit Price ($)"));
+            auto binding = reader.try_bind_record(error, trade,
+                csv::rename<^^BoundTrade::price>("Unit Price ($)"));
             REQUIRE_FALSE(error);
             REQUIRE(reader.try_read_row(binding, error));
             CHECK(trade.id == 12);
             CHECK(trade.price == 8.75);
             CHECK(trade.symbol == "GLD");
+            //! [Reflected trade header override]
         });
 }
 #endif

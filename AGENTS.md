@@ -7,6 +7,8 @@ Architectural overview for AI assistants working with this codebase.
 ## README guidance
 
 Keep common workflows and correctness pitfalls beside the examples in the README. Link to the specific Doxygen guide for tuning, advanced options, and extended examples.
+For Doxygen examples, prefer `\snippet` regions from unit tests that exercise
+the documented behavior. Follow the examples in `docs/source/csv_writing.md`.
 
 ## Critical: single_include/csv.hpp Is A Shim
 
