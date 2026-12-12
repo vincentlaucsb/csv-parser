@@ -1,4 +1,4 @@
-# Collecting mapped records into a vector
+# Collecting mapped records and CSVRow objects into vectors
 
 On the 2.186 GB quoted fixture, all three methods read all 25 million records
 into a single vector. Each element retains a decoded string, an integer and
@@ -9,6 +9,29 @@ the same reader configuration. The direct vector case uses
 None of the cases receives the known row count. Timing includes file open,
 capacity estimation and reader teardown. Vector destruction and
 the independent ordered checksum are outside the timed region.
+
+## Direct vector construction
+
+On a Linux VM with GCC 14.2 and 9 vCPUs, the direct vector had the lowest
+median wall time at all three worker counts on the 25-million-row file.
+Throughput gains use `baseline time / direct time - 1`.
+
+| Workers | Repetitions | Iterator (s) | Typed chunk (s) | Direct vector (s) | Gain vs. iterator | Gain vs. chunk |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 12.255 | 9.885 | 8.682 | +41.2% | +13.9% |
+| 4 | 3 | 6.431 | 7.122 | 5.559 | +15.7% | +28.1% |
+| 12 | 3 | 4.963 | 5.873 | 4.732 | +4.9% | +24.1% |
+
+The largest gain over iterators came with one worker. The largest gain
+over typed chunks came with four. The VM varied substantially between
+runs, and 12 workers oversubscribed it. An earlier serial pilot put the
+gain over iterators at 4.7%. These measurements do not establish a
+speedup over rust-csv or predict the results on a desktop.
+
+The [file-size and worker-count study](vector_collection.md) includes
+separate `CSVRow` results, counts of record moves, and reproduction commands.
+The [individual samples](results/vector_collection.json) include both runs
+and the smaller files. The Windows numbers below use a different machine.
 
 ## Earlier iterator and chunk results
 
@@ -39,19 +62,19 @@ The initial serial regression did not reproduce.
 
 Generate `$file` using the [file-to-native-struct benchmark](../../comparisons/native_structs/README.md#reproduce-the-google-benchmark-run).
 These PowerShell commands check the direct vector result and time all three
-csv-parser methods at four worker counts.
+typed collectors at five worker counts.
 
 ```powershell
 cmake -S benchmarks -B build/internal-bench -DCSV_BENCH_INTERNAL_ONLY=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build/internal-bench --config Release --target csv_parser_multi_pass_bench csv_parser_collection_bench
 $check = "build/internal-bench/Release/csv_parser_collection_bench.exe"
-foreach ($workers in 1, 4, 8, 12) {
+foreach ($workers in 1, 2, 4, 8, 12) {
     $result = & $check collect-vector $file $workers | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $result.rows -ne 25000000 -or $result.checksum -ne 2409521572366396405) {
         throw "Unexpected vector result with $workers workers"
     }
 }
 $exe = "build/internal-bench/Release/csv_parser_multi_pass_bench.exe"
-& $exe '--benchmark_filter=BM_csv_parser_collect_trade(_chunk|_vector)?_8col/(1|4|8|12)/real_time$' `
+& $exe '--benchmark_filter=BM_csv_parser_collect_trade(_chunk|_vector)?_8col/(1|2|4|8|12)/real_time$' `
     --benchmark_min_time=1x --benchmark_repetitions=7 --benchmark_enable_random_interleaving=true $file
 ```

@@ -455,12 +455,14 @@ namespace csv {
             return read;
         }
 
-        /** Collect the remaining mapped records in input order, consuming this reader.
-         *  The record must be default-constructible and movable or copyable.
-         *  Use owning strings for mapped text. As with read_chunk(), a failed read
-         *  throws and does not rewind the reader. At EOF the result is empty.
+        /** Collect remaining CSVRow objects or mapped records in input order.
+         *  CSVRow keeps its input storage alive. Mapped records require owning
+         *  text and must be default-constructible and movable or copyable.
+         *  As with read_chunk(), a failed read throws and does not rewind the
+         *  reader. At EOF the result is empty.
          */
-        template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0,
+        template<class Record, csv::enable_if_t<std::is_same<Record, CSVRow>::value ||
+            internals::supports_record_read<Record>(), int> = 0,
             csv::enable_if_t<CanCollectRecord<Record>::value, int> = 0>
         explicit operator std::vector<Record>() {
             std::vector<Record> out;

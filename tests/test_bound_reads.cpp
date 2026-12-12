@@ -1087,6 +1087,21 @@ TEST_CASE("Explicit vector construction consumes only the remaining records", "[
     });
 }
 
+namespace {
+    template<class Row>
+    std::vector<Row> collect_vector_fixture(const std::string& filename, const CSVFormat& format) {
+        std::vector<Row> rows;
+        SECTION("Filename") {
+            rows = std::vector<Row>(CSVReader{filename, format});
+        }
+        SECTION("File stream") {
+            std::ifstream input(filename, std::ios::binary);
+            rows = std::vector<Row>(CSVReader{input, format});
+        }
+        return rows;
+    }
+}
+
 TEST_CASE("Direct vector construction grows past an underestimate across source windows",
     "[typed_reads][typed_vector]") {
     static csv_test::GeneratedFile fixture("typed_vector.csv");
@@ -1105,25 +1120,50 @@ TEST_CASE("Direct vector construction grows past an underestimate across source 
     format.threading(threaded).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
     format.chunk_size(internals::CSV_CHUNK_SIZE_DEFAULT);
 #endif
-    std::vector<ChunkIdentity> rows;
-    SECTION("Filename") {
-        rows = std::vector<ChunkIdentity>(CSVReader{filename, format});
-    }
-    SECTION("File stream") {
-        std::ifstream input(filename, std::ios::binary);
-        rows = std::vector<ChunkIdentity>(CSVReader{input, format});
-    }
-    REQUIRE(rows.size() == csv_test::explicit_errors::large_row_count);
-    int next = 0;
-    for (const auto& row : rows) {
-        if (row.id != next || row.quantity != next + 1000000) {
-            CAPTURE(next, row.id, row.quantity);
-            FAIL("Vector construction lost input order");
+    SECTION("Retained CSVRow storage outlives the reader and stream") {
+        auto rows = collect_vector_fixture<CSVRow>(filename, format);
+        REQUIRE(rows.size() == csv_test::explicit_errors::large_row_count);
+        CHECK(rows.front()["note"].get<std::string>() == "first line\nquoted \"symbol\"|tail");
+        CHECK(rows.back()["note"].get<std::string>() == "short");
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (rows[i][0].get<size_t>() != i || rows[i][2].get<size_t>() != i + 1000000) {
+                CAPTURE(i);
+                FAIL("Retained fields lost input order");
+            }
         }
-        ++next;
+    }
+    SECTION("Mapped records") {
+        const auto rows = collect_vector_fixture<ChunkIdentity>(filename, format);
+        REQUIRE(rows.size() == csv_test::explicit_errors::large_row_count);
+        int next = 0;
+        for (const auto& row : rows) {
+            if (row.id != next || row.quantity != next + 1000000) {
+                CAPTURE(next, row.id, row.quantity);
+                FAIL("Vector construction lost input order");
+            }
+            ++next;
+        }
     }
 }
+
+TEST_CASE("An ordinary vector resumes after a mapped row and lookahead", "[typed_vector][read_chunk]") {
+    static_assert(!std::is_convertible<CSVReader&, std::vector<CSVRow>>::value, "Collection must be explicit");
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError&) {
+        TypedTrade first{};
+        REQUIRE(reader.read_row(first));
+        REQUIRE(reader.has_next_row());
+        //! [CSVRow vector construction]
+        std::vector<csv::CSVRow> rows(reader);
+        //! [CSVRow vector construction]
+        REQUIRE(rows.size() == 1);
+        CHECK(rows.front()["ticker"].get<std::string>() == "explicit second symbol");
+        CHECK(reader.n_rows() == 2);
+        CHECK(std::vector<CSVRow>(reader).empty());
+    });
+}
 #else
+static_assert(!std::is_constructible<std::vector<CSVRow>, CSVReader&>::value,
+    "Use try_read_chunk when exceptions are disabled");
 static_assert(!std::is_constructible<std::vector<TypedTrade>, CSVReader&>::value,
     "Use try_read_chunk when exceptions are disabled");
 #endif

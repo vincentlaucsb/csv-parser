@@ -78,16 +78,16 @@ namespace csv_bench {
     }
 
     // Keep the iterator collector above unchanged as the benchmark control.
-    template<bool DirectVector>
-    inline std::vector<Trade> collect_trade_batch(const std::string& path, const csv::CSVFormat& format,
-                                                  std::size_t workers, std::size_t* chunks = nullptr) {
+    template<class Row, bool DirectVector>
+    inline std::vector<Row> collect_batch(const std::string& path, const csv::CSVFormat& format,
+                                          std::size_t workers, std::size_t* chunks = nullptr) {
         csv::CSVReader reader(path, format);
         check_workers(reader, workers);
-        auto trades = [&]() {
+        auto rows = [&]() {
             if constexpr (DirectVector) {
-                return std::vector<Trade>(reader);
+                return std::vector<Row>(reader);
             } else {
-                std::vector<Trade> out;
+                std::vector<Row> out;
                 reader.read_chunk(out, out.max_size());
                 return out;
             }
@@ -95,6 +95,6 @@ namespace csv_bench {
         if (chunks) {
             *chunks = reader.speculative_diagnostics().chunks;
         }
-        return trades;
+        return rows;
     }
 }

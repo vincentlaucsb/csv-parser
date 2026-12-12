@@ -54,6 +54,13 @@ can estimate initial capacity from complete records in the existing file
 preview. The estimate never limits how many records are returned. Streams
 and partially consumed readers use ordinary vector growth.
 
+For all columns, the same explicit conversion accepts `csv::CSVRow` as
+the element type. These rows share ownership of the parsed input windows
+and remain valid after the reader is destroyed. Retaining the whole vector
+also keeps those windows and their field metadata alive.
+
+\snippet tests/test_bound_reads.cpp CSVRow vector construction
+
 Use `read_chunk` to fill a vector of owning records directly. Pass the same
 vector on successive calls to reuse its capacity. Each call replaces its
 contents, leaving the last, possibly shorter batch available to process.

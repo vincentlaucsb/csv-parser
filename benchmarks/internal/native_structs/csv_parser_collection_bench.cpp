@@ -43,8 +43,8 @@ namespace {
                            std::size_t workers, std::string_view mode) {
         std::size_t chunks = 0;
         auto collect = csv_bench::collect_trades;
-        if (mode == "collect-chunk") collect = csv_bench::collect_trade_batch<false>;
-        if (mode == "collect-vector") collect = csv_bench::collect_trade_batch<true>;
+        if (mode == "collect-chunk") collect = csv_bench::collect_batch<csv_bench::Trade, false>;
+        if (mode == "collect-vector") collect = csv_bench::collect_batch<csv_bench::Trade, true>;
         const auto start = Clock::now();
         const auto trades = collect(path, format, workers, &chunks);
         const auto seconds = elapsed_seconds(start);

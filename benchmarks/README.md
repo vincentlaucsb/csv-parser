@@ -10,7 +10,7 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 | [Indexed editor](internal/indexed_editor/README.md) | Time the first readable records, full index and last-row edit |
 | [Mmap row and field counts](internal/read/README.md) | Count rows and fields and measure peak working set |
 | [Checksum paths](internal/checksum/README.md) | Compare row reads with ordered and independent column hashing |
-| [Native struct collection](internal/native_structs/README.md) | Compare typed iterators with typed chunks |
+| [Vector collection](internal/native_structs/README.md) | Compare iterators, typed chunks and direct vectors across file sizes and worker counts, with separate CSVRow results |
 | [Read-ahead experiment](internal/read_ahead/README.md) | Compare demand-only buffering with read-ahead |
 
 ## Library comparisons

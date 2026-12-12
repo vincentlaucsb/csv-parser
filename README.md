@@ -147,6 +147,14 @@ records in order. The conversion is explicit and requires exceptions. Use
 `std::string` for mapped text. The vector conversion rejects borrowed
 `csv::string_view` fields before consuming any records.
 
+To keep every column without defining a mapping, construct a vector of
+ordinary rows. Each row keeps its input storage alive after the reader
+goes out of scope. Use bounded batches if the file is too large to retain.
+
+```cpp
+std::vector<csv::CSVRow> rows(csv::CSVReader{"trades.csv"});
+```
+
 For other containers, pass the iterators from `rows<Trade>()` to the
 constructor. For example, with `<deque>` you can write
 

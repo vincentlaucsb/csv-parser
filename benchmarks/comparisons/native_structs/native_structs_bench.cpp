@@ -90,21 +90,29 @@ namespace {
         });
     }
 
-    template<bool DirectVector>
-    void benchmark_trade_batch(benchmark::State& state) {
+    template<class Row, bool DirectVector>
+    void benchmark_batch(benchmark::State& state) {
         const auto workers = static_cast<std::size_t>(state.range(0));
         const auto format = csv_bench::trade_collection_format(workers);
         benchmark_cpp_trade_collection(state, [&](const std::string& path) {
-            return csv_bench::collect_trade_batch<DirectVector>(path, format, workers);
+            return csv_bench::collect_batch<Row, DirectVector>(path, format, workers);
         });
     }
 
     void BM_csv_parser_collect_trade_chunk_8col(benchmark::State& state) {
-        benchmark_trade_batch<false>(state);
+        benchmark_batch<csv_bench::Trade, false>(state);
     }
 
     void BM_csv_parser_collect_trade_vector_8col(benchmark::State& state) {
-        benchmark_trade_batch<true>(state);
+        benchmark_batch<csv_bench::Trade, true>(state);
+    }
+
+    void BM_csv_parser_collect_csvrow_chunk_8col(benchmark::State& state) {
+        benchmark_batch<csv::CSVRow, false>(state);
+    }
+
+    void BM_csv_parser_collect_csvrow_vector_8col(benchmark::State& state) {
+        benchmark_batch<csv::CSVRow, true>(state);
     }
 
 #if defined(CSV_BENCH_HAS_STRASSER)
@@ -234,17 +242,19 @@ namespace {
     }
 #endif
 
-    void trade_workers(benchmark::internal::Benchmark* bench) {
+    void collection_workers(benchmark::internal::Benchmark* bench) {
         bench->Arg(1);
 #if CSV_ENABLE_THREADS
-        bench->Arg(4)->Arg(8)->Arg(12);
+        bench->Arg(2)->Arg(4)->Arg(8)->Arg(12);
 #endif
         bench->UseRealTime()->Unit(benchmark::kMillisecond);
     }
 
-    BENCHMARK(BM_csv_parser_collect_trade_8col)->Apply(trade_workers);
-    BENCHMARK(BM_csv_parser_collect_trade_chunk_8col)->Apply(trade_workers);
-    BENCHMARK(BM_csv_parser_collect_trade_vector_8col)->Apply(trade_workers);
+    BENCHMARK(BM_csv_parser_collect_trade_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_trade_chunk_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_trade_vector_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_csvrow_chunk_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_csvrow_vector_8col)->Apply(collection_workers);
 #if defined(CSV_BENCH_HAS_RUST_CSV)
     BENCHMARK(BM_rust_csv_collect_trade_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
 #endif
