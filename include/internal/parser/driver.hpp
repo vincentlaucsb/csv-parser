@@ -44,13 +44,15 @@ namespace csv {
             size_t header;
             size_t mode_row_length;
             double score;
+            RecordSample sample;
         };
 
         GuessScore calculate_score(csv::string_view head, const CSVFormat& format);
 
         /** Guess the delimiter used by a delimiter-separated values file. */
         CSVGuessResult guess_format(
-            csv::string_view head, const std::vector<char>& delims, CSVError& error);
+            csv::string_view head, const std::vector<char>& delims, CSVError& error,
+            RecordSample* sample = nullptr);
 
         template<typename TStream>
         size_t read_stream_bytes(TStream& source, char* destination, size_t size, CSVError& error) {
@@ -229,6 +231,7 @@ namespace csv {
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
 
             void next_header(size_t bytes, size_t limit);
+            CSVRow pop_header_row();
             size_t record_capacity_hint(size_t record_size) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
 #if CSV_ENABLE_THREADS
@@ -327,6 +330,7 @@ namespace csv {
             size_t resident_offset_ = 0;
 #endif
             CSVSourceWindow window_;
+            RecordSample guessed_sample_;
             bool refill_window_ = true;
             bool resume_bound_ = false;
         };

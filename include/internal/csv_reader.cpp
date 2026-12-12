@@ -118,7 +118,7 @@ namespace csv {
                 return;
             }
             while (remaining && !records->empty()) {
-                CSVRow row = records->pop_front();
+                CSVRow row = parser->pop_header_row();
                 if (--remaining == 0 && col_names->empty()) set_col_names(row);
             }
         } while (remaining && !parser->eof());

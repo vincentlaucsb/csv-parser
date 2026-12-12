@@ -12,6 +12,10 @@ the independent ordered checksum are outside the timed region.
 
 ## Direct vector construction
 
+For the current capacity estimator, see the [guessed and explicit format
+benchmarks](vector_capacity.md). The measurements below predate that change
+and use an explicit comma and header row zero.
+
 On a Linux VM with GCC 14.2 and 9 vCPUs, the direct vector had the lowest
 median wall time at all three worker counts on the 25-million-row file.
 Throughput gains use `baseline time / direct time - 1`.

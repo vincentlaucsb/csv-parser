@@ -161,19 +161,31 @@ namespace csv {
             }
         }
 
+        CSVRow CSVParserDriverBase::pop_header_row() {
+            auto row = output().pop_front();
+            // Blank preamble rows affect the header index but were never counted.
+            if (guessed_sample_.rows && row.size()) --guessed_sample_.rows;
+            return row;
+        }
+
         size_t CSVParserDriverBase::record_capacity_hint(size_t record_size) const {
             // Reuse the unread file preview after header processing. Don't rescan
             // an entire small file or request additional bytes from a stream.
             if (!window_.head || window_.exhausted || window_.bytes.empty() ||
                 window_.offset >= source_size_) return 0;
-            size_t rows = 0;
-            auto count = [&rows](size_t width) { if (width) ++rows; };
-            const size_t prefix = scan_row_widths(window_.bytes, parse_flags_, whitespace_flags(), false, count);
+            auto sample = guessed_sample_;
+            if (sample.bytes) {
+                if (sample.bytes <= window_.offset) return 0;
+                sample.bytes -= window_.offset;
+            } else {
+                const auto preview = window_.bytes.substr(0, 64 * 1024);
+                sample = scan_row_widths(preview, parse_flags_, whitespace_flags(), false, [](size_t) {});
+            }
             // Ignore a partial final record and avoid extrapolating from very few rows.
             // Integer division rounds down the mean width. Cap the speculative
             // allocation at the remaining file size even for very narrow rows.
-            if (rows < 64) return 0;
-            return (source_size_ - window_.offset) / (std::max)(record_size, prefix / rows);
+            if (sample.rows < 64) return 0;
+            return (source_size_ - window_.offset) / (std::max)(record_size, sample.bytes / sample.rows);
         }
 
         bool CSVParserDriverBase::retry_incomplete_window(size_t budget, bool short_window, size_t consumed) {
@@ -270,7 +282,12 @@ namespace csv {
             const bool infer_n_cols = (source_format.get_header() < 0 && source_format.get_col_names().empty());
 
             if (infer_delimiter || infer_header || infer_n_cols) {
-                auto guess_result = guess_format(head, source_format.get_possible_delims(), error_);
+                // Delimiter scoring uses default quoting and no trimming. Custom
+                // dialects need a sample with the reader's actual parse flags.
+                const bool reuse = source_format.is_quoting_enabled() && source_format.quote_char == '"'
+                    && source_format.trim_chars.empty();
+                auto guess_result = guess_format(head, source_format.get_possible_delims(), error_,
+                    reuse ? &guessed_sample_ : nullptr);
                 if (error_) return;
                 if (infer_delimiter) {
                     if (!resolved.format.try_delimiter(guess_result.delim, error_)) return;

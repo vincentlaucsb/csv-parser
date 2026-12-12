@@ -48,10 +48,10 @@ struct csv::record_traits<csv_bench::Trade> {
 };
 
 namespace csv_bench {
-    inline csv::CSVFormat trade_collection_format(std::size_t workers) {
-        csv::CSVFormat format;
-        format.delimiter(',').header_row(0)
-            .variable_columns(csv::VariableColumnPolicy::THROW)
+    inline csv::CSVFormat trade_collection_format(std::size_t workers, bool guess = false) {
+        auto format = guess ? csv::CSVFormat::guess_csv() : csv::CSVFormat();
+        if (!guess) format.delimiter(',').header_row(0);
+        format.variable_columns(csv::VariableColumnPolicy::THROW)
             .threading(workers > 1)
             .speculative_parallel_threads(workers)
             .speculative_parallel_min_bytes(0);

@@ -965,6 +965,67 @@ TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed 
     }
 }
 
+TEST_CASE("Vector capacity uses complete data records from the winning delimiter", "[typed_vector]") {
+    // The first 64 KiB average 1024 bytes. The complete preview rows average
+    // 1040. Counting the partial tail, blank preamble or quoted LF changes it.
+    static csv_test::GeneratedFile large("vector_sample.csv"), small("vector_sample_small.csv");
+    const bool fits_preview = GENERATE(false, true);
+    auto& fixture = fits_preview ? small : large;
+    const std::string header = "\xef\xbb\xbf\n" + std::string(100, 'x') + "\nid|note\n";
+    const auto& filename = fixture.path([&](std::ostream& out) {
+        out << header;
+        for (size_t i = 0; i < 65; ++i) {
+            const auto id = std::to_string(i);
+            const size_t length = i < 64 ? 1024 : 2064;
+            // A newline in every row would tie the pipe score with the
+            // number of physical lines seen by a single-column candidate.
+            out << id << "|\"a" << (i == 0 ? '\n' : ' ')
+                << std::string(length - id.size() - 6, 'b') << "\"\n";
+        }
+        if (fits_preview) return;
+        out << "65|\"" << std::string(internals::CSV_HEAD_PREVIEW_SIZE, 'c') << "\"\n";
+        for (size_t i = 66; i < csv_test::explicit_errors::large_row_count; ++i)
+            out << i << "|remaining note " << i + 1000000 << '\n';
+    });
+    const std::string mode = GENERATE("guessed", "explicit", "trimmed");
+    CAPTURE(mode, fits_preview);
+    CSVFormat format = CSVFormat::guess_csv();
+    CSVError error;
+    if (mode == "explicit") {
+        REQUIRE(format.try_delimiter('|', error));
+        format.header_row(2);
+    } else if (mode == "trimmed") {
+        REQUIRE(format.try_trim({' '}, error));
+    }
+    auto check = [&](CSVParserDriverBase& driver, size_t expected) {
+        REQUIRE_FALSE(driver.error());
+        REQUIRE(driver.get_resolved_format().format.get_header() == 2);
+        RowCollection rows;
+        driver.set_output(rows);
+        driver.next_header(internals::CSV_CHUNK_SIZE_DEFAULT, 3);
+        REQUIRE_FALSE(driver.error());
+        for (size_t i = 0; i < 3; ++i) {
+            REQUIRE_FALSE(rows.empty());
+            driver.pop_header_row();
+        }
+        CHECK(driver.record_capacity_hint(sizeof(ChunkIdentity)) == expected);
+    };
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        const auto size = std::ifstream(filename, std::ios::binary | std::ios::ate).tellg();
+        REQUIRE(size > 0);
+        MmapParser driver(filename, format);
+        const size_t mean = mode == "guessed" ? 1040 : 1024;
+        check(driver, fits_preview ? 0 : (static_cast<size_t>(size) - header.size()) / mean);
+    }
+#endif
+    SECTION("File stream") {
+        std::ifstream input(filename, std::ios::binary);
+        StreamParser<std::ifstream> driver(input, format);
+        check(driver, 0);
+    }
+}
+
 namespace {
     const char typed_trade_input[] = "price,ticker,quantity,symbol\n"
         "8.75,\"explicit \"\"first\"\" symbol\",12,reflected first symbol\n"
@@ -1113,8 +1174,9 @@ TEST_CASE("Direct vector construction grows past an underestimate across source 
                 << i + 1000000 << '\n';
         }
     });
-    CSVFormat format;
-    format.delimiter('|').header_row(0);
+    const bool guess = GENERATE(false, true);
+    auto format = guess ? CSVFormat::guess_csv() : CSVFormat();
+    if (!guess) format.delimiter('|').header_row(0);
 #if CSV_ENABLE_THREADS
     const bool threaded = GENERATE(false, true);
     format.threading(threaded).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);

@@ -91,12 +91,28 @@ namespace {
     }
 
     template<class Row, bool DirectVector>
-    void benchmark_batch(benchmark::State& state) {
+    void benchmark_batch(benchmark::State& state, bool guess = false) {
         const auto workers = static_cast<std::size_t>(state.range(0));
-        const auto format = csv_bench::trade_collection_format(workers);
+        const auto format = csv_bench::trade_collection_format(workers, guess);
         benchmark_cpp_trade_collection(state, [&](const std::string& path) {
             return csv_bench::collect_batch<Row, DirectVector>(path, format, workers);
         });
+    }
+
+    void BM_csv_parser_collect_trade_chunk_guess_8col(benchmark::State& state) {
+        benchmark_batch<csv_bench::Trade, false>(state, true);
+    }
+
+    void BM_csv_parser_collect_trade_vector_guess_8col(benchmark::State& state) {
+        benchmark_batch<csv_bench::Trade, true>(state, true);
+    }
+
+    void BM_csv_parser_collect_csvrow_chunk_guess_8col(benchmark::State& state) {
+        benchmark_batch<csv::CSVRow, false>(state, true);
+    }
+
+    void BM_csv_parser_collect_csvrow_vector_guess_8col(benchmark::State& state) {
+        benchmark_batch<csv::CSVRow, true>(state, true);
     }
 
     void BM_csv_parser_collect_trade_chunk_8col(benchmark::State& state) {
@@ -255,6 +271,10 @@ namespace {
     BENCHMARK(BM_csv_parser_collect_trade_vector_8col)->Apply(collection_workers);
     BENCHMARK(BM_csv_parser_collect_csvrow_chunk_8col)->Apply(collection_workers);
     BENCHMARK(BM_csv_parser_collect_csvrow_vector_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_trade_chunk_guess_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_trade_vector_guess_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_csvrow_chunk_guess_8col)->Apply(collection_workers);
+    BENCHMARK(BM_csv_parser_collect_csvrow_vector_guess_8col)->Apply(collection_workers);
 #if defined(CSV_BENCH_HAS_RUST_CSV)
     BENCHMARK(BM_rust_csv_collect_trade_8col)->UseRealTime()->Unit(benchmark::kMillisecond);
 #endif

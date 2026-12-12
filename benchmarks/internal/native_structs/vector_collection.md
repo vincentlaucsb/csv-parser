@@ -1,5 +1,9 @@
 # How file size and worker count affect vector collection
 
+This study used an explicit comma and header row zero with the original
+full-preview estimate. The [follow-up study](vector_capacity.md) measures
+the default guesser and the shorter explicit-format sample.
+
 On this Linux VM, one worker gave the lowest median for direct collection
 through 100,000 rows, for both element types. At 250,000 rows, several
 workers helped. The best choice of collector also depended on the input.

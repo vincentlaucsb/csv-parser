@@ -24,7 +24,7 @@ namespace csv {
                 }
                 ++row_index; // Blank rows also count toward the header's physical index.
             };
-            scan_row_widths(head, parse_flags, ws_flags, true, count_width);
+            const auto sample = scan_row_widths(head, parse_flags, ws_flags, true, count_width);
 
             double final_score = 0;
             size_t header_row = 0;
@@ -47,11 +47,13 @@ namespace csv {
                 header_row = 0;
             }
 
-            return { header_row, mode_row_length, final_score };
+            return { header_row, mode_row_length, final_score, sample };
         }
 
-        CSVGuessResult guess_format(csv::string_view head, const std::vector<char>& delims, CSVError& error) {
+        CSVGuessResult guess_format(csv::string_view head, const std::vector<char>& delims, CSVError& error,
+            RecordSample* sample) {
             error.clear();
+            if (sample) *sample = {};
             if (delims.empty()) {
                 fail_static(error, CSVErrorCode::InvalidFormat, "At least one delimiter is required.");
                 return {',', 0, 0};
@@ -86,6 +88,10 @@ namespace csv {
                     current_delim = cand_delim;
                     header = result.header;
                     n_cols = result.mode_row_length;
+                    if (sample) {
+                        *sample = result.sample;
+                        sample->bytes += bom_skip; // Match the source window's absolute offset.
+                    }
                 }
             }
 

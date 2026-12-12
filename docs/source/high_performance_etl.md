@@ -51,8 +51,12 @@ This explicit conversion requires exceptions and owning mapped text. A failed
 read throws and leaves the reader advanced. Use `try_read_chunk` if you need
 the successfully converted prefix. For a fresh file reader, the conversion
 can estimate initial capacity from complete records in the existing file
-preview. The estimate never limits how many records are returned. Streams
-and partially consumed readers use ordinary vector growth.
+preview. The default reader reuses the winning delimiter's statistics.
+With an explicit delimiter and header, the reader samples up to 64 KiB
+after the header. It also uses this bounded sample for custom quoting or
+trimming. The estimate never limits how many records are returned. Streams,
+partially consumed readers and files that fit in the preview skip this
+initial reservation.
 
 For all columns, the same explicit conversion accepts `csv::CSVRow` as
 the element type. These rows share ownership of the parsed input windows

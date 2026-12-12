@@ -73,20 +73,34 @@ namespace csv {
 
             using BoundScanner = CSVScanner<BoundOutput>;
 
+            struct RecordSample {
+                size_t bytes = 0;
+                size_t rows = 0;
+            };
+
             // Scan logical records without materializing fields or retaining the preview.
             template<class Count>
-            size_t scan_row_widths(csv::string_view bytes, const ParseFlagMap& flags,
-                const WhitespaceMap& whitespace, bool finish, Count& count) {
+            RecordSample scan_row_widths(csv::string_view bytes, const ParseFlagMap& flags,
+                const WhitespaceMap& whitespace, bool finish, Count count) {
+                size_t nonempty = 0;
+                auto observe = [&](size_t width) {
+                    if (width) ++nonempty;
+                    count(width);
+                };
                 const std::vector<size_t> no_columns;
-                BoundRowSink sink{no_columns, &count, [](void*) {},
+                BoundRowSink sink{no_columns, &observe, [](void*) {},
                     [](void*, size_t, csv::string_view) {},
                     [](void* counter, size_t width, csv::string_view, size_t) {
-                        (*static_cast<Count*>(counter))(width);
+                        (*static_cast<decltype(observe)*>(counter))(width);
                     }};
                 BoundScanner scanner(flags, whitespace);
-                const size_t prefix = scanner.parse_chunk(bytes, {}, sink).complete_prefix_length;
+                RecordSample sample;
+                sample.bytes = scanner.parse_chunk(bytes, {}, sink).complete_prefix_length;
+                // The guesser scores an unterminated tail. Only complete rows
+                // belong in the sample used to extrapolate vector capacity.
+                sample.rows = nonempty;
                 if (finish) scanner.end_feed();
-                return prefix;
+                return sample;
             }
         }
     }
