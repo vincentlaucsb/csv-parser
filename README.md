@@ -136,18 +136,27 @@ See the [typed record guide](https://vincentlaucsb.github.io/csv-parser/high_per
 
 ### Collecting records in a vector or deque
 
-To keep all the records, pass the iterators from `rows<Trade>()` to the
-container's constructor. This example uses the same mapping and requires `<vector>`.
+With the mapping above and `<vector>`, you can load the file in one line.
+
+```cpp
+std::vector<Trade> trades(csv::CSVReader{"trades.csv"});
+```
+
+With an open reader, `std::vector<Trade> trades(reader);` consumes the remaining
+records in order. The conversion is explicit and requires exceptions. Use
+`std::string` for mapped text. The vector conversion rejects borrowed
+`csv::string_view` fields before consuming any records.
+
+For other containers, pass the iterators from `rows<Trade>()` to the
+constructor. For example, with `<deque>` you can write
 
 ```cpp
 csv::CSVReader reader("trades.csv");
 auto rows = reader.rows<Trade>();
-std::vector<Trade> trades(rows.begin(), rows.end());
+std::deque<Trade> trades(rows.begin(), rows.end());
 ```
 
-For a deque, include `<deque>` and change the last line to
-`std::deque<Trade> trades(rows.begin(), rows.end());`.
-Use `std::string` for text you keep. A `csv::string_view` member can be
+Use owning strings here too. A `csv::string_view` member can be
 invalidated by the next successful typed read, including an iterator advance.
 
 You can also fill a vector directly with `read_chunk()`. Pass

@@ -41,6 +41,19 @@ or advancing the range consumes a row from the same cursor used by direct,
 explicitly bound, and ordinary reads. In exception-enabled builds the iterator
 propagates read and conversion failures to the caller.
 
+To keep all remaining records in order, construct a vector directly from an
+open reader. With the `TypedTrade` mapping above, this consumes the reader
+from its current position and returns an empty vector at EOF.
+
+\snippet tests/test_bound_reads.cpp Typed vector construction
+
+This explicit conversion requires exceptions and owning mapped text. A failed
+read throws and leaves the reader advanced. Use `try_read_chunk` if you need
+the successfully converted prefix. For a fresh file reader, the conversion
+can estimate initial capacity from complete records in the existing file
+preview. The estimate never limits how many records are returned. Streams
+and partially consumed readers use ordinary vector growth.
+
 Use `read_chunk` to fill a vector of owning records directly. Pass the same
 vector on successive calls to reuse its capacity. Each call replaces its
 contents, leaving the last, possibly shorter batch available to process.

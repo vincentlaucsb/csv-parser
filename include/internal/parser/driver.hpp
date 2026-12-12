@@ -229,6 +229,7 @@ namespace csv {
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
 
             void next_header(size_t bytes, size_t limit);
+            size_t record_capacity_hint(size_t record_size) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
 #if CSV_ENABLE_THREADS
             csv::string_view resident_text(size_t offset) const noexcept;

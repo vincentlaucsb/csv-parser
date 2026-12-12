@@ -1,12 +1,16 @@
 # Collecting mapped records into a vector
 
-On the 2.186 GB quoted fixture, both methods read all 25 million records
+On the 2.186 GB quoted fixture, all three methods read all 25 million records
 into a single vector. Each element retains a decoded string, an integer and
 a double. The iterator case constructs the vector from move iterators over
 `rows<T>()`. The chunk case calls `read_chunk(out, out.max_size())` once on
-the same reader configuration. Neither case reserves using the known row
-count. Timing includes file open and reader teardown. Vector destruction and
+the same reader configuration. The direct vector case uses
+`std::vector<Trade>(reader)` and estimates capacity from the file preview.
+None of the cases receives the known row count. Timing includes file open,
+capacity estimation and reader teardown. Vector destruction and
 the independent ordered checksum are outside the timed region.
+
+## Earlier iterator and chunk results
 
 | Workers | Previous iterator (s) | Current iterator (s) | Typed chunk (s) | Typed chunk (GB/s) | Gain vs. current iterator |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -31,14 +35,23 @@ processes alternated the old and new binaries. Medians were 9.543 s before
 and 9.084 s after, and the current build finished first in three pairs.
 The initial serial regression did not reproduce.
 
-Use the quoted input from the [file-to-native-struct benchmark](../../comparisons/native_structs/README.md#reproduce-the-google-benchmark-run).
-The PowerShell commands build only the csv-parser variant and run both methods
-at all four worker counts.
+## Reproduce the comparison
+
+Generate `$file` using the [file-to-native-struct benchmark](../../comparisons/native_structs/README.md#reproduce-the-google-benchmark-run).
+These PowerShell commands check the direct vector result and time all three
+csv-parser methods at four worker counts.
 
 ```powershell
 cmake -S benchmarks -B build/internal-bench -DCSV_BENCH_INTERNAL_ONLY=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build/internal-bench --config Release --target csv_parser_multi_pass_bench
+cmake --build build/internal-bench --config Release --target csv_parser_multi_pass_bench csv_parser_collection_bench
+$check = "build/internal-bench/Release/csv_parser_collection_bench.exe"
+foreach ($workers in 1, 4, 8, 12) {
+    $result = & $check collect-vector $file $workers | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $result.rows -ne 25000000 -or $result.checksum -ne 2409521572366396405) {
+        throw "Unexpected vector result with $workers workers"
+    }
+}
 $exe = "build/internal-bench/Release/csv_parser_multi_pass_bench.exe"
-& $exe '--benchmark_filter=BM_csv_parser_collect_trade(_chunk)?_8col/(1|4|8|12)/real_time$' `
+& $exe '--benchmark_filter=BM_csv_parser_collect_trade(_chunk|_vector)?_8col/(1|4|8|12)/real_time$' `
     --benchmark_min_time=1x --benchmark_repetitions=7 --benchmark_enable_random_interleaving=true $file
 ```

@@ -161,6 +161,21 @@ namespace csv {
             }
         }
 
+        size_t CSVParserDriverBase::record_capacity_hint(size_t record_size) const {
+            // Reuse the unread file preview after header processing. Don't rescan
+            // an entire small file or request additional bytes from a stream.
+            if (!window_.head || window_.exhausted || window_.bytes.empty() ||
+                window_.offset >= source_size_) return 0;
+            size_t rows = 0;
+            auto count = [&rows](size_t width) { if (width) ++rows; };
+            const size_t prefix = scan_row_widths(window_.bytes, parse_flags_, whitespace_flags(), false, count);
+            // Ignore a partial final record and avoid extrapolating from very few rows.
+            // Integer division rounds down the mean width. Cap the speculative
+            // allocation at the remaining file size even for very narrow rows.
+            if (rows < 64) return 0;
+            return (source_size_ - window_.offset) / (std::max)(record_size, prefix / rows);
+        }
+
         bool CSVParserDriverBase::retry_incomplete_window(size_t budget, bool short_window, size_t consumed) {
             if (eof_ || error_) return false;
             // Retry from the record boundary after a preview, a retained

@@ -72,6 +72,22 @@ namespace csv {
             };
 
             using BoundScanner = CSVScanner<BoundOutput>;
+
+            // Scan logical records without materializing fields or retaining the preview.
+            template<class Count>
+            size_t scan_row_widths(csv::string_view bytes, const ParseFlagMap& flags,
+                const WhitespaceMap& whitespace, bool finish, Count& count) {
+                const std::vector<size_t> no_columns;
+                BoundRowSink sink{no_columns, &count, [](void*) {},
+                    [](void*, size_t, csv::string_view) {},
+                    [](void* counter, size_t width, csv::string_view, size_t) {
+                        (*static_cast<Count*>(counter))(width);
+                    }};
+                BoundScanner scanner(flags, whitespace);
+                const size_t prefix = scanner.parse_chunk(bytes, {}, sink).complete_prefix_length;
+                if (finish) scanner.end_feed();
+                return prefix;
+            }
         }
     }
 }

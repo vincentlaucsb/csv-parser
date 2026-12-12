@@ -24,16 +24,7 @@ namespace csv {
                 }
                 ++row_index; // Blank rows also count toward the header's physical index.
             };
-            // Guessing uses the same record sink as a binding with no selected fields.
-            const std::vector<size_t> no_columns;
-            BoundRowSink sink{no_columns, &count_width, [](void*) {},
-                [](void*, size_t, csv::string_view) {},
-                [](void* counter, size_t width, csv::string_view, size_t) {
-                    (*static_cast<decltype(count_width)*>(counter))(width);
-                }};
-            BoundScanner parser(parse_flags, ws_flags);
-            parser.parse_chunk(head, {}, sink);
-            parser.end_feed();
+            scan_row_widths(head, parse_flags, ws_flags, true, count_width);
 
             double final_score = 0;
             size_t header_row = 0;

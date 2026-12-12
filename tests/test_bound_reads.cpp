@@ -1017,6 +1017,17 @@ namespace {
 
     template<class Record>
     void check_typed_ranges(const char* first_symbol, const char* second_symbol) {
+        SECTION("Construct a vector directly after lookahead") {
+            for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError&) {
+                REQUIRE(reader.has_next_row());
+                std::vector<Record> trades(reader);
+                REQUIRE(trades.size() == 2);
+                check_trade(trades[0], first_symbol, 12, 8.75);
+                check_trade(trades[1], second_symbol, 30, 16.25);
+                CHECK(reader.n_rows() == 2);
+                CHECK(std::vector<Record>(reader).empty());
+            });
+        }
         SECTION("std::vector") {
             check_typed_container<std::vector<Record>>(first_symbol, second_symbol);
         }
@@ -1051,6 +1062,70 @@ TEST_CASE("Typed traits read owning values from reordered columns", "[typed_read
 TEST_CASE("Typed traits support single-pass container construction", "[typed_reads]") {
     check_typed_ranges<TypedTrade>("explicit \"first\" symbol", "explicit second symbol");
 }
+
+TEST_CASE("Explicit vector construction consumes only the remaining records", "[typed_reads][typed_vector]") {
+    using Trades = std::vector<TypedTrade>;
+    static_assert(std::is_constructible<Trades, CSVReader&>::value, "Accept a named reader");
+    static_assert(std::is_constructible<Trades, CSVReader&&>::value, "Accept a temporary reader");
+    static_assert(!std::is_constructible<Trades, const CSVReader&>::value, "Reading consumes input");
+    static_assert(!std::is_convertible<CSVReader&, Trades>::value, "Collection must be explicit");
+    static_assert(!std::is_convertible<CSVReader&&, Trades>::value, "Collection must be explicit");
+    static_assert(!std::is_constructible<std::vector<int>, CSVReader&>::value, "Require a record mapping");
+    static_assert(!std::is_constructible<std::vector<NonmovableTrade>, CSVReader&>::value,
+        "Records must support vector growth");
+
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError&) {
+        TypedTrade first{};
+        REQUIRE(reader.read_row(first));
+        //! [Typed vector construction]
+        std::vector<TypedTrade> trades(reader);
+        //! [Typed vector construction]
+        REQUIRE(trades.size() == 1);
+        check_trade(trades.front(), "explicit second symbol", 30, 16.25);
+        CHECK(reader.n_rows() == 2);
+        CHECK_FALSE(reader.has_next_row());
+    });
+}
+
+TEST_CASE("Direct vector construction grows past an underestimate across source windows",
+    "[typed_reads][typed_vector]") {
+    static csv_test::GeneratedFile fixture("typed_vector.csv");
+    const auto& filename = fixture.path([](std::ostream& out) {
+        out << "id|note|quantity\n";
+        for (size_t i = 0; i < csv_test::explicit_errors::large_row_count; ++i) {
+            // The preview contains longer records, including quoted newlines and delimiters.
+            out << i << (i < 20000 ? "|\"first line\nquoted \"\"symbol\"\"|tail\"|" : "|short|")
+                << i + 1000000 << '\n';
+        }
+    });
+    CSVFormat format;
+    format.delimiter('|').header_row(0);
+#if CSV_ENABLE_THREADS
+    const bool threaded = GENERATE(false, true);
+    format.threading(threaded).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    format.chunk_size(internals::CSV_CHUNK_SIZE_DEFAULT);
+#endif
+    std::vector<ChunkIdentity> rows;
+    SECTION("Filename") {
+        rows = std::vector<ChunkIdentity>(CSVReader{filename, format});
+    }
+    SECTION("File stream") {
+        std::ifstream input(filename, std::ios::binary);
+        rows = std::vector<ChunkIdentity>(CSVReader{input, format});
+    }
+    REQUIRE(rows.size() == csv_test::explicit_errors::large_row_count);
+    int next = 0;
+    for (const auto& row : rows) {
+        if (row.id != next || row.quantity != next + 1000000) {
+            CAPTURE(next, row.id, row.quantity);
+            FAIL("Vector construction lost input order");
+        }
+        ++next;
+    }
+}
+#else
+static_assert(!std::is_constructible<std::vector<TypedTrade>, CSVReader&>::value,
+    "Use try_read_chunk when exceptions are disabled");
 #endif
 
 #ifdef CSV_HAS_REFLECTION
@@ -1217,6 +1292,17 @@ TEST_CASE("Typed iteration throws on malformed data instead of ending early", "[
 
             CSVRow ordinary;
             CHECK_FALSE(reader.try_read_row(ordinary, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+        });
+}
+
+TEST_CASE("Vector construction propagates conversion errors after the accepted prefix",
+    "[typed_reads][typed_vector]") {
+    for_bound_sources("price,ticker,quantity\n8.75,first,12\n16.25,second,invalid\n", CSVFormat(),
+        [](CSVReader& reader, CSVError& error) {
+            REQUIRE_THROWS_AS(std::vector<TypedTrade>(reader), std::runtime_error);
+            CHECK(reader.n_rows() == 1);
+            CHECK_FALSE(reader.try_has_next_row(error));
             CHECK(error.code == CSVErrorCode::ConversionFailed);
         });
 }
@@ -1418,6 +1504,10 @@ TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_
 TEST_CASE("Typed chunks reject mapped borrowed fields before consuming rows", "[typed_reads][typed_chunks]") {
     for_bound_sources("note,quantity\nfirst,12\nsecond,30\n", CSVFormat(),
         [](CSVReader& reader, CSVError& error) {
+#if CSV_EXCEPTIONS_ENABLED
+            REQUIRE_THROWS_AS(std::vector<TypedNote>(reader), std::invalid_argument);
+            CHECK(reader.n_rows() == 0);
+#endif
             std::vector<TypedNote> rows(1);
             CHECK_FALSE(reader.try_read_chunk(rows, 2, error));
             CHECK(error.code == CSVErrorCode::InvalidArgument);

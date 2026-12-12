@@ -10,7 +10,9 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <new>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -51,6 +53,11 @@ namespace csv {
      *  @endcode
      */
     class CSVReader {
+        template<class Record>
+        using CanCollectRecord = std::integral_constant<bool,
+            std::is_default_constructible<Record>::value &&
+            (std::is_move_constructible<Record>::value || std::is_copy_constructible<Record>::value)>;
+
     public:
         /**
          * An input iterator capable of handling large files.
@@ -448,6 +455,33 @@ namespace csv {
             return read;
         }
 
+        /** Collect the remaining mapped records in input order, consuming this reader.
+         *  The record must be default-constructible and movable or copyable.
+         *  Use owning strings for mapped text. As with read_chunk(), a failed read
+         *  throws and does not rewind the reader. At EOF the result is empty.
+         */
+        template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0,
+            csv::enable_if_t<CanCollectRecord<Record>::value, int> = 0>
+        explicit operator std::vector<Record>() {
+            std::vector<Record> out;
+            if (parser && !error_ && physical_record_ == 0) {
+                // Even non-consuming lookahead can have started a worker.
+                read_scheduler_.join();
+                const size_t hint = parser->record_capacity_hint(sizeof(Record));
+                if (hint && hint <= out.max_size()) {
+                    try {
+                        out.reserve(hint);
+                    } catch (const std::bad_alloc&) {
+                        // A short first sample can overestimate the final allocation.
+                        // Let normal vector growth report any actual allocation failure.
+                    }
+                }
+            }
+            // A result too large for the vector must fail instead of returning a prefix.
+            read_chunk(out, (std::numeric_limits<size_t>::max)());
+            return out;
+        }
+
         /** Read the first available row and return an iterator positioned on it. */
         iterator begin();
 
@@ -673,9 +707,8 @@ namespace csv {
 
             static bool collect_chunk(RecordBinding& binding, CSVReader& reader, void* destination,
                 size_t max_rows, CSVError& error) {
-                using CanCollect = std::integral_constant<bool, CSVBinding<T...>::view_count == 0 &&
-                    std::is_default_constructible<Row>::value &&
-                    (std::is_move_constructible<Row>::value || std::is_copy_constructible<Row>::value)>;
+                using CanCollect = std::integral_constant<bool,
+                    CSVBinding<T...>::view_count == 0 && CanCollectRecord<Row>::value>;
                 return static_cast<TypedRecordBinding&>(binding).collect(
                     reader, destination, max_rows, error, CanCollect{});
             }
