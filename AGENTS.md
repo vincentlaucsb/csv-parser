@@ -46,6 +46,8 @@ report both results. When measurements show a tradeoff, parallel throughput
 takes precedence. Quantify any serial regression and look for ways to recover
 it while preserving the parallel gain.
 
+Follow the [benchmark guidance](benchmarks/AGENTS.md) when measuring parser changes.
+
 Prefer a read path with fewer logical branches when it preserves behavior
 and adds no potentially expensive work elsewhere. Count work in the helpers
 and callers too, including allocations, copies, and synchronization. Keep
