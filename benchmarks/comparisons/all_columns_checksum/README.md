@@ -11,13 +11,13 @@ from the fixture generator's row values.
 
 | Reader | Median seconds | GB/s | Median peak MiB | Highest peak MiB |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 5.933 | 0.368 | 512.2 | 512.7 |
-| rust-csv, 1 thread | 6.581 | 0.332 | 6.3 | 6.4 |
-| csv-parser, 4 workers | 6.727 | 0.325 | 190.4 | 191.2 |
-| fast-cpp-csv-parser, 1 thread | 7.346 | 0.298 | 8.6 | 8.6 |
-| csv-parser, 1 thread | 11.835 | 0.185 | 70.3 | 70.5 |
-| Glaze, 1 thread | 15.051 | 0.145 | 2,090.6 | 2,090.6 |
-| rapidcsv, 1 thread | 25.215 | 0.087 | 8,689.1 | 8,689.2 |
+| csv-parser, 12 workers | 5.937 | 0.368 | 512.2 | 512.5 |
+| rust-csv, 1 thread | 6.378 | 0.343 | 6.3 | 6.3 |
+| csv-parser, 4 workers | 6.533 | 0.335 | 190.6 | 191.0 |
+| fast-cpp-csv-parser, 1 thread | 7.948 | 0.275 | 8.6 | 8.6 |
+| csv-parser, 1 thread | 11.650 | 0.188 | 70.4 | 70.5 |
+| Glaze, 1 thread | 15.499 | 0.141 | 2,090.6 | 2,090.6 |
+| rapidcsv, 1 thread | 26.736 | 0.082 | 8,689.1 | 8,689.2 |
 
 csv-parser uses `CSVRow::to_sv_range()` and hashes the decoded field views on
 the consumer thread. rust-csv reuses a single `ByteRecord`. fast-cpp-csv-parser
@@ -29,7 +29,7 @@ cells. All five compute the checksum without writing an output file.
 One full pass per configuration warmed the file cache. Each of nine measured
 rounds ran every configuration once in shuffled order on Windows 11 with a
 Core i5-12400 and 32 GB of RAM. A fresh process handled each pass.
-The input was on a WD40EZAZ HDD. The Release executable at `5dc4a6c9`
+The input was on a WD40EZAZ HDD. The Release executable at `41c64371`
 used MSVC 19.51 (C++23, AVX2) and rustc 1.95.0.
 Google Benchmark times file open, reading, decoding, hashing, and reader
 destruction. Throughput uses the input's 2,186,286,530 bytes

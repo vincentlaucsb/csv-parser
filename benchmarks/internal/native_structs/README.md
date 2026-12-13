@@ -179,3 +179,55 @@ $exe = "build/internal-bench/Release/csv_parser_multi_pass_bench.exe"
 & $exe '--benchmark_filter=BM_csv_parser_collect_trade(_chunk|_vector)?_8col/(1|2|4|8|12)/real_time$' `
     --benchmark_min_time=1x --benchmark_repetitions=7 --benchmark_enable_random_interleaving=true $file
 ```
+
+## First ordinary byte
+
+The DFA calls `parse_field()` only for an in-bounds byte classified as
+`NOT_SPECIAL`. Advancing once after saving the field start avoids checking
+that byte again on AVX2, SSE2, NEON and scalar. The reviewed loop and
+fingerprint stay intact. The scalar cleanup handles tails. Removing it in
+a separate GCC experiment hurt small files without consistent additional
+reader gains. The shared newline experiment was reverted before this study.
+
+[Paired samples, file hashes and checks](results/first_byte_msvc.json)
+cover two explicit-format comparisons on Windows 11, Core i5-12400,
+MSVC 19.51 x64 Release C++20 with threads. Each case used a warm cache and
+alternating execution order. We report the median of
+`100 × (baseline time / candidate time − 1)` across pairs. These results
+isolate the change. The [published comparison](../../comparisons/native_structs/README.md)
+uses a C++23 peer executable and different timing conditions.
+
+- Against `e00c9470`, 25M quoted records gave single-worker Trade gains of
+  4.00% on AVX2 and 4.06% on scalar (9/10 wins each). All-field checksum
+  improved 2.86% and 2.37%. The initial 12-worker AVX2 vehicle loss of
+  2.04% became a 1.08% gain over 20 more pairs. The old SSE2 path lost
+  2.71% on short numeric records (50 pairs). MSVC emitted a cursor store
+  before an out-of-line search that still scanned a full lane.
+- After shared mask traversal landed, `41c64371` versus `d395a857`
+  on 500K quoted records gave +1.84%, +0.53% and −1.90% for AVX2 Trade
+  at 1, 4 and 12 workers (20 pairs each). The 12-worker estimate warrants
+  caution. Only five speculative chunks ran, and the split was −0.09%
+  baseline-first versus −4.09% candidate-first. SSE2 numeric Trade was
+  inconclusive (+1.15%, 11/20 wins). Do not pool the two revisions.
+- With flags, input and a counting sink prepared before timing
+  `CSVScanner::parse_chunk`, AVX2 changed −0.81% on quoted input
+  (inconclusive) and +4.70% on multiline. Scalar gained 21.75% on the
+  short numeric scan. Every scan consumed the full input and counted
+  eight fields per record including the header. Disassembly confirmed
+  YMM masks, XMM masks and neither for the three builds respectively.
+  NEON throughput was not measured on this host.
+
+For the reader check, generate the standard profiles with
+[the generator](../../scripts/generate_8col_dataset.py) and use the same
+MSVC build in both worktrees. Use `/arch:AVX2` for AVX2, remove the
+automatic AVX2 options from generated Ninja files for SSE2, or configure
+`-DCSV_NO_SIMD=ON` for scalar. Run the existing collector once per process
+as below. It checks the complete vector after timing. Compare the row
+count, ordered checksum and speculative chunk count to the archive.
+
+```powershell
+python benchmarks/scripts/generate_8col_dataset.py quoted.csv --rows 500000 --profile quoted
+foreach ($workers in 1,4,12) {
+    & "$build/Release/csv_parser_collection_bench.exe" collect-vector quoted.csv $workers
+}
+```

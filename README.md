@@ -191,21 +191,21 @@ On modern consumer PCs, this is the fastest production-grade C++ library [as mea
 These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
 (6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
-![File to native structs. csv-parser with 12 workers leads at 657.6 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs. csv-parser with 12 workers leads at 688.5 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
 `std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
-![Checksum of all fields. csv-parser with 12 workers leads at 368.5 MB/s and uses 512.2 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
+![Checksum of all fields. csv-parser with 12 workers leads at 368.2 MB/s and uses 512.2 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
 
 Each reader hashes all 200 million decoded fields in the same file, in order.
 The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/comparisons/all_columns_checksum/README.md)
 
-![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,148 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,779 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.35 seconds (4.15 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+**0.30 seconds (4.78 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.
