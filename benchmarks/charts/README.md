@@ -22,6 +22,9 @@ For the structs chart, supply explicit direct-vector samples from
 Peer readers keep their `collect_trade_8col` cases. The renderer requires
 the vector samples so an old iterator report cannot silently replace them.
 
+The vehicle chart uses 16 measured rounds for a full rotation in both
+directions. The `--results` option also accepts older eight-round reports.
+
 The generator uses decimal MB/s if more than half the libraries in a chart
 have a best displayed throughput below 1 GB/s before rounding. Each library
 counts once, using its fastest displayed worker configuration. All other

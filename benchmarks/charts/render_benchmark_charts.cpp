@@ -278,12 +278,17 @@ Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
                 path_text(path) + ": invalid vehicle timing or duplicate run");
     }
 
+    // The current archive rotates all eight configurations in both directions.
+    // Earlier reports supplied with --results used eight passes.
+    const auto runs_per_reader = samples.at({"cpp", 1}).size();
+    require(runs_per_reader == 16 || (!require_all_peers && runs_per_reader == 8),
+            path_text(path) + ": unexpected vehicle ID repetition count");
     Rankings ranks;
     for (const auto& [engine, reader] : readers) {
         // Earlier comparison archives contain only csv-parser and rust-csv.
         if (!require_all_peers && samples.at(engine).empty() && engine.first != "cpp" && engine.first != "rust") continue;
-        const auto seconds = sample_median(samples.at(engine), 1, 8,
-            path_text(path) + ": expected eight vehicle ID aggregation runs per configuration");
+        const auto seconds = sample_median(samples.at(engine), 1, static_cast<std::int64_t>(runs_per_reader),
+            path_text(path) + ": missing or inconsistent vehicle ID aggregation runs");
         ranks.push_back(reader.row(static_cast<double>(bytes) / 1e9 / seconds));
     }
     return ranks;
@@ -383,9 +388,6 @@ int main(int argc, char** argv) try {
     // svgplot sizes ranked charts to fit the subtitle. A compact hardware line
     // leaves more of the README width for the labels and the measurements.
     constexpr auto quoted_subtitle =
-        "2.19 GB quoted CSV \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 990 EVO Plus NVMe"
-        " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
-    constexpr auto struct_subtitle =
         "2.19 GB quoted CSV \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD"
         " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     constexpr auto vehicle_subtitle =
@@ -395,7 +397,7 @@ int main(int argc, char** argv) try {
         auto ranks = struct_rankings(
             args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_vector.json" : args.results,
             args.zsv_results);
-        write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, struct_subtitle),
+        write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, quoted_subtitle),
                     args.output.empty() ? assets / "file-to-native-structs.svg" : args.output);
     }
     if (args.chart.empty() || args.chart == "checksum") {

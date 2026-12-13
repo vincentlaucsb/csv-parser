@@ -6,25 +6,26 @@ file size divided by median elapsed time in decimal MB/s.
 
 | Reader | Threads or parser workers | Median seconds | MB/s |
 |---|---:|---:|---:|
-| csv-parser | 12 | 0.482 | 3004.7 |
-| csv-parser | 4 | 0.646 | 2239.9 |
-| Glaze | 1 | 1.316 | 1100.6 |
-| csv-parser | 1 | 1.471 | 984.4 |
-| rust-csv | 1 | 1.672 | 865.8 |
-| fast-cpp-csv-parser | 1 | 1.772 | 817.3 |
-| libzsv compat | 1 | 3.971 | 364.7 |
-| rapidcsv | 1 | 6.335 | 228.6 |
+| csv-parser | 12 | 0.349 | 4148.2 |
+| csv-parser | 4 | 0.454 | 3190.2 |
+| csv-parser | 1 | 0.871 | 1662.7 |
+| Glaze | 1 | 1.203 | 1204.0 |
+| rust-csv | 1 | 1.551 | 933.5 |
+| fast-cpp-csv-parser | 1 | 1.634 | 886.2 |
+| libzsv compat | 1 | 3.587 | 403.6 |
+| rapidcsv | 1 | 5.802 | 249.6 |
 
 The file has **426,880 listings** and 26 columns. The minimum ID is
 7,207,408,119, the maximum is 7,317,101,084, and their sum is
 3,121,127,414,417,683. The runner checks all four aggregates against
 Python’s CSV reader after every pass. Each configuration gets one warmup
-and eight timed passes in rotating, reversed order, one process at a time.
+and 16 timed passes, one process at a time. Each reader ran twice in each
+position across eight rotations and their reverses.
 Timing covers opening the input, parsing and aggregating IDs, and releasing
-the reader. [All 64 samples](results/vehicle-id-aggregation.csv)
+the reader. [All 128 samples](results/vehicle-id-aggregation.csv)
 
 The Windows 11 host used an Intel Core i5-12400 and a WD40EZAZ SATA HDD.
-The csv-parser executable used MSVC 19.51 and C++20. The C++ adapters used
+The csv-parser executable at `5dc4a6c9` used MSVC 19.51 and C++20. The C++ adapters used
 MSVC 19.51 and C++23, and rust-csv 1.4.0 used rustc 1.95.0 in release mode.
 The 1,447,955,215-byte input has SHA-256
 `54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c`.
@@ -51,7 +52,7 @@ python benchmarks/shared/rust-csv/compare_rust_csv.py --vehicles-only --vehicles
   --cpp build/google-structs/Release/csv_parser_collection_bench.exe `
   --rust benchmarks/shared/rust-csv/target/release/rust-csv-bench.exe `
   --vehicle-peers build/google-structs/Release/csv_parser_multi_pass_bench.exe `
-  --vehicle-engines glaze rapidcsv zsv strasser --runs 8 --output build/vehicle-id-aggregation.csv
+  --vehicle-engines glaze rapidcsv zsv strasser --runs 16 --output build/vehicle-id-aggregation.csv
 ```
 
 ## Earlier standalone Rust comparison

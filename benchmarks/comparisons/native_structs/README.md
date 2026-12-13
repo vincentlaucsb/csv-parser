@@ -10,7 +10,9 @@ All five libraries read the same eight-column file. Each row retains an owned
 C++ fills a `std::vector<Trade>` and Rust a `Vec<Trade>`. csv-parser uses
 `std::vector<Trade>(reader)` with a comma delimiter and header row zero.
 The [C++20 desktop study](../../internal/native_structs/desktop.md) compares
-the iterator, chunk and direct collectors on the same inputs.
+the iterator, chunk and direct collectors on the same inputs. The
+[paired AVX2 study](../../internal/native_structs/README.md#windows-desktop-confirmation)
+isolates the effect of reusing SIMD masks.
 rust-csv uses Serde and runs in-process through a native
 library. Glaze maps the named fields using its metadata API and skips the
 other five. Its timed read includes loading the file into the buffer Glaze
@@ -29,7 +31,7 @@ its single-threaded compatibility engine, which passed verification.
 Its row callback resolves the
 three headers once, converts the numeric fields with `std::from_chars`,
 and copies the decoded note into the destination vector.
-The chart run used the library at `886cc48` on an i5-12400 with the file on
+The chart run used the library at `5dc4a6c9` on an i5-12400 with the file on
 a WD40EZAZ HDD. The Glaze-enabled executable used MSVC 19.51 in x64
 Release mode with AVX2 and C++23. The peer versions were
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
@@ -55,13 +57,13 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 3.095 | 0.706 | 0.649–0.828 | 8.5% |
-| csv-parser, 4 workers | 4.064 | 0.538 | 0.507–0.576 | 4.1% |
-| libzsv v1.4.4 compat, 1 thread | 6.601 | 0.331 | 0.306–0.361 | 4.7% |
-| rust-csv, 1 thread | 6.823 | 0.320 | 0.311–0.349 | 4.3% |
-| fast-cpp-csv-parser, 1 thread | 7.692 | 0.284 | 0.245–0.299 | 5.6% |
-| csv-parser, 1 thread | 7.797 | 0.280 | 0.271–0.298 | 2.9% |
-| Glaze, 1 thread | 8.264 | 0.265 | 0.254–0.284 | 3.6% |
+| csv-parser, 12 workers | 3.325 | 0.658 | 0.579–0.743 | 9.0% |
+| csv-parser, 4 workers | 4.346 | 0.503 | 0.481–0.533 | 2.9% |
+| libzsv v1.4.4 compat, 1 thread | 7.043 | 0.310 | 0.253–0.342 | 9.0% |
+| rust-csv, 1 thread | 7.667 | 0.285 | 0.273–0.308 | 3.7% |
+| csv-parser, 1 thread | 8.112 | 0.270 | 0.245–0.276 | 4.0% |
+| fast-cpp-csv-parser, 1 thread | 8.515 | 0.257 | 0.242–0.269 | 3.3% |
+| Glaze, 1 thread | 9.678 | 0.226 | 0.196–0.250 | 9.2% |
 
 The throughput CV is the sample standard deviation divided by the mean across
 the nine repetitions. Previous measurements used iterator collection.
@@ -97,7 +99,7 @@ For a shared build, put its DLL beside the benchmark executable or on
 
 ```powershell
 cmake -S benchmarks -B build/google-structs -A x64 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
-  "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" -DCSV_BENCH_FETCH_RAPIDCSV=OFF `
+  "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" -DCSV_BENCH_FETCH_RAPIDCSV=ON `
   -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
   "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary" -DCMAKE_BUILD_TYPE=Release
 cmake --build build/google-structs --config Release --target csv_parser_multi_pass_bench
