@@ -89,7 +89,8 @@ function Get-MultiPassCase {
 
     switch -Regex ($Name) {
         '^BM_csv_parser_(materialize|multi_pass)_' { return "comparisons/multi_pass" }
-        '^BM_csv_parser_collect_trade_chunk_'     { return "internal/native_structs" }
+        '^BM_csv_parser_collect_trade_vector_8col/' { return "comparisons/native_structs" }
+        '^BM_csv_parser_collect_(trade|csvrow)_'   { return "internal/native_structs" }
         '^BM_\w+_collect_trade_'                 { return "comparisons/native_structs" }
         '^BM_\w+_checksum_all_'                  { return "comparisons/all_columns_checksum" }
         '^benchmark_id/'                         { return "comparisons/vehicle_ids" }

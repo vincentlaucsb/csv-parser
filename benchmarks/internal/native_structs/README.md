@@ -1,5 +1,8 @@
 # Collecting mapped records and CSVRow objects into vectors
 
+The [Windows desktop study](desktop.md) compares the two estimators,
+checks the parallel results and measures direct collection against rust-csv.
+
 On the 2.186 GB quoted fixture, all three methods read all 25 million records
 into a single vector. Each element retains a decoded string, an integer and
 a double. The iterator case constructs the vector from move iterators over

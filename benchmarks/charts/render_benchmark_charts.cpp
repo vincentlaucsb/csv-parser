@@ -205,7 +205,9 @@ Rankings struct_rankings(const fs::path& path, const fs::path& zsv_path) {
             path_text(zsv_path) + ": libzsv and other results used different fixtures");
     Rankings ranks;
     for (const auto& reader : {rust, parser_readers[0], parser_readers[1], parser_readers[2], glaze, strasser}) {
-        ranks.push_back(reader.row(benchmark_throughput(report, reader.case_name("_collect_trade_8col"))));
+        const auto workload = std::string_view(reader.id) == "csv_parser"
+            ? "_collect_trade_vector_8col" : "_collect_trade_8col";
+        ranks.push_back(reader.row(benchmark_throughput(report, reader.case_name(workload))));
     }
     ranks.push_back(zsv.row(benchmark_throughput(zsv_report, zsv_case)));
     return ranks;
@@ -383,14 +385,17 @@ int main(int argc, char** argv) try {
     constexpr auto quoted_subtitle =
         "2.19 GB quoted CSV \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 990 EVO Plus NVMe"
         " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
+    constexpr auto struct_subtitle =
+        "2.19 GB quoted CSV \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD"
+        " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     constexpr auto vehicle_subtitle =
         "1.45 GB vehicles.csv \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD"
         " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
     if (args.chart.empty() || args.chart == "structs") {
         auto ranks = struct_rankings(
-            args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_per_worker.json" : args.results,
+            args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_vector.json" : args.results,
             args.zsv_results);
-        write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, quoted_subtitle),
+        write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, struct_subtitle),
                     args.output.empty() ? assets / "file-to-native-structs.svg" : args.output);
     }
     if (args.chart.empty() || args.chart == "checksum") {

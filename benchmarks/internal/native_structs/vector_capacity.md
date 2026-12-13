@@ -1,5 +1,8 @@
 # Vector capacity with inferred and explicit formats
 
+The [Windows desktop study](desktop.md) compares the two estimators,
+checks the parallel results and measures direct collection against rust-csv.
+
 Both `std::vector<Trade>(reader)` and `std::vector<csv::CSVRow>(reader)` reuse
 the winning delimiter's scan with the default `CSVFormat::guess_csv()`.
 This removes a second pass over the preview. Opening the reader still pays

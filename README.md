@@ -191,10 +191,11 @@ On modern consumer PCs, this is the fastest production-grade C++ library [as mea
 These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
 (6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
-![File to native structs. csv-parser with 12 workers leads at 531 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs. csv-parser with 12 workers leads at 706 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
-retaining a decoded string, an integer, and a double per row. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
+retaining a decoded string, an integer, and a double per row. csv-parser uses
+`std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
 ![Checksum of all fields. csv-parser with 12 workers leads at 391 MB/s and uses 513.3 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
 
