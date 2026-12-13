@@ -6,6 +6,7 @@
 
 #include "csv.hpp"
 #include "shared/file_guard.hpp"
+#include "shared/generated_file.hpp"
 
 using namespace csv;
 
@@ -76,6 +77,45 @@ TEST_CASE("PR #271 - CRLF split does not emit synthetic row", "[pr_271][parser_e
 
         CSVReader reader(cleanup.filename, format);
         validate_no_synthetic_row(reader, expected_first_field_len);
+    }
+}
+
+TEST_CASE("Bound reads keep quote state across SIMD blocks and source windows",
+    "[parser_edge_cases][simd]") {
+    static csv_test::GeneratedFile fixture("simd_custom_quotes.csv");
+    const auto& path = fixture.path([](std::ostream& out) {
+        out << "id|note|value\r\n";
+        for (size_t i = 0; i < 500000; ++i) {
+            // Vary where the embedded separator, CRLF and doubled quote land.
+            out << i << "|~" << std::string(i % 32, 'x')
+                << "|first\r\nsecond~~tail~|" << i + 1000000 << "\r\n";
+        }
+    });
+    CSVFormat format;
+    format.delimiter('|').quote('~').header_row(0).threading(false)
+        .chunk_size(internals::CSV_CHUNK_SIZE_FLOOR);
+    auto verify = [](CSVReader& reader) {
+        size_t id = 0, value = 0, count = 0;
+        std::string note;
+        auto binding = reader.bind_columns(id, note, value);
+        while (reader.read_row(binding)) {
+            if (id != count || value != count + 1000000 ||
+                note != std::string(count % 32, 'x') + "|first\r\nsecond~tail") {
+                CAPTURE(count, id, note, value);
+                FAIL("A delimiter or quote was skipped at a block boundary");
+            }
+            ++count;
+        }
+        CHECK(count == 500000);
+    };
+    SECTION("Memory-mapped file") {
+        CSVReader reader(path, format);
+        verify(reader);
+    }
+    SECTION("File stream") {
+        std::ifstream input(path, std::ios::binary);
+        CSVReader reader(input, format);
+        verify(reader);
     }
 }
 #endif

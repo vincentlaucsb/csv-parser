@@ -1,0 +1,149 @@
+{
+  "before": "886cc4870083ab1df6325076232bda22b6c504bd",
+  "after": "AVX2 mask reuse",
+  "platform": "Linux, Xeon Platinum 8573C, 9 vCPUs, GCC 14.2, C++20 -O3 -DNDEBUG -mavx2 -pthread, bundled fast_float",
+  "method": "Direct std::vector<Trade>, trade_collection_format(workers, true). One warmup per build and case. Ten pairs of fresh processes with alternating order, baseline first in the first measured pair. One file per process. Time collect_batch<Trade, true> with steady_clock. Verify count and ordered checksum after timing. Entries at the same index are paired.",
+  "fixtures": {
+    "clean": {
+      "rows": 500000,
+      "bytes": 28727508,
+      "sha256": "f91f0604487ddef349515ee92f07dd96cacc084ff173caee14f98fe6ef1b7a68",
+      "profile": "clean",
+      "row_shape": "standard",
+      "ordered_checksum": "15234474974798251526"
+    },
+    "quoted": {
+      "rows": 500000,
+      "bytes": 42478074,
+      "sha256": "405706da91a999946f0939baa80a8200998d7d60e24a85ab488daeb490acd46e",
+      "profile": "quoted",
+      "row_shape": "standard",
+      "ordered_checksum": "10712758959293607690"
+    },
+    "multiline": {
+      "rows": 500000,
+      "bytes": 43956291,
+      "sha256": "3d359827849a6b55d37d6b339779ce5cd2994a014a4e83abf7137e2ec85526df",
+      "profile": "multiline",
+      "row_shape": "standard",
+      "ordered_checksum": "5463031658906884423"
+    },
+    "wide": {
+      "rows": 125000,
+      "bytes": 44455750,
+      "sha256": "e749dd1ebe226092c28b23b62d2f468a47ebd96ac2acf0e94bd731b274df75ec",
+      "profile": "multiline",
+      "row_shape": "wide",
+      "ordered_checksum": "4689479179838258954"
+    }
+  },
+  "runs": [
+    {
+      "fixture": "clean",
+      "workers": 12,
+      "speculative_chunks": 3,
+      "before_ms": [189.959, 92.5137, 174.514, 234.724, 83.4879, 68.2247, 266.758, 214.708, 288.798, 117.299],
+      "after_ms": [69.1499, 178.024, 115.207, 301.845, 258.475, 252.625, 287.888, 118.528, 249.555, 111.881]
+    },
+    {
+      "fixture": "clean",
+      "workers": 4,
+      "speculative_chunks": 3,
+      "before_ms": [104.734, 128.026, 81.6178, 115.316, 214.365, 70.8087, 72.1303, 69.8472, 68.6338, 81.4676],
+      "after_ms": [68.8007, 219.538, 142.32, 317.976, 81.435, 105.545, 190.778, 88.9224, 135.358, 137.463]
+    },
+    {
+      "fixture": "wide",
+      "workers": 4,
+      "speculative_chunks": 4,
+      "before_ms": [35.2913, 45.1274, 40.1114, 46.6919, 37.4606, 40.0762, 39.4014, 39.0114, 43.5527, 43.1824],
+      "after_ms": [34.3439, 35.8977, 34.0036, 40.1974, 42.2747, 37.4996, 35.6302, 32.9514, 36.3658, 34.8364]
+    },
+    {
+      "fixture": "clean",
+      "workers": 1,
+      "speculative_chunks": 0,
+      "before_ms": [78.0459, 83.5815, 145.547, 79.7598, 86.5405, 86.9687, 93.6437, 81.0846, 91.6088, 83.2568],
+      "after_ms": [85.7766, 80.9944, 79.3429, 81.06, 82.4215, 84.2517, 116.502, 86.8885, 86.7867, 81.5713]
+    },
+    {
+      "fixture": "multiline",
+      "workers": 1,
+      "speculative_chunks": 0,
+      "before_ms": [119.954, 129.566, 135.263, 114.8, 141.047, 174.08, 117.636, 115.491, 137.28, 117.214],
+      "after_ms": [122.723, 109.811, 119.412, 122.686, 111.354, 116.89, 108.057, 109.392, 121.294, 112.373]
+    },
+    {
+      "fixture": "quoted",
+      "workers": 1,
+      "speculative_chunks": 0,
+      "before_ms": [151.825, 124.036, 123.159, 174.734, 213.042, 123.865, 119.229, 117.813, 129.421, 119.842],
+      "after_ms": [119.927, 116.345, 119.591, 120.448, 130.195, 130.044, 113.447, 178.66, 124.585, 119.048]
+    },
+    {
+      "fixture": "wide",
+      "workers": 1,
+      "speculative_chunks": 0,
+      "before_ms": [66.9828, 68.6915, 66.2296, 64.6385, 66.9854, 76.0903, 73.8157, 71.1043, 69.9591, 66.9449],
+      "after_ms": [54.4793, 58.1052, 51.6143, 53.0095, 53.1557, 54.7241, 54.4065, 52.8484, 52.6101, 57.1047]
+    },
+    {
+      "fixture": "multiline",
+      "workers": 4,
+      "speculative_chunks": 4,
+      "before_ms": [114.944, 117.185, 113.356, 110.863, 102.077, 104.699, 104.478, 107.772, 113.965, 106.959],
+      "after_ms": [92.7351, 137.434, 107.995, 112.834, 117.878, 113.173, 103.041, 151.679, 126.483, 121.092]
+    },
+    {
+      "fixture": "multiline",
+      "workers": 12,
+      "speculative_chunks": 5,
+      "before_ms": [122.918, 104.662, 129.676, 97.9954, 96.6521, 121.867, 99.2745, 106.622, 88.2065, 106.226],
+      "after_ms": [89.5417, 97.6445, 98.3219, 97.4952, 94.3226, 135.262, 108.788, 99.059, 159.714, 111.31]
+    },
+    {
+      "fixture": "wide",
+      "workers": 12,
+      "speculative_chunks": 5,
+      "before_ms": [35.3234, 36.4312, 37.462, 37.7167, 32.5051, 31.992, 32.7848, 45.7608, 37.7028, 45.3597],
+      "after_ms": [30.6135, 24.6962, 32.788, 30.8385, 31.8304, 29.5014, 32.1038, 41.4742, 26.952, 31.686]
+    },
+    {
+      "fixture": "quoted",
+      "workers": 12,
+      "speculative_chunks": 5,
+      "before_ms": [61.0817, 86.0941, 124.101, 74.7763, 107.82, 80.5265, 72.2767, 89.832, 95.0695, 84.2822],
+      "after_ms": [76.6393, 77.1426, 139.839, 208.028, 71.175, 66.4509, 70.0678, 81.1816, 82.7111, 84.846]
+    },
+    {
+      "fixture": "quoted",
+      "workers": 4,
+      "speculative_chunks": 4,
+      "before_ms": [117.596, 90.881, 83.6734, 90.3292, 96.1998, 94.1755, 145.39, 78.5275, 78.0455, 83.4696],
+      "after_ms": [90.6303, 83.4993, 79.727, 102.704, 106.418, 155.478, 83.6887, 74.7566, 76.023, 81.0969]
+    }
+  ],
+  "follow_up": {
+    "method": "Separate rerun of the three negative pairs of input and worker count from the initial sweep. Sixteen measured pairs per case after one warmup per build, alternating build order. Randomize the order of the three cases within each round.",
+    "runs": [
+      {
+        "fixture": "clean",
+        "workers": 4,
+        "before_ms": [75.6723, 73.0138, 79.1954, 60.1531, 49.9072, 68.3712, 69.0867, 77.231, 77.8522, 67.7391, 65.8316, 61.1741, 70.8058, 96.7245, 77.2389, 69.9099],
+        "after_ms": [75.4718, 68.9131, 75.5409, 63.8923, 67.2819, 78.9221, 75.7683, 66.3187, 160.65, 68.6456, 123.892, 91.1734, 58.9162, 73.7443, 75.4088, 64.4242]
+      },
+      {
+        "fixture": "clean",
+        "workers": 12,
+        "before_ms": [52.3734, 74.5872, 67.0488, 72.5073, 81.45, 71.0132, 65.0365, 66.5349, 81.9215, 63.2538, 86.1885, 67.5306, 65.2852, 67.8369, 118.359, 80.1287],
+        "after_ms": [63.2216, 67.7753, 106.288, 79.9179, 70.4645, 67.7711, 64.2328, 62.5236, 67.8733, 139.026, 74.9095, 96.3043, 178.145, 67.0922, 100.947, 78.0409]
+      },
+      {
+        "fixture": "multiline",
+        "workers": 4,
+        "before_ms": [109.815, 126.654, 112.999, 114.027, 109.928, 106.627, 106.942, 146.664, 113.992, 104.084, 116.069, 147.586, 178.127, 118.808, 246.273, 154.696],
+        "after_ms": [145.02, 102.697, 105.608, 114.387, 157.329, 106.648, 118.921, 135.118, 112.677, 110.388, 113.086, 109.189, 109.223, 109.804, 138.639, 127.726]
+      }
+    ]
+  }
+}

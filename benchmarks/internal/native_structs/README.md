@@ -13,6 +13,49 @@ None of the cases receives the known row count. Timing includes file open,
 capacity estimation and reader teardown. Vector destruction and
 the independent ordered checksum are outside the timed region.
 
+## AVX2 mask reuse
+
+The reader now saves both the structural mask and the quote mask from each
+32-byte block. We compared direct `std::vector<Trade>` collection against
+[886cc48](https://github.com/vincentlaucsb/csv-parser/commit/886cc4870083ab1df6325076232bda22b6c504bd),
+which already uses the capacity estimator and the original AVX2 skip. The
+subsequent desktop and test changes through `99f97f8` left those parser
+sources unchanged. The Windows desktop results above predate mask reuse.
+
+Each cell reports the median paired throughput change across ten pairs.
+Positive values favor mask reuse. All ordered Trade checksums matched.
+
+| Input | Rows | 1 worker | 4 workers | 12 workers |
+| --- | ---: | ---: | ---: | ---: |
+| Clean | 500,000 | +2.6% | −41.2% | −1.2% |
+| Quoted | 500,000 | +4.5% | +3.9% | +6.9% |
+| Multiline | 500,000 | +11.0% | −8.7% | +1.5% |
+| Wide multiline | 125,000 | +27.2% | +17.1% | +14.8% |
+
+The four-worker clean result stood out. Individual reads ranged from
+69 to 318 ms. A separate 16-pair check interleaved the three cases that
+slowed down. The paired change on clean was −0.5% at four workers
+(8 of 16 faster) and +2.0% at twelve (10 of 16 faster). Multiline at four
+workers changed by +4.8% (10 of 16 faster). The large initial drop did
+not repeat. Wide multiline reads showed the most consistent improvement.
+
+The [individual wall times, file hashes and checksums](results/simd_masks.json)
+include the initial sweep and the separate rerun. GCC 14.2 on Linux with
+`-O3 -DNDEBUG -mavx2`, C++20, bundled fast_float, 9 vCPUs and a Xeon Platinum
+8573C. Twelve workers oversubscribe this VM. The clean file split into just
+three speculative chunks with either four or twelve workers.
+
+To repeat the comparison, use the eight-column generator with the listed
+profiles and standard rows, except for `--profile multiline --row-shape wide`
+in the last case. In each fresh process, construct the format with
+`trade_collection_format(workers, true)` and time only
+`collect_batch<Trade, true>(path, format, workers, &chunks)` with
+`steady_clock`. This includes format inference, open and reader teardown.
+Verify the result and destroy the vector outside timing. Warm both builds
+once for each case. Alternate which build goes first in each pair and take
+the median of `100 × (before_ms / after_ms − 1)`. The Google Benchmark
+equivalent for the collection path is `BM_csv_parser_collect_trade_vector_guess_8col`.
+
 ## Direct vector construction
 
 For the current capacity estimator, see the [guessed and explicit format

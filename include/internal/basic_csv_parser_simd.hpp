@@ -2,8 +2,8 @@
 /** @file
  *  @brief SIMD-accelerated skip for runs of non-special CSV bytes.
  *
- *  Conservative design: any byte that could be the delimiter, quote character,
- *  \n, or \r causes an early return.
+ *  The stateless skip stops at any CSV sentinel. The cached AVX2 reader
+ *  can select just the quote bits while scanning quoted content.
  *
  *  Uses 4x cmpeq rather than a lookup-table shuffle because CSV has only four
  *  sentinel characters. vpshufb (shuffle) truncates index bytes to their low
@@ -82,17 +82,64 @@ namespace csv {
         static_assert(sizeof(SentinelVecs) == 128, "SentinelVecs layout must stay ISA-independent.");
         static_assert(alignof(SentinelVecs) <= alignof(void*), "SentinelVecs must not require over-aligned allocation.");
 
-        // Free function — easy to unit test independently of CSVParserCore.
-        //
-        // SIMD-only fast-forward: skips pos forward past any bytes that are
-        // definitely not one of the four CSV sentinel characters. Stops as
-        // soon as a sentinel byte is found OR fewer bytes remain than one
-        // SIMD lane. The caller is responsible for the scalar tail loop.
-        //
-        // State-agnostic by design: stops conservatively at any sentinel byte
-        // regardless of quote_escape. Inside a quoted field, delimiter and
-        // newline bytes are NOT_SPECIAL under compound_parse_flag, so the
-        // outer DFA loop re-enters parse_field immediately at zero cost.
+        // Scanner layout must agree across translation units, including those
+        // compiled without AVX2. Only block_end is needed to invalidate a block.
+        struct StructuralMasks {
+            size_t block_end = 0;
+            std::uint32_t special = 0;
+            std::uint32_t quotes = 0;
+        };
+
+#if defined(CSV_SIMD_AVX2)
+        // Each bit represents one input byte, least significant bit first.
+        // The caller must have a full 32-byte block starting at pos.
+        CSV_FORCE_INLINE StructuralMasks classify_csv_block(
+            const char* data, size_t pos, const SentinelVecs& sentinels
+        ) noexcept {
+            const auto bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + pos));
+            const auto matches = [bytes](const std::array<char, 32>& sentinel) {
+                return _mm256_cmpeq_epi8(bytes,
+                    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sentinel.data())));
+            };
+            const auto quotes = matches(sentinels.v_quote);
+            const auto special = _mm256_or_si256(
+                _mm256_or_si256(quotes, matches(sentinels.v_delim)),
+                _mm256_or_si256(matches(sentinels.v_cr), matches(sentinels.v_lf)));
+
+            StructuralMasks result;
+            result.block_end = pos + 32;
+            result.special = static_cast<std::uint32_t>(_mm256_movemask_epi8(special));
+            result.quotes = static_cast<std::uint32_t>(_mm256_movemask_epi8(quotes));
+            return result;
+        }
+
+        // Reuse only the block containing pos in one immutable chunk with fixed sentinels.
+        // Reset block_end to zero before a new chunk. The DFA owns all quote
+        // transitions and may advance over multiple bytes between calls.
+        CSV_FORCE_INLINE size_t find_next_non_special(
+            csv::string_view data, size_t pos, const SentinelVecs& sentinels,
+            bool quoted, StructuralMasks& masks
+        ) noexcept {
+            if (pos >= data.size()) return pos;
+            if (pos < masks.block_end && masks.block_end - pos <= 32) {
+                const size_t offset = pos - (masks.block_end - 32);
+                const std::uint32_t remaining = (quoted ? masks.quotes : masks.special) >> offset;
+                if (remaining) return pos + CSV_TZCNT32(remaining);
+                pos = masks.block_end;
+            }
+
+            while (data.size() - pos >= 32) {
+                masks = classify_csv_block(data.data(), pos, sentinels);
+                const std::uint32_t mask = quoted ? masks.quotes : masks.special;
+                if (mask) return pos + CSV_TZCNT32(mask);
+                pos = masks.block_end;
+            }
+            return pos; // The caller handles the sub-lane tail.
+        }
+#endif
+
+        // The writer and uncached readers stop at every sentinel. The caller
+        // handles the tail and any sentinel that is ordinary text in context.
         inline size_t find_next_non_special(
             csv::string_view data,
             size_t pos,
@@ -100,23 +147,8 @@ namespace csv {
         ) noexcept
         {
 #if defined(CSV_SIMD_AVX2)
-            const __m256i v_delim = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sentinels.v_delim.data()));
-            const __m256i v_quote = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sentinels.v_quote.data()));
-            const __m256i v_lf    = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sentinels.v_lf.data()));
-            const __m256i v_cr    = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sentinels.v_cr.data()));
-
-            while (pos + 32 <= data.size()) {
-                __m256i bytes   = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data.data() + pos));
-                __m256i special = _mm256_cmpeq_epi8(bytes, v_delim);
-                special         = _mm256_or_si256(special, _mm256_cmpeq_epi8(bytes, v_quote));
-                special         = _mm256_or_si256(special, _mm256_cmpeq_epi8(bytes, v_lf));
-                special         = _mm256_or_si256(special, _mm256_cmpeq_epi8(bytes, v_cr));
-                int mask        = _mm256_movemask_epi8(special);
-
-                if (mask != 0)
-                    return pos + CSV_TZCNT32(static_cast<unsigned>(mask));
-                pos += 32;
-            }
+            StructuralMasks masks;
+            return find_next_non_special(data, pos, sentinels, false, masks);
 #elif defined(CSV_SIMD_SSE2)
             const __m128i v_delim = _mm_loadu_si128(reinterpret_cast<const __m128i*>(sentinels.v_delim.data()));
             const __m128i v_quote = _mm_loadu_si128(reinterpret_cast<const __m128i*>(sentinels.v_quote.data()));

@@ -507,6 +507,7 @@ namespace csv {
 
             /** Precomputed SIMD broadcast vectors for find_next_non_special. */
             SentinelVecs simd_sentinels_;
+            StructuralMasks structural_masks_;
 
             /** An array where the (i + 128)th slot gives the ParseFlags for ASCII character i. */
             ParseFlagMap parse_flags_;
@@ -686,7 +687,10 @@ namespace csv {
                 if (field_start_ == UNINITIALIZED_FIELD)
                     field_start_ = data_pos_ - row_start_;
 
-#if !defined(CSV_NO_SIMD)
+#if defined(CSV_SIMD_AVX2)
+                data_pos_ = find_next_non_special(in, data_pos_, simd_sentinels_,
+                    quote_escape_, structural_masks_);
+#elif !defined(CSV_NO_SIMD)
                 data_pos_ = find_next_non_special(in, data_pos_, this->simd_sentinels_);
 #endif
 
@@ -751,6 +755,9 @@ namespace csv {
             ) {
                 this->bytes_ = chunk;
                 this->data_pos_ = 0;
+                // A new window may reuse the same allocation. resume_prefix()
+                // stays in the current window and can keep its remaining bits.
+                this->structural_masks_.block_end = 0;
                 this->row_start_ = 0;
                 this->field_count_ = 0;
                 this->field_start_ = UNINITIALIZED_FIELD;
