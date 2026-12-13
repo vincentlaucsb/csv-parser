@@ -15,4 +15,11 @@ target_include_directories(csv_module PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
+target_link_libraries(csv_module PUBLIC csv)
+
 add_library(csv::module ALIAS csv_module)
+
+add_executable(csv_module_smoke
+    ${PROJECT_SOURCE_DIR}/tests/compatibility/modules/smoke.cpp
+)
+target_link_libraries(csv_module_smoke PRIVATE csv::module)

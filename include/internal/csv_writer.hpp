@@ -190,7 +190,7 @@ namespace internals {
 }
 
 /** Sets how many places after the decimal will be written for floating point numbers. */
-inline static void set_decimal_places(int precision) {
+inline void set_decimal_places(int precision) {
     internals::DECIMAL_PLACES = precision;
 }
 
