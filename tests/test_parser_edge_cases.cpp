@@ -80,6 +80,57 @@ TEST_CASE("PR #271 - CRLF split does not emit synthetic row", "[pr_271][parser_e
     }
 }
 
+TEST_CASE("Ordinary field runs stop at the next separator or EOF",
+    "[parser_edge_cases][first_byte]") {
+    const auto length = GENERATE(1, 15, 16, 17, 31, 32, 33);
+    const auto quoted = GENERATE(false, true);
+    const std::string first(length, 'x');
+    const std::string raw = first + "|a||b";
+    const std::string last = quoted ? " c |~d~~e\nf~|g|h" : " c |\"|g|h";
+    // Include a single short record with no terminator for the scalar tail.
+    const auto short_input = GENERATE(false, true);
+    const std::string input = short_input ? raw : raw + "\r\n" + last;
+    CSVFormat format;
+    format.no_header().delimiter('|').trim({ ' ' }).threading(false);
+    if (quoted) format.quote('~');
+    else format.quote(false);
+
+    auto verify = [&](CSVReader& reader) {
+        CSVRow row;
+        REQUIRE(reader.read_row(row));
+        CHECK(row.byte_offset() == 0);
+        CHECK(row.raw_str() == raw);
+        REQUIRE(row.size() == 4);
+        CHECK(row[0].get_sv().size() == static_cast<size_t>(length));
+        CHECK(row[0].get_sv() == first);
+        CHECK(row[1] == "a");
+        CHECK(row[2].get_sv().size() == 0);
+        CHECK(row[3] == "b");
+        if (!short_input) {
+            REQUIRE(reader.read_row(row));
+            CHECK(row.byte_offset() == raw.size() + 2);
+            CHECK(row.raw_str() == last);
+            REQUIRE(row.size() == 4);
+            CHECK(row[0] == "c");
+            CHECK(row[1] == (quoted ? "d~e\nf" : "\""));
+            CHECK(row[2] == "g");
+            CHECK(row[3] == "h");
+        }
+        CHECK_FALSE(reader.read_row(row));
+    };
+    SECTION("stream") {
+        std::istringstream source(input);
+        CSVReader reader(source, format);
+        verify(reader);
+    }
+    SECTION("mmap") {
+        FileGuard file("./tests/data/tmp_first_byte.csv");
+        { std::ofstream out(file.filename, std::ios::binary); out << input; }
+        CSVReader reader(file.filename, format);
+        verify(reader);
+    }
+}
+
 TEST_CASE("Bound reads keep quote state across SIMD blocks and source windows",
     "[parser_edge_cases][simd]") {
     static csv_test::GeneratedFile fixture("simd_custom_quotes.csv");

@@ -687,6 +687,9 @@ namespace csv {
                 if (field_start_ == UNINITIALIZED_FIELD)
                     field_start_ = data_pos_ - row_start_;
 
+                // The DFA already classified this byte as NOT_SPECIAL.
+                ++data_pos_;
+
 #if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
                 data_pos_ = find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
