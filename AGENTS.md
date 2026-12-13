@@ -22,21 +22,22 @@ This guard exists to prevent stale-in-repo amalgamated headers and to force use 
 
 ## Protected parser DFA loop
 
-Preserve the byte-scanning loop and its `switch (compound_parse_flag(...))` in
-`include/internal/parser/core.hpp`. Its case bodies, ordering, fallthrough,
-lookahead, and cursor advances have been tested for correctness and throughput.
-Keep field and record output behind the existing compile-time policy boundary
-introduced to decouple the scanner from `CSVRow`.
+Change the byte-scanning loop and its `switch (compound_parse_flag(...))` in
+`include/internal/parser/core.hpp` only when the user's request explicitly
+includes changing the DFA. This permits intentional core parser upgrades,
+including performance optimizations, as well as bug fixes. A general request
+to speed up, refactor or clean up the parser leaves the DFA untouched. Apply
+the same scope to delegated work and code review.
 
-Change the loop only to fix a demonstrated parser bug. Add a regression test
-that fails on the old loop, keep the fix local to the failing transition, and
-compare single-threaded and speculative read throughput. Feature work,
-optimization, cleanup, deduplication, and method-length requests all work
-around this loop. In particular, keep the transitions in the switch even
-when a general style rule would suggest extracting handlers. This rule also
-applies to delegated work and code review. The `csv_parser_dfa_loop` CTest
-checks the loop against its reviewed source. Update its fingerprint only
-alongside the bug fix and its regression test.
+For an intentional DFA change, review the affected case bodies, ordering,
+fallthrough, lookahead and cursor advances. Keep field and record output
+behind the compile-time policy boundary. Test the affected transitions and
+compare single-threaded and speculative read throughput. For a bug fix, add
+a regression test that fails on the old loop and keep the fix local.
+
+The `csv_parser_dfa_loop` CTest checks the loop against its reviewed source.
+Update its fingerprint only alongside an intentional, tested DFA change.
+Restore incidental edits if the request did not include changing the DFA.
 
 ## Read performance priorities
 
