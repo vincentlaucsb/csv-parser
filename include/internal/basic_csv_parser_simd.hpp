@@ -148,7 +148,7 @@ namespace csv {
         {
 #if defined(CSV_SIMD_AVX2)
             StructuralMasks masks;
-            return find_next_non_special(data, pos, sentinels, false, masks);
+            pos = find_next_non_special(data, pos, sentinels, false, masks);
 #elif defined(CSV_SIMD_SSE2)
             const __m128i v_delim = _mm_loadu_si128(reinterpret_cast<const __m128i*>(sentinels.v_delim.data()));
             const __m128i v_quote = _mm_loadu_si128(reinterpret_cast<const __m128i*>(sentinels.v_quote.data()));
