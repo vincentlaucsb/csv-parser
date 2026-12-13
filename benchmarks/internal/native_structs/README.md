@@ -56,6 +56,57 @@ once for each case. Alternate which build goes first in each pair and take
 the median of `100 × (before_ms / after_ms − 1)`. The Google Benchmark
 equivalent for the collection path is `BM_csv_parser_collect_trade_vector_guess_8col`.
 
+### Windows desktop confirmation
+
+**Keep AVX2 mask reuse.** The largest gain came from aggregating the vehicle
+ID column. The 12-worker run improved by 23.4% and won nine of
+ten pairs. On quoted input, explicit vector construction and hashing all
+fields improved at every worker count. The two small losses on clean
+input did not repeat.
+
+These are median paired throughput changes from `99f97f80` to `30794052`
+on Windows 11, i5-12400, MSVC 19.51 x64 Release, C++20, AVX2 and threads
+enabled. Both builds used the same benchmark sources and bundled fast_float.
+
+| Workload | Rows | 1 worker | 4 workers | 12 workers |
+| --- | ---: | ---: | ---: | ---: |
+| Clean, guessed Trade | 500,000 | +6.0% | −1.9% | −0.7% |
+| Quoted, guessed Trade | 500,000 | +5.8% | +5.6% | +4.3% |
+| Multiline, guessed Trade | 500,000 | +7.8% | +3.9% | +1.3% |
+| Wide multiline, guessed Trade | 125,000 | +20.2% | +11.6% | +12.7% |
+| Quoted, explicit Trade | 2,500,000 | +8.0% | +7.5% | +2.7% |
+| Quoted, all-field checksum | 2,500,000 | +4.2% | +11.9% | +4.0% |
+| Vehicle IDs | 426,880 | +65.0% | +47.9% | +23.4% |
+
+A separate ten-pair check used the full 25M quoted fixture. Explicit
+Trade collection improved **5.25%, 2.11% and 1.47%** at one, four and
+twelve workers, winning 10, 7 and 9 pairs respectively. Both builds
+reserved 27,674,512 slots. The 12-worker all-field checksum improved
+**4.74%** and won nine pairs. The [README chart run](../../comparisons/native_structs/README.md)
+used a separate C++23 build with peer readers. Its 12-worker throughput
+fell from 706 to 658 MB/s across sessions, but all four peers also
+slowed down. Use the paired runs to assess the effect of mask reuse.
+
+The 500K clean file used just three speculative chunks. In 12 new pairs
+at four and twelve workers the changes were +1.9% and +6.5%, with eight
+wins each. On 2.5M clean rows the changes at one, four and twelve workers
+were +4.3%, +1.1% and +1.7%. The parallel results changed sign by build
+order, so treat them as inconclusive. On 2.5M multiline rows, the respective
+gains were +7.3%, +5.4% and +6.9%, each winning ten of twelve pairs.
+
+[Paired samples and verification data](results/simd_masks_msvc.json)
+include input hashes, individual times, capacities and chunk counts where
+available. Use the [desktop build](desktop.md#reproduction-and-data) at
+the two commits above. Follow the guessed Trade method above, passing
+`false` to `trade_collection_format` for the explicit case. For the other
+workloads run `BM_csv_parser_checksum_all_8col/<workers>/real_time` once
+per process and `csv_parser_collection_bench id vehicles.csv <workers>`.
+Warm each build once per case. Shuffle cases each round and alternate
+build order within each case for ten pairs. The clean and multiline
+confirmation used twelve pairs, and the 25M check used ten.
+All ordered digests and ID aggregates matched. Trade capacities and
+speculative chunk counts agreed across builds.
+
 ## Direct vector construction
 
 For the current capacity estimator, see the [guessed and explicit format
