@@ -687,11 +687,9 @@ namespace csv {
                 if (field_start_ == UNINITIALIZED_FIELD)
                     field_start_ = data_pos_ - row_start_;
 
-#if defined(CSV_SIMD_AVX2)
+#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
                 data_pos_ = find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
-#elif !defined(CSV_NO_SIMD)
-                data_pos_ = find_next_non_special(in, data_pos_, this->simd_sentinels_);
 #endif
 
                 while (data_pos_ < in.size() && compound_parse_flag(in[data_pos_]) == ParseFlags::NOT_SPECIAL)
