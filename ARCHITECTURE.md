@@ -11,7 +11,7 @@ Subsystem deep-dive:
 Operational/testing guidance:
 - [AGENTS.md](AGENTS.md), including [README and tested Doxygen example guidance](AGENTS.md#readme-guidance)
 - [Coverage review before merge](CODECOV_AGENTS.md#before-recommending-merge)
-- tests/AGENTS.md
+- [Test organization](tests/AGENTS.md#test-organization) — feature folders, fixtures and CMake registration
 - include/external/AGENTS.md — upstream-first rule for the vendored header
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation
 

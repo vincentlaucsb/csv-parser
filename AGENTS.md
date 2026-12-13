@@ -117,7 +117,9 @@ operations usable in both modes; guard throwing conveniences with `CSV_EXCEPTION
 Do not introduce abort-based substitutes for recoverable CSV errors. Test both real
 exception-enabled and compiler-disabled builds, including DataFrame and writing.
 
-See `tests/AGENTS.md` for test strategy, checklist, and conventions.
+Group related test files under `tests/<feature>/` when adding a suite or splitting
+a large translation unit. Keep fixtures used only by that group beside its tests.
+See [test organization](tests/AGENTS.md#test-organization) for the pattern.
 
 ### Rules for Coding
 Keep `CSVError` lightweight: it is created and cleared throughout ordinary reading,

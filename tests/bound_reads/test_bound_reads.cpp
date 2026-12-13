@@ -1,0 +1,547 @@
+#include "fixtures.hpp"
+#include "internal/parser/mmap.hpp"
+#include "internal/parser/stream.hpp"
+
+#include <limits>
+
+using namespace csv;
+using csv_test::bound_reads::for_bound_sources;
+
+namespace {
+    void check_inferred_bindings(CSVReader& reader, CSVError& error) {
+        int id = 0;
+        double price = 0;
+        std::string note;
+        auto named = reader.try_bind_columns(error, column("price", price), column("note", note));
+        REQUIRE_FALSE(error);
+#if CSV_EXCEPTIONS_ENABLED
+        auto first = reader.bind_columns(price, id);
+        auto sparse = reader.bind_columns(column(2, note), column(1, id));
+#else
+        auto first = reader.try_bind_columns(error, price, id);
+        REQUIRE_FALSE(error);
+        auto sparse = reader.try_bind_columns(error, column(2, note), column(1, id));
+        REQUIRE_FALSE(error);
+#endif
+
+        REQUIRE(reader.try_read_row(named, error));
+        CHECK(price == 1.25);
+        CHECK(note == "line\nwith a \"quote\", and comma");
+
+        CSVRow row;
+        REQUIRE(reader.try_read_row(row, error));
+        CHECK(row.try_field("ID", error).get_sv() == "22");
+        CHECK(row.try_field("Note", error).get_sv() == "two");
+
+        REQUIRE(reader.try_read_row(first, error));
+        CHECK(price == 3.75);
+        CHECK(id == 33);
+        REQUIRE(reader.try_read_row(sparse, error));
+        CHECK(id == 44);
+        CHECK(note == "four");
+
+#if CSV_EXCEPTIONS_ENABLED
+        auto throwing = reader.bind_columns(column("Price", price), column(1, id));
+        REQUIRE(reader.read_row(throwing));
+#else
+        REQUIRE(reader.try_read_row(named, error));
+#endif
+        CHECK(price == 5.25);
+        CHECK_FALSE(reader.try_read_row(first, error));
+        CHECK_FALSE(error);
+        CHECK_FALSE(reader.try_read_row(row, error));
+        CHECK_FALSE(error);
+    }
+
+    void check_view_transaction(CSVReader& reader, CSVError& error) {
+        csv::string_view note;
+        int count = -1;
+        auto binding = reader.try_bind_columns(error, note, count);
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        REQUIRE(note == "a\"b");
+        const auto original = note;
+        auto moved_binding = std::move(binding);
+        CSVReader moved_reader(std::move(reader));
+
+        std::istringstream other_input("note,count\nother,17\n");
+        auto other = CSVReader::try_open(other_input, error);
+        REQUIRE(other);
+        CHECK_FALSE(other->try_read_row(moved_binding, error));
+        CHECK(error.code == CSVErrorCode::InvalidArgument);
+        CSVRow ordinary;
+        REQUIRE(other->try_read_row(ordinary, error));
+        CHECK(ordinary.try_field(0, error).get_sv() == "other");
+
+        CHECK_FALSE(moved_reader.try_read_row(moved_binding, error));
+        CHECK(error.code == CSVErrorCode::ConversionFailed);
+        CHECK(error.message().find("Record 2, column 1") != std::string::npos);
+        CHECK(count == 27);
+        CHECK(note == "a\"b");
+        CHECK(original == note);
+        CHECK_FALSE(moved_reader.try_read_row(ordinary, error));
+        CHECK(error.code == CSVErrorCode::ConversionFailed);
+    }
+}
+
+TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bound_reads]") {
+    auto format = CSVFormat::guess_csv();
+    format.column_names_policy(ColumnNamePolicy::CASE_INSENSITIVE);
+    for_bound_sources("Price|ID|Note\n"
+        "1.25|11|\"line\nwith a \"\"quote\"\", and comma\"\n"
+        "2.50|22|two\n3.75|33|three\n4.50|44|four\n5.25|55|five",
+        format, check_inferred_bindings);
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Selected trade columns fill local variables in the Quick Start", "[bound_reads]") {
+    for_bound_sources("price,symbol,quantity\n189.25,AAPL,10\n422.50,MSFT,5\n", CSVFormat(),
+        [](CSVReader& reader, CSVError&) {
+            //! [Local trade variables]
+            double unit_price = 0;
+            int shares = 0;
+            auto binding = reader.bind_columns(csv::column("price", unit_price),
+                                               csv::column("quantity", shares));
+
+            double total = 0;
+            while (reader.read_row(binding)) {
+                total += unit_price * shares;
+            }
+            //! [Local trade variables]
+            CHECK(total == 4005);
+        });
+}
+#endif
+
+TEST_CASE("Positional bound reads start at the first headerless record", "[bound_reads]") {
+    CSVFormat format;
+    format.no_header();
+    for_bound_sources("42,first,99\n43,second,98\n", format, [](CSVReader& reader, CSVError& error) {
+        int id = -1;
+        std::string name;
+        auto binding = reader.try_bind_columns(error, id, name);
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(id == 42);
+        CHECK(name == "first");
+    });
+}
+
+TEST_CASE("Explicit names bind to headerless data", "[bound_reads]") {
+    CSVFormat format;
+    format.column_names({"stock", "price"});
+    for_bound_sources("EMB,6.25\nGEM,4.50", format, [](CSVReader& reader, CSVError& error) {
+        double price = -1;
+        auto binding = reader.try_bind_columns(error, column("price", price));
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(price == 6.25);
+    });
+}
+
+TEST_CASE("Named binding validation works on header-only input", "[bound_reads]") {
+    CSVFormat format;
+    format.header_row(0);
+    for_bound_sources("stock,price\n", format, [](CSVReader& reader, CSVError& error) {
+        double price = -1;
+        reader.try_bind_columns(error, column("missing", price));
+        CHECK(error.code == CSVErrorCode::ColumnNotFound);
+        auto valid = reader.try_bind_columns(error, column("price", price));
+        REQUIRE_FALSE(error);
+        CHECK_FALSE(reader.try_read_row(valid, error));
+        CHECK_FALSE(error);
+        CHECK(price == -1);
+    });
+}
+
+TEST_CASE("Binding identity and views survive reader and binding moves", "[bound_reads]") {
+    for_bound_sources("note,count\n\"a\"\"b\",27\nreplacement,invalid\n",
+        CSVFormat::guess_csv(), check_view_transaction);
+}
+
+TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_reads]") {
+    CSVFormat format;
+#if CSV_ENABLE_THREADS
+    format.threading(GENERATE(false, true));
+#endif
+    const std::string input = "id,note,price\n1,first,5\n2,short\n3,long,7,extra\n4,last,9";
+    int id = -1;
+    int price = -1;
+
+    SECTION("Ignore widths that differ from the header") {
+        format.variable_columns(VariableColumnPolicy::IGNORE_ROW);
+        for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+            auto binding = reader.try_bind_columns(error, column(2, price), column(0, id));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(id == 1);
+            CHECK(price == 5);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(id == 4);
+            CHECK(price == 9);
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK_FALSE(error);
+        });
+    }
+
+    SECTION("Reject a ragged record without changing either destination") {
+        format.variable_columns(VariableColumnPolicy::THROW);
+        for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+            auto binding = reader.try_bind_columns(error, column(0, id), column(2, price));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(id == 1);
+            CHECK(price == 5);
+        });
+    }
+
+    SECTION("Keep widths but report a missing selected column") {
+        format.variable_columns(VariableColumnPolicy::KEEP);
+        for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+            auto binding = reader.try_bind_columns(error, column(0, id), column(2, price));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::IndexOutOfBounds);
+            CHECK(error.message().find("Record 2, column 2") != std::string::npos);
+            CHECK(id == 1);
+            CHECK(price == 5);
+        });
+    }
+}
+
+#ifdef CSV_HAS_REFLECTION
+namespace {
+    //! [Reflected trade declaration]
+    struct BoundTrade {
+        int id = -1;
+        double price = -1;
+        std::string symbol;
+    };
+    //! [Reflected trade declaration]
+}
+
+TEST_CASE("Reflected bound reads resolve reordered members and a renamed header", "[bound_reads][reflection]") {
+    for_bound_sources("Unit Price ($),symbol,id\n8.75,GLD,12\n", CSVFormat::guess_csv(),
+        [](CSVReader& reader, CSVError& error) {
+            //! [Reflected trade header override]
+            BoundTrade trade;
+            auto binding = reader.try_bind_record(error, trade,
+                csv::rename<^^BoundTrade::price>("Unit Price ($)"));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(trade.id == 12);
+            CHECK(trade.price == 8.75);
+            CHECK(trade.symbol == "GLD");
+            //! [Reflected trade header override]
+        });
+}
+#endif
+
+TEST_CASE("Bound scalar conversions preserve CSVField values", "[bound_reads]") {
+    for_bound_sources("hex,integer,fraction,flag,duration,point,wide\n"
+        "  0x2A  ,-16777217,2.0,TrUe,1970-01-02T00:00:00.123Z,1970-01-03T00:00:00Z,3.25\n"
+        "-7,19,-1.25,FalSe,1970-01-04T00:00:00Z,1970-01-05T00:00:00Z,9223372036854775808\n",
+        CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            int hex = 0;
+            double integer = 0;
+            float fraction = 0;
+            bool flag = false;
+            std::chrono::milliseconds duration(0);
+            std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds> point;
+            long double wide = -1;
+            auto binding = reader.try_bind_columns(error, hex, integer, fraction, flag, duration, point, wide);
+            REQUIRE_FALSE(error);
+
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(hex == 42);
+            CHECK(integer == -16777217.0);
+            CHECK(fraction == 2.0f);
+            CHECK(flag);
+            CHECK(duration == std::chrono::milliseconds(86400123));
+            CHECK(point.time_since_epoch() == std::chrono::seconds(172800));
+            CHECK(wide == 3.25L);
+
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(hex == -7);
+            CHECK(integer == 19.0);
+            CHECK(fraction == -1.25f);
+            CHECK_FALSE(flag);
+            CHECK(duration == std::chrono::milliseconds(259200000));
+            CHECK(point.time_since_epoch() == std::chrono::seconds(345600));
+            // The explicit long double overload treats bigint differently from double.
+            long double wide_reference = -1;
+            REQUIRE(CSVField("9223372036854775808").try_get(wide_reference));
+            CHECK(wide == wide_reference);
+        });
+}
+
+TEST_CASE("Bound integer conversion preserves the signed 64-bit endpoints", "[bound_reads]") {
+    for_bound_sources("min,max\n"
+        "-9223372036854775808,9223372036854775807\n",
+        CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            std::int64_t lowest = 0;
+            std::int64_t highest = 0;
+            auto binding = reader.try_bind_columns(error, lowest, highest);
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(lowest == (std::numeric_limits<std::int64_t>::min)());
+            CHECK(highest == (std::numeric_limits<std::int64_t>::max)());
+        });
+}
+
+namespace {
+    template<class T>
+    void check_bound_conversion_failure(const char* valid, const char* invalid, T expected,
+        CSVConversionError reason) {
+        const std::string input = std::string("id,value\n11,") + valid + "\n22," + invalid + '\n';
+        for_bound_sources(input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
+            T reference = expected;
+            CSVConversionError field_error;
+            REQUIRE_FALSE(CSVField(invalid).try_get(reference, field_error));
+            REQUIRE(field_error == reason);
+
+            int id = 0;
+            T value{};
+            auto binding = reader.try_bind_columns(error, id, value);
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(id == 11);
+            CHECK(value == expected);
+
+            REQUIRE_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message() == std::string("Record 2, column 1: ") + csv_conversion_error_message(reason));
+            CHECK(id == 11);
+            CHECK(value == expected);
+        });
+    }
+}
+
+TEST_CASE("Bound scalar conversion failures preserve CSVField errors and committed outputs", "[bound_reads]") {
+    SECTION("Fraction to integer") {
+        check_bound_conversion_failure("7", "1.25", 7, CSVConversionError::FloatToInt);
+    }
+    SECTION("Integral-looking float to integer") {
+        check_bound_conversion_failure("7", "2.0", 7, CSVConversionError::FloatToInt);
+    }
+    SECTION("Negative to unsigned") {
+        check_bound_conversion_failure("9", "-1", 9u, CSVConversionError::NegativeToUnsigned);
+    }
+    SECTION("Narrow integer overflow") {
+        check_bound_conversion_failure("5", "128", static_cast<signed char>(5), CSVConversionError::Overflow);
+    }
+    SECTION("Below signed 64-bit minimum") {
+        check_bound_conversion_failure("-9223372036854775808", "-9223372036854775809",
+            (std::numeric_limits<std::int64_t>::min)(), CSVConversionError::Overflow);
+    }
+    SECTION("Bigint to double") {
+        check_bound_conversion_failure("3.25", "9223372036854775808", 3.25, CSVConversionError::Overflow);
+    }
+    SECTION("Malformed number") {
+        check_bound_conversion_failure("6", "21junk", 6, CSVConversionError::NotANumber);
+    }
+    SECTION("Empty number") {
+        check_bound_conversion_failure("6", "", 6, CSVConversionError::NotANumber);
+    }
+    SECTION("Boolean to integer") {
+        check_bound_conversion_failure("8", "TRUE", 8, CSVConversionError::NotANumber);
+    }
+    SECTION("Integer to boolean") {
+        check_bound_conversion_failure("true", "1", true, CSVConversionError::NotANumber);
+    }
+    SECTION("Integer to timestamp") {
+        check_bound_conversion_failure("1970-01-02T00:00:00Z", "123", std::chrono::seconds(86400),
+            CSVConversionError::NotANumber);
+    }
+}
+
+TEST_CASE("Lookahead counts filtered records in bound conversion errors", "[bound_reads][has_next_row]") {
+    CSVFormat format;
+    format.header_row(0).variable_columns(VariableColumnPolicy::IGNORE_ROW);
+    for_bound_sources("id,quantity\n11,21\n22\n33,invalid\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            int id = -1;
+            int quantity = -1;
+            auto binding = reader.try_bind_columns(error, id, quantity);
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE(reader.try_has_next_row(error));
+            REQUIRE(reader.try_has_next_row(error));
+            CHECK_FALSE(error);
+            CHECK(reader.n_rows() == 1);
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message().find("Record 3, column 1") != std::string::npos);
+            CHECK(id == 11);
+            CHECK(quantity == 21);
+            CHECK_FALSE(reader.try_has_next_row(error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+        });
+}
+
+namespace {
+    constexpr int numbered_rows = 500000;
+    constexpr int first_numbered_id = 8;
+
+    void append_split_row(std::string& input, const char* id, const char* quantity, size_t boundary) {
+        input += id;
+        input += ',';
+        const std::string end = std::string(",") + quantity + "\r\n";
+        input.append(boundary + 1 - input.size() - end.size(), 'x');
+        input += end;
+    }
+
+    std::string make_bound_resume_input() {
+        std::string input = "\xef\xbb\xbfid,note,quantity\r\n"
+            "1,first,11\r\n2,\"two\n\"\"quoted\",22\r\n";
+        // Put CR at the end of the mapped head and at the end of the first
+        // stream window. Each following LF must be skipped exactly once.
+        append_split_row(input, "3", "33", internals::CSV_HEAD_PREVIEW_SIZE);
+        append_split_row(input, "4", "44", internals::CSV_CHUNK_SIZE_DEFAULT);
+        for (int i = 0; i < numbered_rows; ++i) {
+            input += std::to_string(first_numbered_id + i) + ",padding,55\r\n";
+        }
+        input += "6,peek,66\r\n7,last,77";
+        return input;
+    }
+
+    void check_bound_resume(CSVReader& reader, CSVError& error) {
+        int id = -1;
+        std::string note;
+        auto named = reader.try_bind_columns(error, column("note", note), column("id", id));
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(named, error));
+        CHECK(id == 1);
+        CHECK(note == "first");
+
+        CSVReader moved(std::move(reader));
+        REQUIRE(moved.try_read_row(named, error));
+        CHECK(id == 2);
+        CHECK(note == "two\n\"quoted");
+
+        int quantity = -1;
+        auto sparse = moved.try_bind_columns(error, column(0, id), column(2, quantity));
+        REQUIRE_FALSE(error);
+        for (int expected : {3, 4}) {
+            REQUIRE(moved.try_read_row(sparse, error));
+            CHECK(id == expected);
+            CHECK(quantity == expected * 11);
+        }
+        for (int expected = first_numbered_id; expected < first_numbered_id + numbered_rows; ++expected) {
+            if (!moved.try_read_row(sparse, error) || id != expected || quantity != 55) {
+                CAPTURE(expected, id, quantity, error.message());
+                FAIL("Bound read did not return the expected record");
+            }
+        }
+
+        REQUIRE(moved.try_has_next_row(error));
+        REQUIRE(moved.try_has_next_row(error));
+        CSVRow row;
+        REQUIRE(moved.try_read_row(row, error));
+        CHECK(row.try_field(1, error).get_sv() == "peek");
+        REQUIRE(moved.try_read_row(sparse, error));
+        CHECK(id == 7);
+        CHECK(quantity == 77);
+        CHECK_FALSE(moved.try_read_row(sparse, error));
+        CHECK_FALSE(error);
+        CHECK(moved.n_rows() == numbered_rows + 6);
+    }
+
+    using namespace csv::internals::parser;
+
+#if CSV_EXCEPTIONS_ENABLED
+    struct InterruptedRow {};
+#endif
+
+    struct BoundRowObservation {
+#if CSV_EXCEPTIONS_ENABLED
+        bool interrupt = false;
+#endif
+        std::string field;
+        size_t offset = 0;
+    };
+
+    BoundRowSink make_observing_sink(const std::vector<size_t>& columns, BoundRowObservation& seen) {
+        return BoundRowSink{columns, &seen, [](void*) {},
+            [](void* context, size_t, csv::string_view field) {
+                static_cast<BoundRowObservation*>(context)->field.assign(field.data(), field.size());
+            },
+            [](void* context, size_t, csv::string_view, size_t offset) {
+                auto& row = *static_cast<BoundRowObservation*>(context);
+                row.offset = offset;
+#if CSV_EXCEPTIONS_ENABLED
+                if (row.interrupt) throw InterruptedRow{};
+#endif
+            }};
+    }
+
+    void check_bound_observation(const BoundRowObservation& seen, const char* expected, size_t offset) {
+        CHECK(seen.field == expected);
+        CHECK(seen.offset == offset);
+    }
+
+    void check_bound_retry(CSVParserDriverBase& driver, BoundRowSink& sink, BoundRowObservation& seen,
+        const char* expected, size_t offset) {
+#if CSV_EXCEPTIONS_ENABLED
+        seen.interrupt = true;
+        REQUIRE_THROWS_AS(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink), InterruptedRow);
+        check_bound_observation(seen, expected, offset);
+        seen.interrupt = false;
+#endif
+        seen.field.clear();
+        seen.offset = 0;
+        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        check_bound_observation(seen, expected, offset);
+    }
+
+    void check_bound_driver_resume(CSVParserDriverBase& driver, const std::string& input) {
+        BoundRowObservation seen;
+        const std::vector<size_t> columns{1};
+        auto sink = make_observing_sink(columns, seen);
+
+        // The small input fits in a single exhausted window. Check that a
+        // sink failure preserves the BOM skip and the resumed row's boundary.
+        check_bound_retry(driver, sink, seen, "first", 3);
+        check_bound_retry(driver, sink, seen, "sec\nond\"", input.find("22,"));
+        // Consume the unterminated last row directly through the retained scanner.
+        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        check_bound_observation(seen, "last", input.find("33,"));
+        CHECK_FALSE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        CHECK_FALSE(driver.error());
+    }
+}
+
+TEST_CASE("Serial bound reads resume within and across source windows", "[bound_reads]") {
+    CSVFormat format;
+    format.header_row(0).threading(false).variable_columns(VariableColumnPolicy::THROW);
+    CSVError error;
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_DEFAULT, error));
+    for_bound_sources(make_bound_resume_input(), format, check_bound_resume);
+}
+
+TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed row at EOF",
+    "[bound_reads]") {
+    CSVFormat format;
+    format.no_header().threading(false);
+    const std::string input = "\xef\xbb\xbf" "11,first\r\n22,\"sec\nond\"\"\"\r\n33,last";
+
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        FileGuard file("tests/data/fake_data/bound_retry.csv");
+        {
+            std::ofstream out(file.filename, std::ios::binary);
+            REQUIRE(out << input);
+        }
+        MmapParser driver(file.filename, format);
+        check_bound_driver_resume(driver, input);
+    }
+#endif
+    SECTION("Non-seekable stream") {
+        NonSeekableStream stream(input);
+        StreamParser<NonSeekableStream> driver(stream, format);
+        check_bound_driver_resume(driver, input);
+    }
+}
