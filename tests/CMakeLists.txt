@@ -127,6 +127,7 @@ add_test(NAME csv_error_api_smoke COMMAND csv_error_api_smoke)
 # cases in these files remain guarded; additional legacy-only files follow below.
 add_csv_parser_test_target(csv_test
     bound_reads/test_bound_reads.cpp
+    bound_reads/test_quote_views.cpp
     bound_reads/test_typed_reads.cpp
     bound_reads/test_speculative_reads.cpp
     test_csv_field.cpp
