@@ -15,17 +15,20 @@ TEST_CASE("Large explicit slices preserve early decoded views", "[bound_reads][v
     const bool bound = GENERATE(false, true);
     for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
         if (bound) {
-            csv::string_view early, later;
-            auto a = reader.try_bind_columns(error, column(1, early));
+            csv::string_view first_id, early, id, later;
+            auto a = reader.try_bind_columns(error, first_id, early);
             REQUIRE_FALSE(error);
-            auto b = reader.try_bind_columns(error, column(1, later));
+            auto b = reader.try_bind_columns(error, id, later);
             REQUIRE_FALSE(error);
             REQUIRE(reader.try_read_row(a, error));
             const auto address = early.data();
             REQUIRE(reader.try_read_row(b, error));
+            CHECK(id == "2");
             CHECK(later.size() == large.size() + 2);
             CHECK(later.substr(large.size()) == "\"z");
             REQUIRE(reader.try_read_row(b, error));
+            CHECK(id == "3");
+            CHECK(first_id == "1");
             CHECK(later == "e\"f");
             CHECK(early.data() == address);
             CHECK(early == "a\"b");
