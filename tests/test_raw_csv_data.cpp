@@ -212,6 +212,25 @@ TEST_CASE("Raw parser without output sink ignores emitted rows", "[raw_csv_parse
     REQUIRE_NOTHROW(parser.end_feed());
 }
 
+TEST_CASE("Quote arena retains flat views when the source hint is exceeded", "[raw_csv_parse][realized_quotes]") {
+    RawCSVQuoteArena arena;
+    arena.reserve_for_source_size(8);
+    CHECK(arena.append("") == 0);
+    const auto a = arena.append("a\"b");
+    const auto early = arena.view(a, 3);
+    const auto b = arena.append("cdefg");
+    CHECK(arena.view(b, 5).data() == early.data() + 3);
+
+    // Overflow must keep the flat prefix alive, including existing views.
+    const auto c = arena.append("overflow");
+    const auto d = arena.append("tail");
+    CHECK(arena.view(c, 8) == "overflow");
+    CHECK(arena.view(d, 4) == "tail");
+    CHECK(arena.view(a, 3).data() == early.data());
+    CHECK(early == "a\"b");
+    CHECK(arena.view(arena.append(""), 0).empty());
+}
+
 TEST_CASE("Quote arena keeps early views stable after later appends", "[raw_csv_parse][realized_quotes]") {
     RawCSVQuoteArena arena;
     const auto first_start = arena.append("early\"field");

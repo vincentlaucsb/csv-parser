@@ -50,7 +50,7 @@ namespace csv {
         // A request can complete without a row. Only the consumer removes rows,
         // so once one is available the caller can safely consume it.
         do {
-            if (!request_rows(*records, [this] { parser->next(_chunk_size); })) return false;
+            if (!request_rows(*records, [this] { parser->next_rows(); })) return false;
         } while (!records->has_rows());
         return true;
     }
@@ -293,7 +293,7 @@ namespace csv {
             }
             return !error_;
         };
-        drain_reader_chunks(*records, [this] { parser->next(_chunk_size); },
+        drain_reader_chunks(*records, [this] { parser->next_rows(); },
             out, max_rows, prepare, append);
 
         error = error_;
