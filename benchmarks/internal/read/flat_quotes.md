@@ -150,7 +150,8 @@ uses MSVC’s C++14 language mode.
 Regression tests exercise a retained binding across escaped fields and a
 record over 10 MB on mmap and non-seekable streams, concurrent reads of a
 published range, and offset stability during private DataFrame growth.
-The production and build diff from A is +107/−255, including the removal
+The production and build diff from A is +109/−255, including the MinGW
+deleter constructor fix after timing and the removal
 of the 210-line block arena. Tests account for +169/−13 separately.
 
 ### Reproduction

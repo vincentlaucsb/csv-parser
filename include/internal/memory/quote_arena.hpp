@@ -87,7 +87,9 @@ namespace csv {
 
 #if defined(_WIN32) && CSV_EXCEPTIONS_ENABLED
                 struct Release {
-                    bool reserved = false;
+                    // libstdc++ checks default construction before the enclosing class is complete.
+                    Release() noexcept : reserved(false) {}
+                    bool reserved;
                     void operator()(char* p) const noexcept {
                         if (reserved) VirtualFree(p, 0, MEM_RELEASE);
                         else delete[] p;
