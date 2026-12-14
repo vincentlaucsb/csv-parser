@@ -562,6 +562,75 @@ TEST_CASE("Header resolution can read beyond the preview", "[stream_sources][pre
     }
 }
 
+TEST_CASE("Automatic CSVRow windows leave space for escapes and retry long records", "[source_budget]") {
+    // The normal input window can shrink without changing which records fit.
+    const size_t budget = internals::CSV_CHUNK_SIZE_DEFAULT;
+    const bool fixed = GENERATE(false, true);
+    CSVError error;
+    CSVFormat format;
+    REQUIRE(format.try_delimiter(',', error));
+    format.header_row(0).threading(false);
+    if (fixed) REQUIRE(format.try_chunk_size(budget, error));
+
+    const std::string header = "id,note\n";
+    // Force the first data record past the header preview on both backends.
+    const std::string first = std::string(internals::CSV_HEAD_PREVIEW_SIZE, '1') + ",\"a\"\"b\"\n";
+    const std::string large = "2,\"" + std::string(budget / 2, 'x') + "\"\"y\"";
+    const auto content = header + first + large + "\n3,end\n";
+    const auto validate = [&](CSVReader& initial, const CountedPreviewBuffer* stream, bool fits) {
+        SourceBudgetReader reader(std::move(initial));
+        REQUIRE(reader.get_format().get_chunk_size() == budget);
+        CSVRow early;
+        REQUIRE(reader.try_read_row(early, error));
+        const auto borrowed = early.try_field(1, error).get_sv();
+        REQUIRE(borrowed == "a\"b");
+        if (stream) CHECK(stream->bytes_read() == (fixed ? content.size() : header.size() + budget / 2));
+        // A known file that fits should not require a second window.
+        if (!stream) CHECK(reader.buffered_rows() == ((fits || fixed) ? 2u : 0u));
+
+        std::vector<CSVRow> rows;
+        REQUIRE(reader.try_read_chunk(rows, 2, error));
+        REQUIRE_FALSE(error);
+        REQUIRE(rows.size() == 2);
+        CHECK(rows[0].byte_offset() == header.size() + first.size());
+        CHECK(rows[0].raw_str() == large);
+        const auto note = rows[0].try_field(1, error).get_sv();
+        REQUIRE(note.size() == budget / 2 + 2);
+        CHECK(note.substr(note.size() - 3) == "x\"y");
+        CHECK(rows[1].raw_str() == "3,end");
+        CHECK(borrowed == "a\"b");
+        if (!fits) {
+            CSVRow tail;
+            REQUIRE(reader.try_read_row(tail, error));
+            CHECK(tail.try_field(1, error).get_sv().size() == budget / 2);
+        }
+        CHECK_FALSE(reader.try_has_next_row(error));
+        CHECK_FALSE(error);
+    };
+
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        const bool fits = GENERATE(false, true);
+        FileGuard file("tests/data/fake_data/automatic_row_window.csv");
+        {
+            std::ofstream out(file.filename, std::ios::binary);
+            REQUIRE(out << content);
+            if (!fits) REQUIRE(out << "4," << std::string(budget / 2, 't') << '\n');
+        }
+        auto reader = CSVReader::try_open(file.filename, error, format);
+        REQUIRE(reader);
+        validate(*reader, nullptr, fits);
+    }
+#endif
+    SECTION("Non-seekable stream") {
+        CountedPreviewBuffer buffer(content);
+        std::istream input(&buffer);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader, &buffer, true);
+    }
+}
+
 TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]") {
     const size_t fixed_budget = GENERATE(size_t(0), internals::CSV_CHUNK_SIZE_FLOOR + 3,
         internals::CSV_CHUNK_SIZE_DEFAULT);

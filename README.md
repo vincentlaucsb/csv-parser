@@ -332,8 +332,10 @@ for engine-owned resources, conversions, DataFrames, writing, and error semantic
 
 `CSVReader` automatically chooses a parser worker count for large files and
 streams. Consume each reader from one thread. The default input budget is
-10 MB per parser worker. If you set `chunk_size()`, that size is the total
-budget shared by all workers and must fit your longest record.
+10 MB per parser worker. For larger files, `CSVRow` normally requests half
+that amount to leave room for decoded fields. A long record can still use the
+full budget. Setting `chunk_size()` fixes the total input window shared by all
+workers. It must fit your longest record.
 
 For more details and how to tune the parser, see the [CSV Tuning guide](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html).
 

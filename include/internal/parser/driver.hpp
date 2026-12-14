@@ -235,6 +235,16 @@ namespace csv {
             /** Parse the next block of data */
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
 
+            /** Share the automatic budget between input and decoded CSVRow
+             *  bytes. read_window retries long records at the full budget.
+             *  Explicit budgets and bound reads keep their original windows. */
+            void next_rows() {
+                const auto budget = format.format.get_chunk_size();
+                // Avoid a second parse window when the entire file fits in one.
+                const bool fits = source_size_ != 0 && source_size_ <= budget;
+                next(uses_automatic_source_budget() && !fits ? budget / 2 : budget);
+            }
+
             void set_output(RowCollection& output) {
                 CSVParserCore<>::set_output(output);
                 parse_orchestrator_->set_output(output);

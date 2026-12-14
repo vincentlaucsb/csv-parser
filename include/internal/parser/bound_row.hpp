@@ -71,10 +71,10 @@ namespace csv {
 
             private:
                 // Lazily attach stable decoded bytes to this source slice.
-                // Readers use direct spans, so later arena growth cannot
-                // invalidate earlier fields or require a lookup on publication.
+                // Each scan owns its buffer, including speculative repairs.
+                // Later fields never move previously published views.
                 struct Decoded {
-                    explicit Decoded(const std::shared_ptr<void>& input) : source(input) {}
+                    Decoded(const std::shared_ptr<void>& input, size_t size) : source(input), quotes(size) {}
                     std::shared_ptr<void> source;
                     RawCSVQuoteArena quotes;
                 };
@@ -84,7 +84,7 @@ namespace csv {
                         unescaped_.resize(length);
                         return unescaped_.data();
                     }
-                    if (!decoded_) decoded_ = std::make_shared<Decoded>(source_);
+                    if (!decoded_) decoded_ = std::make_shared<Decoded>(source_, bytes_.size());
                     return decoded_->quotes.allocate_contiguous(length).data;
                 }
 

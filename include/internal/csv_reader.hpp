@@ -301,7 +301,9 @@ namespace csv {
          * @note This permanently consumes rows from the stream.
          *
          * @par Performance Notes
-         * - The default input window budgets 10,000,000 bytes per parser worker.
+         * - Automatic CSVRow reads normally request 5,000,000 bytes per worker
+         *   and can use 10,000,000 per worker for a long record or to read
+         *   an entire file in a single window.
          *   Setting `CSVFormat::chunk_size()` fixes the total window size.
          * - For field-access performance details, read the documentation for
          *   `CSVRow` and `CSVField`.

@@ -36,7 +36,6 @@ target_sources(csv
 		csv_utility.hpp
 		csv_writer.hpp
 		data_type.hpp
-		memory/block_arena.hpp
 		memory/quote_arena.hpp
 		memory/raw_csv_field.hpp
 		memory/raw_csv_field_list.hpp

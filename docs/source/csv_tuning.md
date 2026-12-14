@@ -29,11 +29,17 @@ format.speculative_parallel_threads(4)
 csv::CSVReader reader("large.csv", format);
 ```
 
-Without an explicit `chunk_size()`, the reader budgets 10,000,000 bytes of
-input per parser worker, up to the supported maximum. The example fixes the
-total at 32 MiB. A record can span workers but must fit in the total window.
-Row metadata, decoded values, and rows retained by the caller use additional
-memory. Use `reader.parse_worker_count()` to inspect the worker count and
+Without an explicit `chunk_size()`, the reader allows up to 10,000,000
+input bytes per parser worker, subject to the supported maximum. Ordinary
+`CSVRow` reads normally request half that amount to leave space for decoded
+quotes. Files that fit in the full budget can be read in one window.
+If a record needs more room, the reader retries with the full budget.
+Bound reads can use the full input budget from the start.
+
+The example fixes the total at 32 MiB. A record can span workers but must fit
+in the total window. Row metadata, decoded values and any rows retained by the
+caller also contribute to peak memory. Use `reader.parse_worker_count()` to
+inspect the worker count and
 `reader.speculative_diagnostics()` for chunk and repair counters.
 
 To read synchronously on the caller's thread, disable threading for that reader:

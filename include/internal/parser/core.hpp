@@ -249,9 +249,9 @@ namespace csv {
                 const ColNamesPtr& col_names
             ) {
                 IF_CONSTEXPR (CompactStorage) {
-                    data_ = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), PAGE_SIZE);
+                    data_ = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), bytes.size());
                 } else {
-                    data_ = std::make_shared<RawCSVData>();
+                    data_ = std::make_shared<RawCSVData>(bytes.size());
                 }
                 data_->parse_flags = parse_flags;
                 data_->ws_flags = ws_flags;
@@ -264,7 +264,6 @@ namespace csv {
                 IF_CONSTEXPR (EagerClassify) {
                     data_->field_scalars.reserve_for_source_size(bytes.size());
                 }
-                data_->quote_arena.reserve_for_source_size(bytes.size());
                 policy_.begin_chunk(data_);
             }
 

@@ -246,7 +246,9 @@ own their bytes. A `csv::string_view` borrows the input, including the interior
 of a quoted field without doubled quotes. On the first selected doubled quote
 in a scan with views, `BoundOutput` attaches a `RawCSVQuoteArena` to the input
 owner. Each scanner writes into its own arena, including during speculative
-repair. Stable spans into its blocks survive later fields and arena growth.
+repair. Its input slice bounds all selected field lengths, just as for ordinary
+rows. Resuming a serial scan continues filling the same array. Switching
+bindings does not invalidate a previous binding's retained handle.
 
 A staged record with views retains one shared handle to the source or to the
 arena and its source. A buffered ordinary row lends its existing `RawCSVData`
@@ -289,15 +291,20 @@ helpers live in `include/internal/speculative/` and
 
 ### Chunk boundary integrity
 
-The default source window uses 10,000,000 bytes per parser worker. Setting
+The default input limit is 10,000,000 bytes per parser worker. Ordinary
+`CSVRow` reads request half of this through `next_rows()` so that the input
+and a flat quote buffer normally fit together. A file known to fit in the
+full budget stays in a single window. If the first record exceeds
+that request, `read_window()` retries at the full limit. Bound reads and
+explicit byte requests keep their own window sizes. Setting
 `chunk_size()` explicitly fixes the total window size. Speculative workers parse
 adjacent slices of that window and repair cross-slice records by extending a
 view into the same input. File readers remap from the first incomplete record.
 Stream readers retain that tail, move it to the start of a reusable buffer when
 no rows still refer to it, and fill the remaining space directly from the
-stream. An unknown-length stream starts with 10 MB demand windows under the
-automatic policy. The window can grow to fit a long record or use the full
-worker budget once the stream reaches the speculative parsing threshold.
+stream. An unknown-length stream limits initial demand to at most 10 MB
+under the automatic policy. The window can grow to fit a long record or
+use the requested size once the stream reaches the speculation threshold.
 A buffer still shared with caller-held rows remains immutable. If a
 full window cannot complete a record, the stream checks for EOF to distinguish
 an exact-fit final record from a record exceeding the budget.
@@ -395,8 +402,28 @@ header longer than the mmap head buffer.
 
 ### Field storage and conversion contract
 
-The parser realizes doubled-quote fields into `RawCSVData::quote_arena`; ordinary
-fields remain views into source bytes. `CSVRow` applies trimming when creating a
+The parser decodes doubled-quote fields into `RawCSVData::quote_arena`.
+A scanner knows the actual slice length, including for explicit windows and
+speculative repairs. The first escape reserves one contiguous array bounded
+by that length. Disjoint fields fit even at their original lengths. The
+producer initializes the base address before handing off the first decoded
+row. The queue synchronizes publication. Readers use only that immutable
+address and the ranges in their own fields. No reader inspects the write
+cursor, and later writes touch disjoint bytes. Source data stays intact for
+`raw_str()`.
+
+On Windows with exceptions, arrays larger than 256 KiB reserve address
+space and commit the used prefix in 256 KiB increments. A failed reservation
+or commit throws `std::bad_alloc`. Other builds use a single lazy `new[]`
+allocation, including builds without exception support. A retained view
+can therefore pin a slice-sized allocation even for one small escape.
+
+DataFrame insertion sums the incoming field sizes. Column rebuilding can
+grow the array while the builder exclusively owns the unpublished rows.
+The rows contain offsets, so copying the prefix during growth is safe.
+After publication those addresses must remain stable.
+
+Ordinary fields remain views into source bytes. `CSVRow` applies trimming when creating a
 field view. `CSVField` owns scalar classification and typed conversion caching.
 
 ### Bounded streaming semantics
