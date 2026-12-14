@@ -3,6 +3,10 @@
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 5 && std::string_view(argv[1]) == "--analyze") {
+            csv_bench::benchmark_analysis(argv[2], argv[3], argv[4]);
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--vehicle-id") {
             csv_bench::benchmark_vehicle_id(argv[2], argv[3]);
             return 0;

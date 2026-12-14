@@ -1,0 +1,592 @@
+{
+  "rows": 5000000,
+  "columns": [
+    "id",
+    "city",
+    "state",
+    "category",
+    "amount",
+    "quantity",
+    "flag",
+    "note"
+  ],
+  "stats": [
+    [
+      0,
+      7,
+      33888896
+    ],
+    [
+      0,
+      7,
+      32500000
+    ],
+    [
+      0,
+      2,
+      10000000
+    ],
+    [
+      0,
+      5,
+      23750000
+    ],
+    [
+      0,
+      6,
+      29444450
+    ],
+    [
+      0,
+      2,
+      9536077
+    ],
+    [
+      0,
+      1,
+      5000000
+    ],
+    [
+      0,
+      55,
+      220693428
+    ]
+  ],
+  "max_record_bytes": 85,
+  "distinct_keys": [
+    8,
+    97
+  ],
+  "sha256": "3918971be12ab3bfc67a1b18529b653eeb8067fa8b5f11d982817566c46eb051",
+  "dataset": "quoted",
+  "input_bytes": 431812901,
+  "samples": [
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp1",
+      "seconds": 1.2955202,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "rust",
+      "seconds": 0.7556845,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp4",
+      "seconds": 0.7935089,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "rapidcsv",
+      "seconds": 4.0273116,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp12",
+      "seconds": 0.6901949,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 3.4223341,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "zsv",
+      "seconds": 0.6227909,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp1",
+      "seconds": 1.29353,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "rust",
+      "seconds": 0.6912461,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp4",
+      "seconds": 0.8704189,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "rapidcsv",
+      "seconds": 3.8896161,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp12",
+      "seconds": 0.6546009,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 3.4063999,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "zsv",
+      "seconds": 0.6407968,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "zsv",
+      "seconds": 0.6153028,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "glaze",
+      "seconds": 3.4062437,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp12",
+      "seconds": 0.6533737,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "rapidcsv",
+      "seconds": 3.8555587,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp4",
+      "seconds": 0.8236367,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "rust",
+      "seconds": 0.6991654,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp1",
+      "seconds": 1.3135501,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "rapidcsv",
+      "seconds": 3.8162548,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp12",
+      "seconds": 0.6711107,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 3.5155141,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "zsv",
+      "seconds": 0.6209062,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp1",
+      "seconds": 1.3366073,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "rust",
+      "seconds": 0.7024455,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp4",
+      "seconds": 0.7888748,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.779723,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "rust",
+      "seconds": 0.6945944,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp1",
+      "seconds": 1.3342854,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "zsv",
+      "seconds": 0.6130486,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 3.5187371,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp12",
+      "seconds": 0.6853047,
+      "chunks": 44
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "rapidcsv",
+      "seconds": 3.8210639,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "cpp1",
+      "seconds": 1.0621598,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "rust",
+      "seconds": 0.9825367,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "cpp4",
+      "seconds": 0.6656728,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "rapidcsv",
+      "seconds": 4.1560496,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "cpp12",
+      "seconds": 0.5954968,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 3.711302,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "zsv",
+      "seconds": 0.8084047,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 0,
+      "engine": "strasser",
+      "seconds": 1.0439501,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "cpp1",
+      "seconds": 1.0496739,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "rust",
+      "seconds": 0.9731325,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "cpp4",
+      "seconds": 0.7282691,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "rapidcsv",
+      "seconds": 4.4014683,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "cpp12",
+      "seconds": 0.6136307,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 3.693447,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "zsv",
+      "seconds": 0.8191084,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 1,
+      "engine": "strasser",
+      "seconds": 1.0459764,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "strasser",
+      "seconds": 1.0460951,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "zsv",
+      "seconds": 0.811499,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "glaze",
+      "seconds": 3.7154367,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "cpp12",
+      "seconds": 0.5723067,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "rapidcsv",
+      "seconds": 4.0418111,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "cpp4",
+      "seconds": 0.6472942,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "rust",
+      "seconds": 0.9622191,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 2,
+      "engine": "cpp1",
+      "seconds": 1.075051,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "cpp12",
+      "seconds": 0.5793756,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 3.6806137,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "zsv",
+      "seconds": 0.8416138,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "strasser",
+      "seconds": 1.0362434,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "cpp1",
+      "seconds": 1.0986067,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "rust",
+      "seconds": 0.9714232,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "cpp4",
+      "seconds": 0.6564045,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 3,
+      "engine": "rapidcsv",
+      "seconds": 3.9166693,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "rapidcsv",
+      "seconds": 4.293281,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.6571689,
+      "chunks": 44
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "rust",
+      "seconds": 0.9719908,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "cpp1",
+      "seconds": 1.1978322,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "strasser",
+      "seconds": 1.0483876,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "zsv",
+      "seconds": 0.8149123,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 3.7591776,
+      "chunks": 0
+    },
+    {
+      "task": "quoted",
+      "round": 4,
+      "engine": "cpp12",
+      "seconds": 0.5745015,
+      "chunks": 44
+    }
+  ],
+  "profile_sha256": "5f7db89c743c48b3347ea18e607c6409f2ae787f68266bd4fdea7969d73ea076",
+  "quoted_sha256": "536bdf13125dad97a797c2f33b3b3b2dd1007aa38fe1846f2368fd6c843f4726"
+}

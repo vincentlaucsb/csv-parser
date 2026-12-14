@@ -3,159 +3,82 @@
 #include <csv.hpp>
 #include <rapidcsv.h>
 
-#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <vector>
 
 namespace {
-    const std::string& bench_file() {
-        return csv_bench::input_path();
+    constexpr auto city = "Newark";
+    constexpr auto note = "edited, \"quoted\"";
+
+    // Keep document destruction inside the timed iteration for both libraries.
+    template<class Run>
+    void measure(benchmark::State& state, const char* filename, Run run) {
+        const auto& path = csv_bench::input_path();
+        const auto bytes = std::filesystem::file_size(path);
+        const auto output = (std::filesystem::temp_directory_path() / filename).string();
+        std::size_t rows = 0;
+        for (auto _ : state) {
+            rows = run(path, output);
+            benchmark::DoNotOptimize(rows);
+            benchmark::ClobberMemory();
+        }
+        state.counters["rows"] = static_cast<double>(rows);
+        csv_bench::set_items_processed(state, rows);
+        csv_bench::set_bytes_processed(state, bytes);
     }
 
-    std::filesystem::path output_path(const char* suffix) {
-        return std::filesystem::temp_directory_path() / suffix;
-    }
-
-    csv::CSVFormat bench_format() {
+    template<bool Save>
+    void dataframe(benchmark::State& state) {
+        const auto workers = static_cast<std::size_t>(state.range(0));
         csv::CSVFormat format;
-        format.delimiter(',').header_row(0);
-        return format;
+        format.delimiter(',').header_row(0).threading(workers > 1)
+            .speculative_parallel_threads(workers).speculative_parallel_min_bytes(0);
+        std::size_t chunks = 0;
+        measure(state, "csv_parser_dataframe_roundtrip_bench.csv", [&](const auto& path, const auto& output) {
+            csv::CSVReader reader(path, format);
+            csv::DataFrame<> frame(reader);
+            if constexpr (Save) {
+                frame[0]["city"] = city;
+                frame[0]["note"] = note;
+                csv::CSVWriter<std::ofstream>{output} << frame;
+            }
+            chunks = reader.speculative_diagnostics().chunks;
+            return frame.size();
+        });
+        state.counters["speculative_chunks"] = static_cast<double>(chunks);
     }
 
-    rapidcsv::SeparatorParams rapidcsv_separator_params() {
-        return rapidcsv::SeparatorParams(',', false, rapidcsv::sPlatformHasCR, true);
+    template<bool Save>
+    void rapid(benchmark::State& state) {
+        measure(state, "rapidcsv_document_roundtrip_bench.csv", [](const auto& path, const auto& output) {
+            rapidcsv::Document document(path, rapidcsv::LabelParams(0, -1),
+                rapidcsv::SeparatorParams(',', false, rapidcsv::sPlatformHasCR, true));
+            if constexpr (Save) {
+                document.SetCell<std::string>("city", 0, city);
+                document.SetCell<std::string>("note", 0, note);
+                document.Save(output);
+            }
+            return document.GetRowCount();
+        });
     }
 
-    csv::DataFrame<> load_csv_parser_frame(const std::string& path, std::size_t& rows) {
-        csv::CSVReader reader(path, bench_format());
-        csv::DataFrame<> frame(reader);
-        rows = frame.size();
-        return frame;
-    }
-
-    rapidcsv::Document load_rapidcsv_document(const std::string& path, std::size_t& rows) {
-        rapidcsv::Document document(
-            path,
-            rapidcsv::LabelParams(0, -1),
-            rapidcsv_separator_params()
-        );
-        rows = document.GetRowCount();
-        return document;
-    }
-
-    template<typename Frame>
-    void apply_two_column_edits(Frame& frame) {
-        if (frame.n_rows() == 0 || frame.n_cols() < 2) {
-            return;
-        }
-
-        frame.at(0)[0] = "edited-left";
-        frame.at(0)[1] = "edited-right";
-    }
-
-    void apply_two_column_edits(rapidcsv::Document& document) {
-        if (document.GetRowCount() == 0) {
-            return;
-        }
-
-        const auto column_names = document.GetColumnNames();
-        if (column_names.size() < 2) {
-            return;
-        }
-
-        document.SetCell<std::string>(column_names[0], 0, "edited-left");
-        document.SetCell<std::string>(column_names[1], 0, "edited-right");
-    }
-
-    void save_csv_parser_frame(const csv::DataFrame<>& frame, const std::filesystem::path& out_path) {
-        std::ofstream output(out_path, std::ios::binary | std::ios::trunc);
-        auto writer = csv::make_csv_writer(output).set_auto_flush(false);
-        writer << frame.columns();
-        for (const auto& row : frame) {
-            writer << row;
-        }
-    }
-
-    void save_rapidcsv_document(rapidcsv::Document& document, const std::filesystem::path& out_path) {
-        document.Save(out_path.string());
-    }
-
-    void BM_csv_parser_dataframe_load(benchmark::State& state) {
-        const auto& path = bench_file();
-        const auto bytes = std::filesystem::file_size(path);
-        std::size_t rows = 0;
-
-        for (auto _ : state) {
-            auto frame = load_csv_parser_frame(path, rows);
-
-            benchmark::DoNotOptimize(frame.size());
-            benchmark::ClobberMemory();
-        }
-
-        csv_bench::set_items_processed(state, rows);
-        csv_bench::set_bytes_processed(state, bytes);
-    }
-
-    void BM_csv_parser_dataframe_load_and_csvwriter_save(benchmark::State& state) {
-        const auto& path = bench_file();
-        const auto bytes = std::filesystem::file_size(path);
-        std::size_t rows = 0;
-        const auto out_path = output_path("csv_parser_dataframe_roundtrip_bench.csv");
-
-        for (auto _ : state) {
-            auto frame = load_csv_parser_frame(path, rows);
-            apply_two_column_edits(frame);
-            save_csv_parser_frame(frame, out_path);
-
-            benchmark::DoNotOptimize(rows);
-            benchmark::ClobberMemory();
-        }
-
-        csv_bench::set_items_processed(state, rows);
-        csv_bench::set_bytes_processed(state, bytes);
-    }
-
-    void BM_rapidcsv_document_load(benchmark::State& state) {
-        const auto& path = bench_file();
-        const auto bytes = std::filesystem::file_size(path);
-        std::size_t rows = 0;
-
-        for (auto _ : state) {
-            auto document = load_rapidcsv_document(path, rows);
-
-            benchmark::DoNotOptimize(document.GetRowCount());
-            benchmark::ClobberMemory();
-        }
-
-        csv_bench::set_items_processed(state, rows);
-        csv_bench::set_bytes_processed(state, bytes);
-    }
-
-    void BM_rapidcsv_document_load_and_save(benchmark::State& state) {
-        const auto& path = bench_file();
-        const auto bytes = std::filesystem::file_size(path);
-        std::size_t rows = 0;
-        const auto out_path = output_path("rapidcsv_document_roundtrip_bench.csv");
-
-        for (auto _ : state) {
-            auto document = load_rapidcsv_document(path, rows);
-            apply_two_column_edits(document);
-            save_rapidcsv_document(document, out_path);
-
-            benchmark::DoNotOptimize(rows);
-            benchmark::ClobberMemory();
-        }
-
-        csv_bench::set_items_processed(state, rows);
-        csv_bench::set_bytes_processed(state, bytes);
-    }
-
-    BENCHMARK(BM_csv_parser_dataframe_load)->UseRealTime()->Unit(benchmark::kMillisecond);
-    BENCHMARK(BM_csv_parser_dataframe_load_and_csvwriter_save)->UseRealTime()->Unit(benchmark::kMillisecond);
-    BENCHMARK(BM_rapidcsv_document_load)->UseRealTime()->Unit(benchmark::kMillisecond);
-    BENCHMARK(BM_rapidcsv_document_load_and_save)->UseRealTime()->Unit(benchmark::kMillisecond);
+    BENCHMARK_TEMPLATE(dataframe, false)->Name("BM_csv_parser_dataframe_load")
+        ->Arg(1)
+#if CSV_ENABLE_THREADS
+        ->Arg(12)
+#endif
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
+    BENCHMARK_TEMPLATE(dataframe, true)->Name("BM_csv_parser_dataframe_load_and_csvwriter_save")
+        ->Arg(1)
+#if CSV_ENABLE_THREADS
+        ->Arg(12)
+#endif
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
+    BENCHMARK_TEMPLATE(rapid, false)->Name("BM_rapidcsv_document_load")
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
+    BENCHMARK_TEMPLATE(rapid, true)->Name("BM_rapidcsv_document_load_and_save")
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
 }
 
 CSV_BENCHMARK_MAIN()

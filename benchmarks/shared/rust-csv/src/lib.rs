@@ -114,3 +114,61 @@ pub unsafe extern "C" fn rust_csv_checksum_all(
     }
     true
 }
+
+// The C++ side consumes borrowed bytes synchronously and owns the aggregates.
+#[repr(C)]
+pub struct CsvField {
+    data: *const u8,
+    size: usize,
+}
+
+/// # Safety
+/// The path and optional column names must be valid NUL-terminated strings.
+/// Both names must be supplied together. The callback must accept the context,
+/// consume the spans before returning and never unwind through Rust.
+#[no_mangle]
+pub unsafe extern "C" fn rust_csv_analyze(
+    path: *const c_char,
+    first: *const c_char,
+    second: *const c_char,
+    context: *mut c_void,
+    visit: extern "C" fn(*mut c_void, *const CsvField, usize) -> bool,
+) -> bool {
+    let run = || -> Option<()> {
+        let path = unsafe { CStr::from_ptr(path) }.to_str().ok()?;
+        let mut reader = Reader::from_path(path).ok()?;
+        let header = reader.byte_headers().ok()?;
+        if !visit(context, ptr::null(), header.len()) {
+            return None;
+        }
+        let selection = if first.is_null() {
+            None
+        } else {
+            let resolve = |name| {
+                let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
+                header.iter().position(|field| field == bytes)
+            };
+            Some([resolve(first)?, resolve(second)?])
+        };
+        let span = |field: &[u8]| CsvField {
+            data: field.as_ptr(),
+            size: field.len(),
+        };
+        let mut fields = Vec::with_capacity(header.len());
+        let mut row = ByteRecord::new();
+        while reader.read_byte_record(&mut row).ok()? {
+            fields.clear();
+            if let Some([a, b]) = selection {
+                fields.push(span(&row[a]));
+                fields.push(span(&row[b]));
+            } else {
+                fields.extend(row.iter().map(span));
+            }
+            if !visit(context, fields.as_ptr(), fields.len()) {
+                return None;
+            }
+        }
+        Some(())
+    };
+    std::panic::catch_unwind(run).ok().flatten().is_some()
+}
