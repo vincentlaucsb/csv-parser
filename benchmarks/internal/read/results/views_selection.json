@@ -1,0 +1,1794 @@
+{
+  "views-id1": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 745.4105,
+        "metrics": {
+          "seconds": 0.7454105,
+          "rows": 426880,
+          "min": 7207408119,
+          "max": 7317101084,
+          "sum": 3121127414417683,
+          "chunks": 0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 763.5499,
+        "metrics": {
+          "seconds": 0.7635499,
+          "rows": 426880,
+          "min": 7207408119,
+          "max": 7317101084,
+          "sum": 3121127414417683,
+          "chunks": 0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 752.9755,
+          "metrics": {
+            "seconds": 0.7529755,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 745.7556,
+          "metrics": {
+            "seconds": 0.7457556,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 782.52,
+          "metrics": {
+            "seconds": 0.78252,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 752.1352,
+          "metrics": {
+            "seconds": 0.7521352,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 823.0764,
+          "metrics": {
+            "seconds": 0.8230764,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 870.1991999999999,
+          "metrics": {
+            "seconds": 0.8701992,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 862.6043,
+          "metrics": {
+            "seconds": 0.8626043,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 799.0623999999999,
+          "metrics": {
+            "seconds": 0.7990624,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 0
+          }
+        }
+      ]
+    ]
+  },
+  "views-id12": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 370.9205,
+        "metrics": {
+          "seconds": 0.3709205,
+          "rows": 426880,
+          "min": 7207408119,
+          "max": 7317101084,
+          "sum": 3121127414417683,
+          "chunks": 144
+        }
+      },
+      {
+        "build": "views",
+        "ms": 372.30780000000004,
+        "metrics": {
+          "seconds": 0.3723078,
+          "rows": 426880,
+          "min": 7207408119,
+          "max": 7317101084,
+          "sum": 3121127414417683,
+          "chunks": 144
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 351.2348,
+          "metrics": {
+            "seconds": 0.3512348,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        },
+        {
+          "build": "views",
+          "ms": 347.2338,
+          "metrics": {
+            "seconds": 0.3472338,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 372.8779,
+          "metrics": {
+            "seconds": 0.3728779,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 381.88620000000003,
+          "metrics": {
+            "seconds": 0.3818862,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 367.0117,
+          "metrics": {
+            "seconds": 0.3670117,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        },
+        {
+          "build": "views",
+          "ms": 384.5286,
+          "metrics": {
+            "seconds": 0.3845286,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 303.2526,
+          "metrics": {
+            "seconds": 0.3032526,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 300.02430000000004,
+          "metrics": {
+            "seconds": 0.3000243,
+            "rows": 426880,
+            "min": 7207408119,
+            "max": 7317101084,
+            "sum": 3121127414417683,
+            "chunks": 144
+          }
+        }
+      ]
+    ]
+  },
+  "views-row1": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 174.19550000340678,
+        "metrics": {
+          "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 174.19550000340678,
+          "cpu_time": 187.5,
+          "time_unit": "ms",
+          "bytes_per_second": 243852877.93983912,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 2870338.2118953783,
+          "rows": 500000.0,
+          "speculative_chunks": 0.0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 171.4812999998685,
+        "metrics": {
+          "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 171.4812999998685,
+          "cpu_time": 171.875,
+          "time_unit": "ms",
+          "bytes_per_second": 247712572.74135765,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 2915769.824467061,
+          "rows": 500000.0,
+          "speculative_chunks": 0.0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 193.46569999470375,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 193.46569999470375,
+            "cpu_time": 203.125,
+            "time_unit": "ms",
+            "bytes_per_second": 219563850.34227186,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2584437.448155863,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 184.4338999944739,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 184.4338999944739,
+            "cpu_time": 187.5,
+            "time_unit": "ms",
+            "bytes_per_second": 230315977.70948154,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2710998.3577584233,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 211.18159999605268,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 211.18159999605268,
+            "cpu_time": 218.75,
+            "time_unit": "ms",
+            "bytes_per_second": 201144768.29796717,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2367630.513308668,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 211.0652000119444,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 211.0652000119444,
+            "cpu_time": 203.125,
+            "time_unit": "ms",
+            "bytes_per_second": 201255697.28025332,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2368936.233787969,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 183.82629999541678,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 183.82629999541678,
+            "cpu_time": 187.5,
+            "time_unit": "ms",
+            "bytes_per_second": 231077239.76960358,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2719959.004845695,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 180.10080000385642,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 180.10080000385642,
+            "cpu_time": 171.875,
+            "time_unit": "ms",
+            "bytes_per_second": 235857219.95177388,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2776223.092786338,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 185.63600000925362,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 185.63600000925362,
+            "cpu_time": 187.5,
+            "time_unit": "ms",
+            "bytes_per_second": 228824549.10622156,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2693443.0820265245,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 180.3440000221599,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 180.3440000221599,
+            "cpu_time": 171.875,
+            "time_unit": "ms",
+            "bytes_per_second": 235539158.4681524,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2772479.261514451,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ]
+    ]
+  },
+  "views-row12": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 125.36009997711517,
+        "metrics": {
+          "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 125.36009997711517,
+          "cpu_time": 78.125,
+          "time_unit": "ms",
+          "bytes_per_second": 338848437.48333395,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 3988509.9014062397,
+          "rows": 500000.0,
+          "speculative_chunks": 5.0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 128.61839999095537,
+        "metrics": {
+          "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 128.61839999095537,
+          "cpu_time": 93.75,
+          "time_unit": "ms",
+          "bytes_per_second": 330264363.44245553,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 3887468.6672759163,
+          "rows": 500000.0,
+          "speculative_chunks": 5.0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 131.25530001707375,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 131.25530001707375,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 323629400.06593585,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3809369.9830403784,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 135.7238999917172,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 135.7238999917172,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 312974163.0073429,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3683949.5477989763,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 122.39830000908114,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 122.39830000908114,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 347047908.3193836,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 4085024.0564035885,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 125.73599998722784,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 125.73599998722784,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 337835417.0986423,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3976585.86284588,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 127.67379998695105,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 127.67379998695105,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 332707838.2905615,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3916230.268474054,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 128.57850000727922,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 128.57850000727922,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 330366849.80455667,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3888675.0115430923,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 122.52110001281835,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 122.52110001281835,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 346700070.4005749,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 4080929.733308705,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 134.31220001075417,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 134.31220001075417,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 316263704.9843488,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3722670.0177643267,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ]
+    ]
+  },
+  "views-row4": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 132.7082999923732,
+        "metrics": {
+          "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 132.7082999923732,
+          "cpu_time": 93.75,
+          "time_unit": "ms",
+          "bytes_per_second": 320086038.3445589,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 3767661.857086069,
+          "rows": 500000.0,
+          "speculative_chunks": 4.0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 124.51439999858849,
+        "metrics": {
+          "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 124.51439999858849,
+          "cpu_time": 93.75,
+          "time_unit": "ms",
+          "bytes_per_second": 341149891.1008007,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 4015599.802156763,
+          "rows": 500000.0,
+          "speculative_chunks": 4.0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 126.9517999899108,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 126.9517999899108,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 334600013.57504064,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3938502.6446236786,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 136.80019997991621,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 136.80019997991621,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 310511782.92309695,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3654965.4172538165,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 135.1176000025589,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 135.1176000025589,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 314378541.353573,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3700480.1742373374,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 140.05639997776598,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 140.05639997776598,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 303292630.73121554,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3569990.375872686,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 139.41229999181814,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 139.41229999181814,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 304693875.66586995,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3586484.119617452,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 129.95760000194423,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 129.95760000194423,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 326861022.35932726,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3847408.6932393317,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 140.29979999759234,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 140.29979999759234,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 302766461.5397097,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3563796.9548679357,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 135.7238999917172,
+          "metrics": {
+            "name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_checksum_all_8col/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 135.7238999917172,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 312974163.0073429,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3683949.5477989763,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ]
+    ]
+  },
+  "views-views1": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 189.64320002123713,
+        "metrics": {
+          "name": "BM_csv_parser_bound_views/1/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_bound_views/1/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 189.64320002123713,
+          "cpu_time": 187.5,
+          "time_unit": "ms",
+          "bytes_per_second": 223989439.09005493,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 2636530.0730213774,
+          "rows": 500000.0,
+          "speculative_chunks": 0.0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 168.3068000129424,
+        "metrics": {
+          "name": "BM_csv_parser_bound_views/1/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_bound_views/1/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 168.3068000129424,
+          "cpu_time": 156.25,
+          "time_unit": "ms",
+          "bytes_per_second": 252384775.87794155,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 2970765.2926771296,
+          "rows": 500000.0,
+          "speculative_chunks": 0.0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 174.1176999930758,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 174.1176999930758,
+            "cpu_time": 171.875,
+            "time_unit": "ms",
+            "bytes_per_second": 243961837.31860253,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2871620.748607888,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 163.86380000039935,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 163.86380000039935,
+            "cpu_time": 156.25,
+            "time_unit": "ms",
+            "bytes_per_second": 259227931.97702286,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3051314.5673344657,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 164.57429999718443,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 164.57429999718443,
+            "cpu_time": 171.875,
+            "time_unit": "ms",
+            "bytes_per_second": 258108793.41869736,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3038141.4352578386,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 192.98130000242963,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 192.98130000242963,
+            "cpu_time": 187.5,
+            "time_unit": "ms",
+            "bytes_per_second": 220114974.86785093,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2590924.6128702885,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 190.65549998776987,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 190.65549998776987,
+            "cpu_time": 187.5,
+            "time_unit": "ms",
+            "bytes_per_second": 222800150.0230776,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2622531.214846012,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 162.62439999263734,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 162.62439999263734,
+            "cpu_time": 156.25,
+            "time_unit": "ms",
+            "bytes_per_second": 261203570.9396816,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3074569.3759524217,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 170.93540000496432,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 170.93540000496432,
+            "cpu_time": 171.875,
+            "time_unit": "ms",
+            "bytes_per_second": 248503668.6301746,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2925081.638943595,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 183.00419999286532,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/1/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/1/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 183.00419999286532,
+            "cpu_time": 187.5,
+            "time_unit": "ms",
+            "bytes_per_second": 232115295.72357392,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2732177.7315465612,
+            "rows": 500000.0,
+            "speculative_chunks": 0.0
+          }
+        }
+      ]
+    ]
+  },
+  "views-views12": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 195.9283000032883,
+        "metrics": {
+          "name": "BM_csv_parser_bound_views/12/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_bound_views/12/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 195.9283000032883,
+          "cpu_time": 109.375,
+          "time_unit": "ms",
+          "bytes_per_second": 216804177.85121945,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 2551953.9545415766,
+          "rows": 500000.0,
+          "speculative_chunks": 5.0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 131.9319999893196,
+        "metrics": {
+          "name": "BM_csv_parser_bound_views/12/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_bound_views/12/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 131.9319999893196,
+          "cpu_time": 62.5,
+          "time_unit": "ms",
+          "bytes_per_second": 321969453.98719615,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 3789831.125431866,
+          "rows": 500000.0,
+          "speculative_chunks": 5.0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 200.32619999255985,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 200.32619999255985,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 212044525.38698205,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2495929.1396660553,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 135.1472999958787,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 135.1472999958787,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 314309453.47258407,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3699666.956093443,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 135.00149999163114,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 135.00149999163114,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 314648903.9205731,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3703662.552127165,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 201.607499999227,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 201.607499999227,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 210696893.71755946,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2480066.465790792,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 199.69680000212975,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 199.69680000212975,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 212712842.6672184,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2503795.7543369127,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 128.1518000178039,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 128.1518000178039,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 331466854.1066032,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3901622.9185273703,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 127.55520001519471,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 127.55520001519471,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 333017187.8131186,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3919871.5531819845,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 205.97209999687038,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/12/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/12/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 205.97209999687038,
+            "cpu_time": 125.0,
+            "time_unit": "ms",
+            "bytes_per_second": 206232174.16652754,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2427513.2409078567,
+            "rows": 500000.0,
+            "speculative_chunks": 5.0
+          }
+        }
+      ]
+    ]
+  },
+  "views-views4": {
+    "warmup": [
+      {
+        "build": "reconciled",
+        "ms": 209.36740000615828,
+        "metrics": {
+          "name": "BM_csv_parser_bound_views/4/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_bound_views/4/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 209.36740000615828,
+          "cpu_time": 78.125,
+          "time_unit": "ms",
+          "bytes_per_second": 202887717.9482124,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 2388146.387571767,
+          "rows": 500000.0,
+          "speculative_chunks": 4.0
+        }
+      },
+      {
+        "build": "views",
+        "ms": 144.20969999628142,
+        "metrics": {
+          "name": "BM_csv_parser_bound_views/4/real_time",
+          "family_index": 0,
+          "per_family_instance_index": 0,
+          "run_name": "BM_csv_parser_bound_views/4/real_time",
+          "run_type": "iteration",
+          "repetitions": 1,
+          "repetition_index": 0,
+          "threads": 1,
+          "iterations": 1,
+          "real_time": 144.20969999628142,
+          "cpu_time": 62.5,
+          "time_unit": "ms",
+          "bytes_per_second": 294557675.3928157,
+          "checksum_hi": 854622040.0,
+          "checksum_lo": 3378993786.0,
+          "items_per_second": 3467173.1514100158,
+          "rows": 500000.0,
+          "speculative_chunks": 4.0
+        }
+      }
+    ],
+    "pairs": [
+      [
+        {
+          "build": "reconciled",
+          "ms": 220.90539999771863,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 220.90539999771863,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 192290790.53947386,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2263412.3023029934,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 136.7690000042785,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 136.7690000042785,
+            "cpu_time": 62.5,
+            "time_unit": "ms",
+            "bytes_per_second": 310582617.3962753,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3655799.1941474946,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 140.1975000044331,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 140.1975000044331,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 302987385.64280266,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3566397.4035499194,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 208.92959999036975,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 208.92959999036975,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 203312857.54607272,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2393150.6116081523,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "reconciled",
+          "ms": 201.99319999665022,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 201.99319999665022,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 210294574.27628475,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2475330.852762825,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "views",
+          "ms": 140.38100000470877,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 140.38100000470877,
+            "cpu_time": 93.75,
+            "time_unit": "ms",
+            "bytes_per_second": 302591333.5748796,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3561735.562385427,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ],
+      [
+        {
+          "build": "views",
+          "ms": 140.78210000297986,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 140.78210000297986,
+            "cpu_time": 78.125,
+            "time_unit": "ms",
+            "bytes_per_second": 301729225.5130509,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 3551587.8793498375,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        },
+        {
+          "build": "reconciled",
+          "ms": 207.11640000808984,
+          "metrics": {
+            "name": "BM_csv_parser_bound_views/4/real_time",
+            "family_index": 0,
+            "per_family_instance_index": 0,
+            "run_name": "BM_csv_parser_bound_views/4/real_time",
+            "run_type": "iteration",
+            "repetitions": 1,
+            "repetition_index": 0,
+            "threads": 1,
+            "iterations": 1,
+            "real_time": 207.11640000808984,
+            "cpu_time": 109.375,
+            "time_unit": "ms",
+            "bytes_per_second": 205092759.4258148,
+            "checksum_hi": 854622040.0,
+            "checksum_lo": 3378993786.0,
+            "items_per_second": 2414101.4423796004,
+            "rows": 500000.0,
+            "speculative_chunks": 4.0
+          }
+        }
+      ]
+    ]
+  }
+}

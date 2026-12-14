@@ -136,7 +136,10 @@ endif()
 # Category suites run their checked cases in both compiler modes. Exception-only
 # cases in these files remain guarded; additional legacy-only files follow below.
 add_csv_parser_test_target(csv_test
-    test_bound_reads.cpp
+    bound_reads/test_bound_reads.cpp
+    bound_reads/test_quote_views.cpp
+    bound_reads/test_typed_reads.cpp
+    bound_reads/test_speculative_reads.cpp
     test_csv_field.cpp
     test_csv_format.cpp
     test_csv_row.cpp

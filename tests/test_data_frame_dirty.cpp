@@ -477,6 +477,24 @@ TEST_CASE("DataFrame: materialization preserves an empty borrowed key",
     REQUIRE(frame[csv::string_view()]["name"].get<std::string>() == "empty key row");
 }
 
+TEST_CASE("DataFrame: rebuilding owned rows preserves offsets across growth", "[data_frame][realized_quotes]") {
+    DataFrame<> frame;
+    frame.append_column("id");
+    frame.append_column("value");
+    const std::string large(internals::CSV_CHUNK_SIZE_DEFAULT + 1, 'x');
+    frame.insert_row(0, {"1", "a\"b"});
+    frame.insert_row(1, {"2", large});
+    frame.insert_row(2, {"3", ""});
+    const CSVRow retained = frame.at(0).get_underlying_row();
+    const auto early = retained[1].get_sv();
+    frame.insert_column(1, "added", "new");
+    CHECK(early == "a\"b");
+    CHECK(frame.at(0)["value"].get<std::string>() == "a\"b");
+    CHECK(frame.at(1)["value"].get<std::string>() == large);
+    CHECK(frame.at(2)["added"].get<std::string>() == "new");
+    CHECK(frame.at(2)["value"].get<std::string>().empty());
+}
+
 TEST_CASE("DataFrame: repeated backend transitions preserve schema and proxy reads",
     "[data_frame][backend]") {
     DataFrame<> frame;

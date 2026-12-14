@@ -72,65 +72,77 @@ namespace csv {
                 return this->utf8_bom_;
             }
 
+            void set_output(RowCollection& output) override {
+#if CSV_ENABLE_THREADS
+                local_parser_.reset();
+#endif
+                serial_parser_.set_output(output);
+            }
+
+#if CSV_ENABLE_THREADS
+            void set_output(SingleThreadDeque<CSVRow>& output) override {
+                local_parser_.reset(new LocalParser(parse_flags_, ws_flags_, col_names_));
+                local_parser_->set_output(output);
+            }
+#endif
+
+            CSVRow pop_header() override {
+#if CSV_ENABLE_THREADS
+                if (local_parser_) return local_parser_->output().pop_front();
+#endif
+                return serial_parser_.output().pop_front();
+            }
+
             void reset_with_initial_state(ParserDFAState state) noexcept override {
                 pending_linefeed_ = false;
-                this->serial_parser_.reset_with_initial_state(state);
+#if CSV_ENABLE_THREADS
+                if (local_parser_) local_parser_->reset_with_initial_state(state);
+#endif
+                serial_parser_.reset_with_initial_state(state);
             }
 
             ParserDFAState ending_state() const noexcept override {
-                return this->serial_parser_.ending_state();
+#if CSV_ENABLE_THREADS
+                if (local_parser_) return local_parser_->ending_state();
+#endif
+                return serial_parser_.ending_state();
             }
 
             CSVParseWindowResult parse_window(
-                const CSVSourceWindow& window, size_t budget,
-                RowCollection& output, CSVError& error
+                const CSVSourceWindow& window, size_t budget, CSVError& error
             ) override {
                 const size_t skip = scan_window_prefix(window.bytes, error);
                 if (error) return {};
+#if CSV_ENABLE_THREADS
                 const auto chunk = window.bytes.substr(skip);
                 const size_t base_offset = window.offset + skip;
-                size_t consumed;
-#if CSV_ENABLE_THREADS
                 const size_t slice = speculative_slice_size(window, budget);
                 if (chunk.size() > slice) {
                     if (!speculative_parser_) {
                         speculative_parser_.reset(new speculative::ParallelCSVParser<EagerClassify>(
                             parse_flags_, ws_flags_, task_pool(), col_names_));
                     }
-                    consumed = parse_speculative_window(*speculative_parser_, chunk,
-                        window.owner, base_offset, slice, window.exhausted, output);
+                    const auto consumed = parse_speculative_window(*speculative_parser_, chunk,
+                        window.owner, base_offset, slice, window.exhausted, serial_parser_.output());
                     return window_result(consumed, skip);
                 }
 #else
                 (void)budget;
 #endif
-                const auto result = serial_parser_.parse_chunk(chunk, window.owner, output, base_offset);
-                note_linefeed(result, chunk.size());
-                consumed = result.complete_prefix_length;
-                if (window.exhausted) {
-                    serial_parser_.end_feed();
-                    consumed = chunk.size();
-                }
-                serial_parser_.output_policy().release_chunk();
-                return window_result(consumed, skip);
+                return parse_rows(window, skip, 0);
             }
 
             CSVParseWindowResult parse_header(const CSVSourceWindow& window, size_t limit,
-                RowCollection& output, CSVError& error) override {
+                CSVError& error) override {
                 const size_t skip = scan_window_prefix(window.bytes, error);
                 if (error || limit == 0) return window_result(0, skip);
-                const auto chunk = window.bytes.substr(skip);
-                const auto result = serial_parser_.parse_prefix(chunk, window.owner, output,
-                    ParserChunkOptions({}, window.offset + skip), limit, window.exhausted);
-                // Published header rows retain their data independently.
-                serial_parser_.output_policy().release_chunk();
-                note_linefeed(result, chunk.size());
-                return window_result(result.complete_prefix_length, skip);
+                return parse_rows(window, skip, limit);
             }
 
             CSVParseWindowResult parse_bound(const CSVSourceWindow& window,
                 BoundRowSink& sink, bool resume, CSVError& error) override {
                 if (resume) {
+                    if (sink.views) bound_scanner_->output_policy().resume_views(window.owner);
                     const auto result = bound_scanner_->resume_prefix(sink, window.exhausted);
                     note_linefeed(result, window.bytes.size());
                     return window_result(result.complete_prefix_length, 0);
@@ -144,7 +156,8 @@ namespace csv {
                 if (error) return {};
                 const auto chunk = window.bytes.substr(skip);
                 CSV_TRY {
-                    const auto result = bound_scanner_->parse_prefix(chunk, {}, sink,
+                    const auto result = bound_scanner_->parse_prefix(chunk,
+                        sink.views ? window.owner : std::shared_ptr<void>{}, sink,
                         ParserChunkOptions({}, window.offset + skip), 1, window.exhausted);
                     note_linefeed(result, chunk.size());
                     return window_result(result.complete_prefix_length, skip);
@@ -177,6 +190,33 @@ namespace csv {
             }
 #endif
         private:
+            CSVParseWindowResult parse_rows(const CSVSourceWindow& window, size_t skip, size_t limit) {
+#if CSV_ENABLE_THREADS
+                if (local_parser_) return parse_rows(*local_parser_, window, skip, limit);
+#endif
+                return parse_rows(serial_parser_, window, skip, limit);
+            }
+
+            template<class Parser>
+            CSVParseWindowResult parse_rows(Parser& parser, const CSVSourceWindow& window,
+                size_t skip, size_t limit) {
+                const auto chunk = window.bytes.substr(skip);
+                const auto offset = window.offset + skip;
+                const auto result = limit
+                    ? parser.parse_prefix(chunk, window.owner, parser.output(),
+                        ParserChunkOptions({}, offset), limit, window.exhausted)
+                    : parser.parse_chunk(chunk, window.owner, parser.output(), offset);
+                note_linefeed(result, chunk.size());
+                size_t consumed = result.complete_prefix_length;
+                if (!limit && window.exhausted) {
+                    parser.end_feed();
+                    consumed = chunk.size();
+                }
+                // Published rows retain their data independently.
+                parser.release_chunk();
+                return window_result(consumed, skip);
+            }
+
             // Source offsets include the BOM and the LF of a CRLF split
             // across windows. Neither byte sequence belongs to a record.
             size_t scan_window_prefix(csv::string_view chunk, CSVError& error) {
@@ -199,8 +239,8 @@ namespace csv {
 
             void note_linefeed(const ParserChunkResult& result, size_t chunk_size) noexcept {
                 if (result.complete_prefix_length == chunk_size && result.ending_state.pending_linefeed) {
+                    reset_with_initial_state({});
                     pending_linefeed_ = true;
-                    serial_parser_.reset_with_initial_state({});
                 }
             }
 
@@ -244,6 +284,8 @@ namespace csv {
 
             CSVParserCore<RowCollection, EagerClassify> serial_parser_;
 #if CSV_ENABLE_THREADS
+            using LocalParser = CSVParserCore<SingleThreadDeque<CSVRow>, EagerClassify>;
+            std::unique_ptr<LocalParser> local_parser_;
             mutable std::mutex diagnostics_mutex_;
 #endif
             SpeculativeParseDiagnostics speculative_diagnostics_;

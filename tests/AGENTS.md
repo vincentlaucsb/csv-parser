@@ -65,12 +65,27 @@ TEST_CASE("My test") {
 
 ### Test Organization
 
+Use `tests/<feature>/` for related test files. When adding a suite or splitting
+a large file, follow [bound_reads/](bound_reads/). Group cases by behavior so
+each `test_*.cpp` compiles independently. Large template-heavy files can exceed
+MSVC's object section limit under AddressSanitizer. Standalone files can stay
+at the top level until they need a group.
+
+- Keep helpers used by one file in its anonymous namespace. Put fixtures shared
+  within a feature in a local header such as `bound_reads/fixtures.hpp`. Move a
+  helper to `tests/shared/` when other groups use it.
+- Register each source by its relative path in `tests/CMakeLists.txt` on the
+  appropriate existing target. Keep checked cases enabled in both exception
+  modes and preserve thread, reflection and exception guards when moving cases.
+- When moving a Doxygen snippet, update its path in the guide. Add its folder
+  to `EXAMPLE_PATH` in `Doxyfile` and check that the example renders.
+
 ### Testing Conventions
 
 Checked API cases live in their feature's categorical test file and run through
 `csv_test`, `csv_write_test`, or `data_frame_test` in both exception modes.
 Legacy cases that require throwing APIs are guarded by `CSV_EXCEPTIONS_ENABLED`.
-Keep shared fixtures in `tests/shared/`; do not create a monolithic error-test suite.
+Keep cross-feature fixtures in `tests/shared/` and error cases with the feature they exercise.
 
 Tests tagged `[stress]` run in normal and sanitizer configurations but are
 excluded from CTest runs when `ENABLE_CODE_COVERAGE=ON`. Repeated timing-sensitive
@@ -237,10 +252,16 @@ TEST_CASE("Multithreaded parsing", "[threading]") {
 
 ### Test Files
 
-> **Rule**: Every `test_*.cpp` file in `tests/` **must** appear in `target_sources()` in `tests/CMakeLists.txt`.
-> Files not listed there are silently never compiled or run.
-> When adding a new test file, add it to CMakeLists.txt in the same commit.
-> When asked to audit this, compare `ls tests/test_*.cpp` against the `target_sources()` list.
+> **Rule**: Every `test_*.cpp` under `tests/` must appear in `tests/CMakeLists.txt`
+> through `add_csv_parser_test_target()` or `target_sources()` in the same commit.
+> Audit recursively with `rg --files tests -g 'test_*.cpp'`.
+> Files missing from CMake are silently skipped.
+
+- **bound_reads/** — `test_bound_reads.cpp` covers column bindings, conversions
+  and serial resumption. `test_quote_views.cpp` covers retained decoded views
+  in large explicit slices. `test_typed_reads.cpp` covers mapped records, ranges,
+  chunks and vectors. `test_speculative_reads.cpp` covers repair and cursor
+  order across worker windows.
 
 - **test_error_handling.cpp**: Exception propagation from PR #282
   - Validates worker thread exceptions reach main thread

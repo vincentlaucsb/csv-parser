@@ -67,18 +67,17 @@ namespace csv {
                 explicit inline RowStorageBuilder(ConstColNamesPtr names, size_t source_start = 0)
                     : names_(std::move(names)), source_start_(source_start) {}
 
-                inline void begin_row(size_t expected_fields = (std::numeric_limits<size_t>::max)()) {
+                inline void begin_row(size_t expected_fields = (std::numeric_limits<size_t>::max)(), size_t bytes = 0) {
                     const bool known_width = expected_fields != (std::numeric_limits<size_t>::max)();
                     // Offsets are chunk-local. Rotate between rows instead of accumulating
                     // arbitrarily large offsets when rebuilding a large table.
-                    if (!data_ || bytes_ >= CSV_CHUNK_SIZE_DEFAULT || data_->fields.size() >= CSV_CHUNK_SIZE_DEFAULT) {
+                    if (!data_ || data_->quote_arena.size() >= CSV_CHUNK_SIZE_DEFAULT || data_->fields.size() >= CSV_CHUNK_SIZE_DEFAULT) {
                         const auto page_fields = PAGE_SIZE / sizeof(RawCSVField);
                         data_ = known_width
-                            ? std::make_shared<RawCSVData>((std::min)(page_fields, expected_fields), 256)
+                            ? std::make_shared<RawCSVData>((std::min)(page_fields, expected_fields), bytes)
                             : std::make_shared<RawCSVData>();
                         data_->col_names = std::const_pointer_cast<ColNames>(names_);
                         data_->source_start = source_start_;
-                        bytes_ = 0;
                     }
                     field_start_ = data_->fields.size();
                     const auto fields = known_width ? expected_fields : names_->size();
@@ -86,9 +85,8 @@ namespace csv {
                 }
 
                 inline void append_field(csv::string_view value) {
-                    const size_t offset = data_->quote_arena.append(value);
+                    const size_t offset = data_->quote_arena.append_unpublished(value);
                     data_->fields.emplace_back(offset, value.size(), true);
-                    bytes_ += value.size();
                 }
 
                 inline CSVRow finish_row() const {
@@ -97,7 +95,9 @@ namespace csv {
 
                 static inline CSVRow make_row(const std::vector<std::string>& values, ConstColNamesPtr names) {
                     RowStorageBuilder storage(std::move(names));
-                    storage.begin_row(values.size());
+                    size_t bytes = 0;
+                    for (const auto& value : values) { bytes += value.size(); }
+                    storage.begin_row(values.size(), bytes);
                     for (const auto& value : values) { storage.append_field(csv::string_view(value)); }
                     return storage.finish_row();
                 }
@@ -128,7 +128,6 @@ namespace csv {
                 ConstColNamesPtr names_;
                 size_t source_start_;
                 RawCSVDataPtr data_;
-                size_t bytes_ = 0;
                 size_t field_start_ = 0;
             };
         }

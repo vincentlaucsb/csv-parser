@@ -22,21 +22,22 @@ This guard exists to prevent stale-in-repo amalgamated headers and to force use 
 
 ## Protected parser DFA loop
 
-Preserve the byte-scanning loop and its `switch (compound_parse_flag(...))` in
-`include/internal/parser/core.hpp`. Its case bodies, ordering, fallthrough,
-lookahead, and cursor advances have been tested for correctness and throughput.
-Keep field and record output behind the existing compile-time policy boundary
-introduced to decouple the scanner from `CSVRow`.
+Change the byte-scanning loop and its `switch (compound_parse_flag(...))` in
+`include/internal/parser/core.hpp` only when the user's request explicitly
+includes changing the DFA. This permits intentional core parser upgrades,
+including performance optimizations, as well as bug fixes. A general request
+to speed up, refactor or clean up the parser leaves the DFA untouched. Apply
+the same scope to delegated work and code review.
 
-Change the loop only to fix a demonstrated parser bug. Add a regression test
-that fails on the old loop, keep the fix local to the failing transition, and
-compare single-threaded and speculative read throughput. Feature work,
-optimization, cleanup, deduplication, and method-length requests all work
-around this loop. In particular, keep the transitions in the switch even
-when a general style rule would suggest extracting handlers. This rule also
-applies to delegated work and code review. The `csv_parser_dfa_loop` CTest
-checks the loop against its reviewed source. Update its fingerprint only
-alongside the bug fix and its regression test.
+For an intentional DFA change, review the affected case bodies, ordering,
+fallthrough, lookahead and cursor advances. Keep field and record output
+behind the compile-time policy boundary. Test the affected transitions and
+compare single-threaded and speculative read throughput. For a bug fix, add
+a regression test that fails on the old loop and keep the fix local.
+
+The `csv_parser_dfa_loop` CTest checks the loop against its reviewed source.
+Update its fingerprint only alongside an intentional, tested DFA change.
+Restore incidental edits if the request did not include changing the DFA.
 
 ## Read performance priorities
 
@@ -45,6 +46,8 @@ parser optimizations on the same representative inputs in both modes and
 report both results. When measurements show a tradeoff, parallel throughput
 takes precedence. Quantify any serial regression and look for ways to recover
 it while preserving the parallel gain.
+
+Follow the [benchmark guidance](benchmarks/AGENTS.md) when measuring parser changes.
 
 Prefer a read path with fewer logical branches when it preserves behavior
 and adds no potentially expensive work elsewhere. Count work in the helpers
@@ -77,7 +80,8 @@ CSVReader reader(infile, format);
   row metadata, and caller-retained results also use memory.
 - Ordinary and bound reads use the same queue handoff and request the next
   input window on demand. The output type determines how a parser builds a record.
-- Communicates via `ThreadSafeDeque<CSVRow>`
+- Use `SingleThreadDeque` for synchronous reads and `ThreadSafeDeque` for
+  background handoff, including a coordinator with one parser worker.
 - Operational errors propagate explicitly as `CSVError`; exception-enabled builds also transport user exceptions via `std::exception_ptr`
 - A caller can consume queued rows while the internal worker is still finishing a
   source window. Keep source exhaustion worker-owned: `eof_` is a plain internal
@@ -117,7 +121,9 @@ operations usable in both modes; guard throwing conveniences with `CSV_EXCEPTION
 Do not introduce abort-based substitutes for recoverable CSV errors. Test both real
 exception-enabled and compiler-disabled builds, including DataFrame and writing.
 
-See `tests/AGENTS.md` for test strategy, checklist, and conventions.
+Group related test files under `tests/<feature>/` when adding a suite or splitting
+a large translation unit. Keep fixtures used only by that group beside its tests.
+See [test organization](tests/AGENTS.md#test-organization) for the pattern.
 
 ### Rules for Coding
 Keep `CSVError` lightweight: it is created and cleared throughout ordinary reading,

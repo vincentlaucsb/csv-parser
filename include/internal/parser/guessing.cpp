@@ -24,16 +24,7 @@ namespace csv {
                 }
                 ++row_index; // Blank rows also count toward the header's physical index.
             };
-            // Guessing uses the same record sink as a binding with no selected fields.
-            const std::vector<size_t> no_columns;
-            BoundRowSink sink{no_columns, &count_width, [](void*) {},
-                [](void*, size_t, csv::string_view) {},
-                [](void* counter, size_t width, csv::string_view, size_t) {
-                    (*static_cast<decltype(count_width)*>(counter))(width);
-                }};
-            BoundScanner parser(parse_flags, ws_flags);
-            parser.parse_chunk(head, {}, sink);
-            parser.end_feed();
+            const auto sample = scan_row_widths(head, parse_flags, ws_flags, true, count_width);
 
             double final_score = 0;
             size_t header_row = 0;
@@ -56,11 +47,13 @@ namespace csv {
                 header_row = 0;
             }
 
-            return { header_row, mode_row_length, final_score };
+            return { header_row, mode_row_length, final_score, sample };
         }
 
-        CSVGuessResult guess_format(csv::string_view head, const std::vector<char>& delims, CSVError& error) {
+        CSVGuessResult guess_format(csv::string_view head, const std::vector<char>& delims, CSVError& error,
+            RecordSample* sample) {
             error.clear();
+            if (sample) *sample = {};
             if (delims.empty()) {
                 fail_static(error, CSVErrorCode::InvalidFormat, "At least one delimiter is required.");
                 return {',', 0, 0};
@@ -95,6 +88,10 @@ namespace csv {
                     current_delim = cand_delim;
                     header = result.header;
                     n_cols = result.mode_row_length;
+                    if (sample) {
+                        *sample = result.sample;
+                        sample->bytes += bom_skip; // Match the source window's absolute offset.
+                    }
                 }
             }
 

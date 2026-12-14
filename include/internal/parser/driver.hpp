@@ -27,6 +27,7 @@
 #include "core.hpp"
 #include "bound_row.hpp"
 #include "../csv_row.hpp"
+#include "../reader_queue.hpp"
 #include "../speculative/diagnostics.hpp"
 #include "../speculative/parallel_parser.hpp"
 
@@ -44,13 +45,15 @@ namespace csv {
             size_t header;
             size_t mode_row_length;
             double score;
+            RecordSample sample;
         };
 
         GuessScore calculate_score(csv::string_view head, const CSVFormat& format);
 
         /** Guess the delimiter used by a delimiter-separated values file. */
         CSVGuessResult guess_format(
-            csv::string_view head, const std::vector<char>& delims, CSVError& error);
+            csv::string_view head, const std::vector<char>& delims, CSVError& error,
+            RecordSample* sample = nullptr);
 
         template<typename TStream>
         size_t read_stream_bytes(TStream& source, char* destination, size_t size, CSVError& error) {
@@ -176,13 +179,17 @@ namespace csv {
             virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
             virtual ParserDFAState ending_state() const noexcept = 0;
 
+            virtual void set_output(RowCollection&) = 0;
+#if CSV_ENABLE_THREADS
+            virtual void set_output(SingleThreadDeque<CSVRow>&) = 0;
+#endif
+            virtual CSVRow pop_header() = 0;
             virtual CSVParseWindowResult parse_window(
-                const CSVSourceWindow&, size_t budget,
-                RowCollection& output, CSVError& error
+                const CSVSourceWindow&, size_t budget, CSVError& error
             ) = 0;
 
             virtual CSVParseWindowResult parse_header(
-                const CSVSourceWindow&, size_t limit, RowCollection&, CSVError&) = 0;
+                const CSVSourceWindow&, size_t limit, CSVError&) = 0;
             virtual CSVParseWindowResult parse_bound(
                 const CSVSourceWindow&, BoundRowSink&, bool resume, CSVError&) = 0;
 #if CSV_ENABLE_THREADS
@@ -228,7 +235,34 @@ namespace csv {
             /** Parse the next block of data */
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
 
+            /** Share the automatic budget between input and decoded CSVRow
+             *  bytes. read_window retries long records at the full budget.
+             *  Explicit budgets and bound reads keep their original windows. */
+            void next_rows() {
+                const auto budget = format.format.get_chunk_size();
+                // Avoid a second parse window when the entire file fits in one.
+                const bool fits = source_size_ != 0 && source_size_ <= budget;
+                next(uses_automatic_source_budget() && !fits ? budget / 2 : budget);
+            }
+
+            void set_output(RowCollection& output) {
+                CSVParserCore<>::set_output(output);
+                parse_orchestrator_->set_output(output);
+            }
+
+            void set_output(ReaderQueue<CSVRow>& queue) {
+#if CSV_ENABLE_THREADS
+                if (queue.shared()) {
+                    set_output(*queue.shared());
+                    return;
+                }
+#endif
+                parse_orchestrator_->set_output(queue.local());
+            }
+
             void next_header(size_t bytes, size_t limit);
+            CSVRow pop_header_row();
+            size_t record_capacity_hint(size_t record_size) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
 #if CSV_ENABLE_THREADS
             csv::string_view resident_text(size_t offset) const noexcept;
@@ -326,6 +360,7 @@ namespace csv {
             size_t resident_offset_ = 0;
 #endif
             CSVSourceWindow window_;
+            RecordSample guessed_sample_;
             bool refill_window_ = true;
             bool resume_bound_ = false;
         };

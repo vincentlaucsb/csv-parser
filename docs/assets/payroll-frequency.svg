@@ -1,0 +1,105 @@
+<svg aria-label="Count entities and positions" class="ranked-chart ranked-theme-auto" height="454.0" role="img" viewBox="0.0 0.0 824.0 454.0" width="824.0" xmlns="http://www.w3.org/2000/svg">
+	<style type="text/css">
+		<![CDATA[
+			.ranked-chart {
+				background: var(--ranked-background);
+			}
+			.ranked-chart .ranked-bar {
+				fill: var(--ranked-bar);
+			}
+			.ranked-chart .ranked-grid {
+				stroke: var(--ranked-grid);
+			}
+			.ranked-chart .ranked-highlight {
+				fill: var(--ranked-highlight);
+			}
+			.ranked-chart .ranked-muted {
+				fill: var(--ranked-muted);
+			}
+			.ranked-chart text {
+				fill: var(--ranked-text);
+				font-family: Arial, sans-serif;
+			}
+			.ranked-chart.ranked-theme-auto {
+				--ranked-background: #ffffff;
+				--ranked-bar: #7d8590;
+				--ranked-grid: #e5e7eb;
+				--ranked-highlight: #0969da;
+				--ranked-muted: #475569;
+				--ranked-text: #111827;
+			}
+			@media (prefers-color-scheme: dark) {
+				.ranked-chart.ranked-theme-auto {
+					--ranked-background: #111827;
+					--ranked-bar: #8b949e;
+					--ranked-grid: #374151;
+					--ranked-highlight: #58a6ff;
+					--ranked-muted: #aebacd;
+					--ranked-text: #f9fafb;
+				}
+			}
+		]]>
+	</style>
+	<title>Count entities and positions</title>
+	<desc>246,497 CA payroll records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51 / rustc 1.95.0
+csv-parser (C++ · 12 workers): 959 MB/s
+csv-parser (C++ · 4 workers): 779.7 MB/s
+libzsv compat (C · 1 thread): 569 MB/s
+rust-csv (Rust · 1 thread): 568 MB/s
+fast-cpp-csv-parser (C++ · 1 thread): 517 MB/s
+csv-parser (C++ · 1 thread): 511.9 MB/s
+Glaze (C++ · 1 thread): 139.4 MB/s
+rapidcsv (C++ · 1 thread): 104 MB/s
+</desc>
+	<text class="ranked-title" font-size="22" font-weight="700" text-anchor="start" x="20.0" y="38.0">Count entities and positions</text>
+	<text class="ranked-subtitle ranked-muted" font-size="13" text-anchor="start" x="20.0" y="60.0">246,497 CA payroll records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51 / rustc 1.95.0</text>
+	<line class="ranked-grid" x1="208.0" x2="208.0" y1="76.0" y2="412.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="208.0" y="429.0">0</text>
+	<line class="ranked-grid" x1="331.2" x2="331.2" y1="76.0" y2="412.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="331.2" y="429.0">250</text>
+	<line class="ranked-grid" x1="454.5" x2="454.5" y1="76.0" y2="412.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="454.5" y="429.0">500</text>
+	<line class="ranked-grid" x1="577.8" x2="577.8" y1="76.0" y2="412.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="577.8" y="429.0">750</text>
+	<line class="ranked-grid" x1="701.0" x2="701.0" y1="76.0" y2="412.0" />
+	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="701.0" y="429.0">1000</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="472.8" x="208.0" y="87.0" />
+	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="198.0" y="95.0">csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="109.0">C++ · 12 workers</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="690.8" y="101.0">959 MB/s</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="384.4" x="208.0" y="129.0" />
+	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="198.0" y="137.0">csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="151.0">C++ · 4 workers</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="602.4" y="143.0">779.7 MB/s</text>
+	<rect class="ranked-bar" height="20.0" width="280.5" x="208.0" y="171.0" />
+	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="198.0" y="179.0">libzsv compat</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="193.0">C · 1 thread</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="498.5" y="185.0">569 MB/s</text>
+	<rect class="ranked-bar" height="20.0" width="280.0" x="208.0" y="213.0" />
+	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="198.0" y="221.0">rust-csv</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="235.0">Rust · 1 thread</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="498.0" y="227.0">568 MB/s</text>
+	<rect class="ranked-bar" height="20.0" width="254.9" x="208.0" y="255.0" />
+	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="198.0" y="263.0">fast-cpp-csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="277.0">C++ · 1 thread</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="472.9" y="269.0">517 MB/s</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="252.3" x="208.0" y="297.0" />
+	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="198.0" y="305.0">csv-parser</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="319.0">C++ · 1 thread</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="470.3" y="311.0">511.9 MB/s</text>
+	<rect class="ranked-bar" height="20.0" width="68.7" x="208.0" y="339.0" />
+	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="198.0" y="347.0">Glaze</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="361.0">C++ · 1 thread</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="286.7" y="353.0">139.4 MB/s</text>
+	<rect class="ranked-bar" height="20.0" width="51.3" x="208.0" y="381.0" />
+	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="198.0" y="389.0">rapidcsv</text>
+	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="198.0" y="403.0">C++ · 1 thread</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="269.3" y="395.0">104 MB/s</text>
+<style>
+    .ranked-label { font-size: 17px; transform: translateY(-2px); }
+    .ranked-value, .ranked-extra { font-size: 16px; }
+    .ranked-subtitle { font-size: 14px; }
+    .ranked-sublabel, .ranked-extra-heading, .ranked-tick { font-size: 13px; }
+    .ranked-sublabel { transform: translateY(1px); }
+</style>
+</svg>

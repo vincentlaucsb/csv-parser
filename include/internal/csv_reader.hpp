@@ -10,7 +10,9 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <new>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -51,6 +53,11 @@ namespace csv {
      *  @endcode
      */
     class CSVReader {
+        template<class Record>
+        using CanCollectRecord = std::integral_constant<bool,
+            std::is_default_constructible<Record>::value &&
+            (std::is_move_constructible<Record>::value || std::is_copy_constructible<Record>::value)>;
+
     public:
         /**
          * An input iterator capable of handling large files.
@@ -294,7 +301,9 @@ namespace csv {
          * @note This permanently consumes rows from the stream.
          *
          * @par Performance Notes
-         * - The default input window budgets 10,000,000 bytes per parser worker.
+         * - Automatic CSVRow reads normally request 5,000,000 bytes per worker
+         *   and can use 10,000,000 per worker for a long record or to read
+         *   an entire file in a single window.
          *   Setting `CSVFormat::chunk_size()` fixes the total window size.
          * - For field-access performance details, read the documentation for
          *   `CSVRow` and `CSVField`.
@@ -448,6 +457,35 @@ namespace csv {
             return read;
         }
 
+        /** Collect remaining CSVRow objects or mapped records in input order.
+         *  CSVRow keeps its input storage alive. Mapped records require owning
+         *  text and must be default-constructible and movable or copyable.
+         *  As with read_chunk(), a failed read throws and does not rewind the
+         *  reader. At EOF the result is empty.
+         */
+        template<class Record, csv::enable_if_t<std::is_same<Record, CSVRow>::value ||
+            internals::supports_record_read<Record>(), int> = 0,
+            csv::enable_if_t<CanCollectRecord<Record>::value, int> = 0>
+        explicit operator std::vector<Record>() {
+            std::vector<Record> out;
+            if (parser && !error_ && physical_record_ == 0) {
+                // Even non-consuming lookahead can have started a worker.
+                read_scheduler_.join();
+                const size_t hint = parser->record_capacity_hint(sizeof(Record));
+                if (hint && hint <= out.max_size()) {
+                    try {
+                        out.reserve(hint);
+                    } catch (const std::bad_alloc&) {
+                        // A short first sample can overestimate the final allocation.
+                        // Let normal vector growth report any actual allocation failure.
+                    }
+                }
+            }
+            // A result too large for the vector must fail instead of returning a prefix.
+            read_chunk(out, (std::numeric_limits<size_t>::max)());
+            return out;
+        }
+
         /** Read the first available row and return an iterator positioned on it. */
         iterator begin();
 
@@ -568,7 +606,7 @@ namespace csv {
         std::unique_ptr<internals::parser::CSVParserDriverBase> parser = nullptr;
 
         /** Queue of parsed CSV rows */
-        std::unique_ptr<internals::ReaderQueue<CSVRow>> records{new internals::ReaderQueue<CSVRow>};
+        std::unique_ptr<internals::ReaderQueue<CSVRow>> records;
 
         /**
          * Optional owned stream used by two paths:
@@ -593,7 +631,8 @@ namespace csv {
     private:
         struct initialize_tag {};
         CSVReader(const CSVFormat& format, initialize_tag)
-            : _format(format), read_scheduler_(format.is_threading_enabled()) {}
+            : _format(format), records(new internals::ReaderQueue<CSVRow>(format.is_threading_enabled())),
+              read_scheduler_(format.is_threading_enabled()) {}
         CSVError error_;
         // A binding determines T at runtime. Only a change of read mode needs
         // type erasure; producing and consuming records both use ReaderQueue<T>.
@@ -617,8 +656,8 @@ namespace csv {
         // of mapping until a new direct record is successfully published.
         std::unique_ptr<RecordBinding> record_binding_;
         struct RecordViews {
-            std::vector<std::string> current;
-            std::vector<std::string> previous;
+            std::shared_ptr<void> current;
+            std::shared_ptr<void> previous;
             bool retain_previous = false;
         };
         std::unique_ptr<RecordViews> record_views_;
@@ -646,14 +685,13 @@ namespace csv {
             bool read(CSVReader& reader, void* destination, CSVError& error) override {
                 return reader.try_read_binding(binding_, error,
                     [this, &reader, destination](typename CSVBinding<T...>::Record& row) {
-                        std::vector<std::string>* published = nullptr;
+                        std::shared_ptr<void>* published = nullptr;
                         constexpr size_t views = CSVBinding<T...>::view_count;
                         if (views) {
                             if (!reader.record_views_) reader.record_views_.reset(new RecordViews);
                             auto& storage = *reader.record_views_;
                             if (storage.retain_previous) {
                                 // Postfix needs the old bytes through this successful read.
-                                if (storage.previous.size() < views) storage.previous.resize(views);
                                 storage.current.swap(storage.previous);
                             }
                             published = &storage.current;
@@ -673,9 +711,8 @@ namespace csv {
 
             static bool collect_chunk(RecordBinding& binding, CSVReader& reader, void* destination,
                 size_t max_rows, CSVError& error) {
-                using CanCollect = std::integral_constant<bool, CSVBinding<T...>::view_count == 0 &&
-                    std::is_default_constructible<Row>::value &&
-                    (std::is_move_constructible<Row>::value || std::is_copy_constructible<Row>::value)>;
+                using CanCollect = std::integral_constant<bool,
+                    CSVBinding<T...>::view_count == 0 && CanCollectRecord<Row>::value>;
                 return static_cast<TypedRecordBinding&>(binding).collect(
                     reader, destination, max_rows, error, CanCollect{});
             }
@@ -853,7 +890,7 @@ namespace csv {
 
             void operator()() const {
                 const auto& plan = *static_cast<const typename Binding::Plan*>(reader.active_plan_.get());
-                reader.parser->next_bound_window(reader._chunk_size, plan, queue);
+                reader.parser->next_bound_window(reader._chunk_size, plan, *queue.shared());
             }
         };
 
@@ -888,7 +925,7 @@ namespace csv {
                 });
             // Consumed staging slots can still own strings from skipped records or
             // swapped destinations. Release them when the detached batch is done.
-            if (error_ || !queue.has_detached_rows()) queue.clear_detached();
+            if (error_ || queue.local().empty()) queue.local().clear();
         }
 #endif
 
@@ -934,22 +971,11 @@ namespace csv {
         template<class Queue, class Prepare, class Consume>
         void drain_reader_batch(Queue& queue, size_t remaining,
             const Prepare& prepare, const Consume& consume) {
-#if CSV_ENABLE_THREADS
-            if (!queue.has_detached_rows()) {
-                queue.detach_for_chunk(remaining);
-            }
-            const size_t count = std::min(remaining, queue.detached_size());
+            const size_t count = queue.prepare_batch(remaining);
             prepare(count);
             for (size_t i = 0; i < count; ++i) {
-                if (!consume(std::move(queue.take_detached()))) break;
+                if (!consume(std::move(queue.local().take_front()))) break;
             }
-#else
-            const size_t count = std::min(remaining, queue.size());
-            prepare(count);
-            for (size_t i = 0; i < count; ++i) {
-                if (!consume(queue.pop_front())) break;
-            }
-#endif
         }
 
         void open_file(csv::string_view filename, const CSVFormat& format);

@@ -8,7 +8,12 @@ wall time in seconds and by 1,000,000. The times come from the
 All five libraries read the same eight-column file. Each row retains an owned
 `note` string, integer `quantity`, and double `amount`.
 C++ fills a `std::vector<Trade>` and Rust a `Vec<Trade>`. csv-parser uses
-`rows<Trade>()`. rust-csv uses Serde and runs in-process through a native
+`std::vector<Trade>(reader)` with a comma delimiter and header row zero.
+The [C++20 desktop study](../../internal/native_structs/desktop.md) compares
+the iterator, chunk and direct collectors on the same inputs. The
+[paired AVX2 study](../../internal/native_structs/README.md#windows-desktop-confirmation)
+isolates the effect of reusing SIMD masks.
+rust-csv uses Serde and runs in-process through a native
 library. Glaze maps the named fields using its metadata API and skips the
 other five. Its timed read includes loading the file into the buffer Glaze
 parses. Ben Strasser's fast-cpp-csv-parser resolves the three headers once
@@ -26,7 +31,9 @@ its single-threaded compatibility engine, which passed verification.
 Its row callback resolves the
 three headers once, converts the numeric fields with `std::from_chars`,
 and copies the decoded note into the destination vector.
-The Release build used MSVC 19.51 with C++23 for the Glaze-enabled executable,
+The chart run used the library at `81822bed` on an i5-12400 with the file on
+a WD40EZAZ HDD. The Glaze-enabled executable used MSVC 19.51 in x64
+Release mode with AVX2 and C++23. The peer versions were
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
 [`574a9fe`](https://github.com/ben-strasser/fast-cpp-csv-parser/tree/574a9fe4d323ba63416877a4a5fe59088d37aa34).
 
@@ -46,25 +53,26 @@ strings are destroyed.
 Every ranked configuration returned 25 million rows with the same order-sensitive
 checksum, `2409521572366396405`. The CSV's SHA-256 is
 `142fa31521ff90f758b700f28162ead88445cbc6327dd4a53277779e4cc57637`.
-[Google Benchmark samples](results/25000000_rows/quoted/native_structs_per_worker.json)
+[Google Benchmark samples](results/25000000_rows/quoted/native_structs_vector.json) · [Independent checks](results/25000000_rows/quoted/native_structs_vector_checks.json)
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 4.117 | 0.531 | 0.489–0.565 | 5.8% |
-| csv-parser, 4 workers | 5.688 | 0.384 | 0.381–0.412 | 3.0% |
-| libzsv v1.4.4 compat, 1 thread | 6.659 | 0.328 | 0.301–0.356 | 5.6% |
-| rust-csv, 1 thread | 6.894 | 0.317 | 0.301–0.337 | 3.8% |
-| fast-cpp-csv-parser, 1 thread | 7.599 | 0.288 | 0.274–0.312 | 4.0% |
-| Glaze, 1 thread | 9.261 | 0.236 | 0.215–0.248 | 4.0% |
-| csv-parser, 1 thread | 9.662 | 0.226 | 0.219–0.240 | 2.5% |
+| csv-parser, 12 workers | 2.995 | 0.730 | 0.706–0.860 | 8.5% |
+| csv-parser, 4 workers | 3.971 | 0.551 | 0.540–0.582 | 2.9% |
+| libzsv v1.4.4 compat, 1 thread | 5.952 | 0.367 | 0.333–0.387 | 4.1% |
+| rust-csv, 1 thread | 6.801 | 0.321 | 0.316–0.360 | 4.7% |
+| fast-cpp-csv-parser, 1 thread | 7.020 | 0.311 | 0.295–0.324 | 3.1% |
+| csv-parser, 1 thread | 7.667 | 0.285 | 0.271–0.297 | 2.5% |
+| Glaze, 1 thread | 8.664 | 0.252 | 0.230–0.267 | 4.6% |
 
 The throughput CV is the sample standard deviation divided by the mean across
-the nine repetitions. The earlier run on this fixture is archived separately.
+the nine repetitions. Previous measurements used iterator collection.
+[Earlier seven configurations](results/25000000_rows/quoted/native_structs_per_worker.json) ·
 [Earlier six configurations](results/25000000_rows/quoted/native_structs.json) · [Earlier libzsv run](results/25000000_rows/quoted/native_structs_zsv.json)
 
 ## Earlier 2.5-million-row results
 
-The smaller fixtures also measure clean records and quoted fields with embedded
+The earlier iterator runs on smaller fixtures also measure clean records and quoted fields with embedded
 newlines. Strasser's reader ends each record at a physical line break, so it
 has no multiline result. [Clean](results/2500000_rows/clean/native_structs.json)
 · [Quoted](results/2500000_rows/quoted/native_structs.json) · [Multiline](results/2500000_rows/multiline/native_structs.json)
@@ -90,7 +98,9 @@ For a shared build, put its DLL beside the benchmark executable or on
 `PATH` before running it.
 
 ```powershell
-cmake -S benchmarks -B build/google-structs -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
+cmake -S benchmarks -B build/google-structs -A x64 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
+  "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" -DCSV_BENCH_FETCH_RAPIDCSV=ON `
+  -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
   "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary" -DCMAKE_BUILD_TYPE=Release
 cmake --build build/google-structs --config Release --target csv_parser_multi_pass_bench
 $exe = "build/google-structs/Release/csv_parser_multi_pass_bench.exe"
@@ -100,13 +110,13 @@ foreach ($peer in "glaze", "strasser", "zsv") {
     & $exe --verify-trade-peer $peer $file
     if ($LASTEXITCODE -ne 0) { throw "Invalid $peer output" }
 }
-$filter = '^(BM_csv_parser_collect_trade_8col/(1|4|12)|BM_(rust_csv|strasser|glaze|zsv)_collect_trade_8col)/real_time$'
+$filter = '^(BM_csv_parser_collect_trade_vector_8col/(1|4|12)|BM_(rust_csv|strasser|glaze|zsv)_collect_trade_8col)/real_time$'
 & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x $file | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Warmup failed" }
 & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x --benchmark_repetitions=9 `
   --benchmark_enable_random_interleaving=true --benchmark_display_aggregates_only=true `
   "--benchmark_context=profile=quoted,input_bytes=$((Get-Item $file).Length),fixture_rows=25000000" `
-  --benchmark_out_format=json --benchmark_out=build/native_structs.json $file
+  --benchmark_out_format=json --benchmark_out=build/native_structs_vector.json $file
 if ($LASTEXITCODE -ne 0) { throw "Measurement failed" }
 ```
 
@@ -139,9 +149,9 @@ $env:PATH = "$zsvRoot;$env:PATH"
 ## Standalone Rust comparison
 
 Each `Trade` keeps the decoded `note` string, an integer
-`quantity`, and a double `amount`. C++ constructs a `std::vector<Trade>` from
-move iterators over `reader.rows<Trade>()`. Rust uses Serde and collects the
-deserialized records into a `Vec<Trade>`. Both vectors grow as records arrive.
+`quantity`, and a double `amount`. The archived C++ run constructed
+a `std::vector<Trade>` from move iterators over `reader.rows<Trade>()`. Rust uses Serde and collects the
+deserialized records into a `Vec<Trade>`. Both vectors grew as records arrived.
 The quoted and multiline profiles put the escapes and line breaks in `note`,
 so the benchmark pays to decode and retain them. [rust-csv](https://github.com/BurntSushi/rust-csv)
 
@@ -171,6 +181,10 @@ default 50 MiB threshold. The runner checks the speculative chunk count after ea
 With 12 workers, C++ collected 1.58–1.77× as many input bytes per second as single-threaded Rust. The Python runner independently checks an order-sensitive checksum over every retained string, quantity, and double. [Raw samples](../../shared/rust-csv/rust-csv-samples.csv)
 
 ### Reproduce the standalone comparison
+
+The current runner selects `collect-vector` for C++ and `collect` for Rust.
+The historical table above used `collect` for both. To reproduce that run,
+use the runner from `886cc48`.
 
 From the repository root, build the two executables and generate the three
 2.5-million-row inputs. Cargo builds the Rust executable.
@@ -204,7 +218,7 @@ to the 25-million-row quoted fixture.
 ```powershell
 benchmarks/shared/rust-csv/target/release/rust-csv-bench.exe collect $file 1
 foreach ($workers in 1, 4, 12) {
-    build/rust-comparison/Release/csv_parser_collection_bench.exe collect $file $workers
+    build/rust-comparison/Release/csv_parser_collection_bench.exe collect-vector $file $workers
 }
 ```
 

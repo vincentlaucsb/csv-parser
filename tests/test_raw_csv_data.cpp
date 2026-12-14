@@ -8,6 +8,9 @@
 #include <sstream>
 #include <string>
 #include <utility>
+#if CSV_ENABLE_THREADS
+#include <thread>
+#endif
 #include <vector>
 
 using namespace csv;
@@ -212,20 +215,44 @@ TEST_CASE("Raw parser without output sink ignores emitted rows", "[raw_csv_parse
     REQUIRE_NOTHROW(parser.end_feed());
 }
 
-TEST_CASE("Quote arena keeps early views stable after later appends", "[raw_csv_parse][realized_quotes]") {
-    RawCSVQuoteArena arena;
-    const auto first_start = arena.append("early\"field");
-    const auto first_view = arena.view(first_start, std::string("early\"field").size());
-    const auto first_data = first_view.data();
-
-    std::string large_later(internals::PAGE_SIZE * 2, 'x');
-    const auto later_start = arena.append(large_later);
-    const auto later_view = arena.view(later_start, large_later.size());
-
-    REQUIRE(first_view == "early\"field");
-    REQUIRE(first_view.data() == first_data);
-    REQUIRE(later_view == large_later);
+TEST_CASE("Quote storage keeps published spans stable through the last byte", "[raw_csv_parse][realized_quotes]") {
+    const size_t later = CSV_CHUNK_SIZE_DEFAULT + 1;
+    RawCSVQuoteArena arena(3 + later);
+    CHECK(arena.view(0, 0).empty());
+    const auto first = arena.allocate_contiguous(3);
+    std::copy_n("a\"b", 3, first.data);
+    const auto early = arena.view(first.offset, 3);
+    const auto tail = arena.allocate_contiguous(later);
+    REQUIRE(tail.data == first.data + 3);
+    std::fill_n(tail.data, later, 'x');
+    CHECK(arena.view(tail.offset, later).back() == 'x');
+    CHECK(arena.view(first.offset, 3).data() == early.data());
+    CHECK(early == "a\"b");
 }
+
+#if CSV_ENABLE_THREADS
+TEST_CASE("Quote readers use published ranges while a producer fills the tail", "[raw_csv_parse][realized_quotes]") {
+    const size_t fields = 500000;
+    RawCSVQuoteArena arena(3 + fields * 24);
+    const auto early = arena.allocate_contiguous(3);
+    std::copy_n("a\"b", 3, early.data);
+    // Start after publication, then access disjoint ranges without locking.
+    // Reading the producer cursor in view() would introduce a data race here.
+    std::thread producer([&] {
+        for (size_t i = 0; i < fields; ++i) {
+            std::fill_n(arena.allocate_contiguous(24).data, 24, static_cast<char>('a' + i % 26));
+        }
+    });
+    bool stable = true;
+    for (size_t i = 0; i < fields; ++i) {
+        const auto view = arena.view(early.offset, 3);
+        if (view.data() != early.data || view != "a\"b") stable = false;
+    }
+    producer.join();
+    CHECK(stable);
+    CHECK(arena.size() == 3 + fields * 24);
+}
+#endif
 
 TEST_CASE("CSVParserCore default policies emit CSVRow output", "[raw_csv_parse][parser_core][policy]") {
     CSVParserCore<std::vector<CSVRow>> parser(

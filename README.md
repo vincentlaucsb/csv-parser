@@ -8,11 +8,15 @@ I wanted a CSV library that was fast and reliable without forcing you into eithe
 This library tries to be **fast for developers** and **fast for your computer**.
 
 - [Quick Start](#quick-start)
+  - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
   - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
 - [Performance and Memory Requirements](#performance-and-memory-requirements)
+  - [DataFrame vs rapidcsv](#dataframe-vs-rapidcsv)
+  - [Import profiling](#profile-a-csv-before-import)
+  - [Frequency analysis](#count-values-in-two-columns)
 - [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
 - [Bug Reports](#bug-reports)
 - [Documentation](#documentation)
@@ -30,6 +34,26 @@ price,symbol,quantity
 189.25,AAPL,10
 422.50,MSFT,5
 ```
+
+### Load, edit and save a CSV
+
+For a file that fits in memory, use a `DataFrame` to edit cells by row
+and column name. Row numbers start at zero. This changes MSFT’s quantity
+from `5` to `8` and writes the header and both rows to a new file.
+
+```cpp
+#include "csv.hpp"
+#include <fstream>
+
+int main() {
+    csv::DataFrame<> trades("trades.csv");
+    trades[1]["quantity"] = "8";
+    csv::CSVWriter<std::ofstream>{"updated.csv"} << trades;
+}
+```
+
+See the [DataFrame guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#dataframe_keys)
+and the [load, edit and save comparison with rapidcsv](benchmarks/comparisons/dataframe_roundtrip/README.md).
 
 ### Streaming large files with iterators
 
@@ -136,18 +160,35 @@ See the [typed record guide](https://vincentlaucsb.github.io/csv-parser/high_per
 
 ### Collecting records in a vector or deque
 
-To keep all the records, pass the iterators from `rows<Trade>()` to the
-container's constructor. This example uses the same mapping and requires `<vector>`.
+With the mapping above and `<vector>`, you can load the file in one line.
+
+```cpp
+std::vector<Trade> trades(csv::CSVReader{"trades.csv"});
+```
+
+With an open reader, `std::vector<Trade> trades(reader);` consumes the remaining
+records in order. The conversion is explicit and requires exceptions. Use
+`std::string` for mapped text. The vector conversion rejects borrowed
+`csv::string_view` fields before consuming any records.
+
+To keep every column without defining a mapping, construct a vector of
+ordinary rows. Each row keeps its input storage alive after the reader
+goes out of scope. Use bounded batches if the file is too large to retain.
+
+```cpp
+std::vector<csv::CSVRow> rows(csv::CSVReader{"trades.csv"});
+```
+
+For other containers, pass the iterators from `rows<Trade>()` to the
+constructor. For example, with `<deque>` you can write
 
 ```cpp
 csv::CSVReader reader("trades.csv");
 auto rows = reader.rows<Trade>();
-std::vector<Trade> trades(rows.begin(), rows.end());
+std::deque<Trade> trades(rows.begin(), rows.end());
 ```
 
-For a deque, include `<deque>` and change the last line to
-`std::deque<Trade> trades(rows.begin(), rows.end());`.
-Use `std::string` for text you keep. A `csv::string_view` member can be
+Use owning strings here too. A `csv::string_view` member can be
 invalidated by the next successful typed read, including an iterator advance.
 
 You can also fill a vector directly with `read_chunk()`. Pass
@@ -174,20 +215,58 @@ On modern consumer PCs, this is the fastest production-grade C++ library [as mea
 These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
 (6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
-![File to native structs. csv-parser with 12 workers leads at 531 MB/s.](docs/assets/file-to-native-structs.svg)
+#### DataFrame vs rapidcsv
+
+**csv-parser finished loading, editing and saving five million rows before
+rapidcsv finished loading them.** With one worker, csv-parser took 3.16 seconds
+for the full round trip. rapidcsv took 3.89 seconds to load and 8.02 seconds
+for the round trip.
+
+![Editable CSV documents. csv-parser loaded, edited and saved in 2.53 seconds with 12 workers or 3.16 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+
+Both libraries changed the same two cells by column name and saved the
+whole document. We checked every saved byte after timing.
+[DataFrame and rapidcsv results](benchmarks/comparisons/dataframe_roundtrip/README.md)
+
+#### Load a vector of native records
+
+![File to native structs. csv-parser with 12 workers leads at 729.9 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
-retaining a decoded string, an integer, and a double per row. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
+retaining a decoded string, an integer, and a double per row. csv-parser uses
+`std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
-![Checksum of all fields. csv-parser with 12 workers leads at 391 MB/s and uses 513.3 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
+#### Profile a CSV before import
 
-Each reader hashes all 200 million decoded fields in the same file, in order.
-The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/comparisons/all_columns_checksum/README.md)
+How wide should each column be? Each reader discovers the schema at runtime
+and visits all 40 million decoded fields. The profile counts records and
+columns, tracks empty fields, maximum length and total bytes per column,
+and finds the longest decoded record.
 
-![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 3004.7 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Import profile of five million quoted records. libzsv reached 688.2 MB/s and csv-parser with 12 workers reached 635.2 MB/s.](docs/assets/import-profile.svg)
+
+#### Count values in two columns
+
+Which positions appear most often on California's state payroll?
+Each reader builds separate frequency tables for `Entity Name` and
+`Position` across 246,497 records.
+
+![California payroll frequencies. csv-parser with 12 workers reached 959.0 MB/s.](docs/assets/payroll-frequency.svg)
+
+The five-million-row quoted file pairs a text column, `state`, with an
+unsigned integer, `quantity`. Every reader uses the same C++ maps and
+numeric conversion, including rust-csv through FFI.
+
+![State and quantity frequencies. csv-parser with 12 workers reached 710.2 MB/s.](docs/assets/quoted-frequency.svg)
+
+[Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
+
+#### Aggregate vehicle listing IDs
+
+![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,842 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.48 seconds (3.00 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+**0.30 seconds (4.84 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.
@@ -253,8 +332,10 @@ for engine-owned resources, conversions, DataFrames, writing, and error semantic
 
 `CSVReader` automatically chooses a parser worker count for large files and
 streams. Consume each reader from one thread. The default input budget is
-10 MB per parser worker. If you set `chunk_size()`, that size is the total
-budget shared by all workers and must fit your longest record.
+10 MB per parser worker. For larger files, `CSVRow` normally requests half
+that amount to leave room for decoded fields. A long record can still use the
+full budget. Setting `chunk_size()` fixes the total input window shared by all
+workers. It must fit your longest record.
 
 For more details and how to tune the parser, see the [CSV Tuning guide](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html).
 

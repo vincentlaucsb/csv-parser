@@ -60,7 +60,8 @@ def reference_results(path, generated_rows=None):
 def run_sample(case, workload, path, size, expected):
     engine, executable, workers = case
     if engine in ("cpp", "rust"):
-        command = [executable, workload, path, str(workers)]
+        mode = "collect-vector" if engine == "cpp" and workload == "collect" else workload
+        command = [executable, mode, path, str(workers)]
     else:
         command = [executable, "--vehicle-id", engine, path]
     result = subprocess.run(command, capture_output=True, text=True)

@@ -12,113 +12,70 @@
 
 namespace csv {
     namespace internals {
-        /** Minimal row queue used when parser threading is disabled.
-         *
-         *  This intentionally stores rows directly. It only needs to satisfy the
-         *  parser queue operations in RowDequeLike; it does not mirror
-         *  ThreadSafeDeque's batch storage or test-only inspection helper.
+        template<class T> class ReaderQueue;
+
+        /** Consumer-owned FIFO. A synchronous reader exhausts one window
+         *  before starting the next. Keep its storage for the next window,
+         *  and use the same cursor for detached background batches.
          */
         template<typename T>
         class SingleThreadDeque {
         public:
-            SingleThreadDeque(size_t notify_size = 100) {
-                (void)notify_size;
-            }
-
-            SingleThreadDeque(const SingleThreadDeque& other) {
-                this->records_ = other.records_;
-                this->_is_empty = other._is_empty;
-                this->_is_waitable = other._is_waitable;
-            }
-
+            SingleThreadDeque(size_t = 100) {}
             SingleThreadDeque(const std::deque<T>& source)
-                : _is_empty(source.empty()),
-                  records_(source) {}
+                : records_(source.begin(), source.end()) {}
 
-            bool empty() const noexcept {
-                return this->_is_empty;
-            }
+            bool empty() const noexcept { return index_ == records_.size(); }
+            size_t size() const noexcept { return records_.size() - index_; }
 
             void push_back(T&& item) {
-                this->records_.push_back(std::move(item));
-                this->_is_empty = false;
+                if (empty()) clear();
+                records_.push_back(std::move(item));
             }
 
             void append_rows(std::vector<T>&& rows) {
-                if (rows.empty()) {
+                if (rows.empty()) return;
+                if (empty()) {
+                    records_ = std::move(rows);
+                    index_ = 0;
                     return;
                 }
-
-                this->records_.insert(
-                    this->records_.end(),
-                    std::make_move_iterator(rows.begin()),
-                    std::make_move_iterator(rows.end())
-                );
-                this->_is_empty = false;
+                records_.insert(records_.end(), std::make_move_iterator(rows.begin()),
+                    std::make_move_iterator(rows.end()));
             }
 
-            T pop_front() noexcept {
-                T item = std::move(this->records_.front());
-                this->records_.pop_front();
-
-                if (this->records_.empty()) {
-                    this->_is_empty = true;
-                }
-
-                return item;
-            }
+            T pop_front() { return std::move(take_front()); }
 
             /** Copy the front item without removing it. */
             bool try_copy_front(T& item) const {
-                if (this->records_.empty()) {
-                    return false;
-                }
-
-                item = this->records_.front();
+                if (empty()) return false;
+                item = records_[index_];
                 return true;
             }
 
             /** Move up to @p max_items rows into a caller-owned batch buffer. */
             size_t drain_front(std::vector<T>& out, size_t max_items) {
-                const size_t drain_count = this->records_.size() < max_items ? this->records_.size() : max_items;
-                out.reserve(out.size() + drain_count);
-
-                for (size_t i = 0; i < drain_count; ++i) {
-                    out.push_back(std::move(this->records_.front()));
-                    this->records_.pop_front();
-                }
-
-                if (this->records_.empty()) {
-                    this->_is_empty = true;
-                }
-
-                return drain_count;
+                const size_t count = size() < max_items ? size() : max_items;
+                out.reserve(out.size() + count);
+                for (size_t i = 0; i < count; ++i)
+                    out.push_back(pop_front());
+                return count;
             }
 
-            bool is_waitable() const noexcept {
-                return this->_is_waitable;
-            }
+            bool is_waitable() const noexcept { return waitable_; }
+            void wait() {}
+            void notify_all() { waitable_ = true; }
+            void kill_all() { waitable_ = false; }
 
-            void wait() {
-                // No-op in single-thread mode.
-            }
-
-            size_t size() const noexcept {
-                return this->records_.size();
-            }
-
-            void notify_all() {
-                this->_is_waitable = true;
-            }
-
-            void kill_all() {
-                this->_is_waitable = false;
-            }
+            // A chunk consumer can move directly from the current slot.
+            T& take_front() noexcept { return records_[index_++]; }
+            void clear() noexcept { records_.clear(); index_ = 0; }
 
         private:
-            bool _is_empty = true;
-            bool _is_waitable = false;
-            std::deque<T> records_;
+            friend class ReaderQueue<T>;
+            std::vector<T> records_;
+            size_t index_ = 0;
+            bool waitable_ = false;
         };
     }
 }

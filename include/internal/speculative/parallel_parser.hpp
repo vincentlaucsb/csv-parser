@@ -16,11 +16,11 @@ namespace csv {
             BoundChunkParser(const ParseFlagMap& flags, const WhitespaceMap& whitespace, const Plan* plan)
                 : scanner_(flags, whitespace), plan_(plan) {}
 
-            ParserChunkResult parse_chunk(csv::string_view bytes, const std::shared_ptr<void>&,
+            ParserChunkResult parse_chunk(csv::string_view bytes, const std::shared_ptr<void>& owner,
                 std::vector<Record>& output, const ParserChunkOptions& options) {
                 output_ = &output;
                 auto sink = row_sink();
-                return scanner_.parse_chunk(bytes, {}, sink, options);
+                return scanner_.parse_chunk(bytes, sink.views ? owner : std::shared_ptr<void>{}, sink, options);
             }
 
             void release_chunk() noexcept {}
@@ -33,7 +33,7 @@ namespace csv {
 
         private:
             BoundRowSink row_sink() {
-                return { plan_->columns, this,
+                return { plan_->columns, row_.backing(), this,
                     [](void* context) {
                         auto& parser = *static_cast<BoundChunkParser*>(context);
                         parser.plan_->begin(parser.row_);

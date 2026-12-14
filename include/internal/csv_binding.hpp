@@ -94,9 +94,22 @@ namespace csv {
         using binding_for = CSVBinding<typename std::remove_reference<decltype(binding_target(
             static_cast<typename std::remove_reference<Args>::type*>(nullptr)))>::type...>;
 
-        template<class T>
-        using staged_value = typename std::conditional<std::is_same<T, csv::string_view>::value,
-            std::string, T>::type;
+        // Only records containing views need a handle to the backing chunk.
+        template<bool Views>
+        struct BoundViewOwner {
+            std::shared_ptr<void>* backing() noexcept { return nullptr; }
+        };
+
+        template<>
+        struct BoundViewOwner<true> {
+            std::shared_ptr<void>* backing() noexcept { return &owner; }
+            std::shared_ptr<void> owner;
+        };
+
+        inline CSVConversionError stage_bound_value(csv::string_view text, csv::string_view& value) {
+            value = text;
+            return CSVConversionError::None;
+        }
 
         template<class T>
         CSVConversionError stage_bound_value(csv::string_view text, T& value) {
@@ -109,20 +122,12 @@ namespace csv {
         }
 
         template<class T>
-        void commit_bound_value(T& destination, T& value, std::string*&) {
+        void commit_bound_value(T& destination, T& value) {
             destination = value;
         }
 
-        inline void commit_bound_value(std::string& destination, std::string& value,
-            std::string*&) {
+        inline void commit_bound_value(std::string& destination, std::string& value) {
             destination.swap(value);
-        }
-
-        inline void commit_bound_value(csv::string_view& destination, std::string& value,
-            std::string*& published) {
-            auto& storage = *published++;
-            storage.swap(value);
-            destination = csv::string_view(storage.data(), storage.size());
         }
 
         template<class T>
@@ -195,8 +200,10 @@ namespace csv {
     private:
         friend class CSVReader;
 
-        struct Record {
-            std::tuple<internals::staged_value<T>...> values{};
+        static constexpr size_t view_count = internals::bound_view_count(static_cast<std::tuple<T...>*>(nullptr));
+
+        struct Record : internals::BoundViewOwner<(view_count != 0)> {
+            std::tuple<T...> values{};
             size_t width = 0;
             size_t failed = sizeof...(T);
 #if CSV_ENABLE_THREADS
@@ -312,7 +319,7 @@ namespace csv {
         }
 
         internals::parser::BoundRowSink serial_sink() noexcept {
-            return { plan_->columns, this, &begin_serial_row, &stage_serial_field, &end_serial_row };
+            return { plan_->columns, staged_.backing(), this, &begin_serial_row, &stage_serial_field, &end_serial_row };
         }
 
         static void begin_serial_row(void* context) {
@@ -335,6 +342,10 @@ namespace csv {
         bool convert_ordinary(size_t record, const CSVRow& row, CSVError& error, const Publish& publish) {
             plan_->begin(staged_);
             staged_.width = row.size();
+            IF_CONSTEXPR (view_count != 0) {
+                // Ordinary lookahead already realized quotes in RawCSVData.
+                if (*staged_.backing() != row.data) *staged_.backing() = row.data;
+            }
             const auto& columns = plan_->columns;
             for (size_t slot = 0; slot < columns.size() && columns[slot] < row.size(); ++slot)
                 plan_->field(staged_, slot, row.get_field(columns[slot]));
@@ -360,37 +371,33 @@ namespace csv {
             return true;
         }
 
-        static constexpr size_t view_count = internals::bound_view_count(static_cast<std::tuple<T...>*>(nullptr));
-
         template<class Target, class Destinations>
-        static CSV_FORCE_INLINE void publish_values(Record& row, std::vector<std::string>* published,
+        static CSV_FORCE_INLINE void publish_values(Record& row, std::shared_ptr<void>* published,
             Target target, const Destinations& destinations) {
-            // Heap storage keeps the strings' inline buffers stable when the binding or reader moves.
-            std::string* storage = nullptr;
-            if (view_count) {
-                if (published->size() < view_count) published->resize(view_count);
-                storage = published->data();
+            // A failed conversion must leave the last published chunk alive.
+            IF_CONSTEXPR (view_count != 0) {
+                if (*published != *row.backing()) *published = *row.backing();
             }
-            publish_values<0>(row, storage, target, destinations);
+            publish_values<0>(row, target, destinations);
         }
 
         template<size_t I, class Target, class Destinations>
         static typename std::enable_if<I == sizeof...(T)>::type
-        publish_values(Record&, std::string*&, Target, const Destinations&) {}
+        publish_values(Record&, Target, const Destinations&) {}
 
         template<size_t I, class Target, class Destinations>
         static CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T)>::type
-        publish_values(Record& row, std::string*& storage, Target target, const Destinations& destinations) {
+        publish_values(Record& row, Target target, const Destinations& destinations) {
             internals::commit_bound_value(internals::bound_destination(target, std::get<I>(destinations)),
-                std::get<I>(row.values), storage);
-            publish_values<I + 1>(row, storage, target, destinations);
+                std::get<I>(row.values));
+            publish_values<I + 1>(row, target, destinations);
         }
 
         internals::ColNamesPtr schema_;
         std::shared_ptr<const Plan> plan_;
         std::array<size_t, sizeof...(T)> indices_{};
         std::tuple<T*...> destinations_{};
-        std::vector<std::string> published_;
+        std::shared_ptr<void> published_;
         Record staged_{};
         csv::string_view raw_;
     };

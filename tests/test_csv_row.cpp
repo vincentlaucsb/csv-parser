@@ -307,7 +307,7 @@ TEST_CASE("CSVRow iterator snapshots preserve decoding and scalar slots", "[test
     }
     SECTION("Realized quoted text and whitespace trimming") {
         auto data = std::make_shared<internals::RawCSVData>();
-        const auto offset = data->quote_arena.append("  a\"b  ");
+        const auto offset = data->quote_arena.append_unpublished("  a\"b  ");
         data->fields.emplace_back(offset, size_t(7), true);
         data->has_ws_trimming = true;
         data->ws_flags = internals::make_ws_flags({' '});

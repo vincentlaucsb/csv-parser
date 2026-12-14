@@ -207,11 +207,8 @@ namespace csv {
             return length;
         }
 
-        inline void csv_push_row(RowCollection& sink, CSVRow&& row) {
-            sink.push_back(std::move(row));
-        }
-
-        inline void csv_push_row(std::vector<CSVRow>& sink, CSVRow&& row) {
+        template<class Sink>
+        inline void csv_push_row(Sink& sink, CSVRow&& row) {
             sink.push_back(std::move(row));
         }
 
@@ -252,9 +249,9 @@ namespace csv {
                 const ColNamesPtr& col_names
             ) {
                 IF_CONSTEXPR (CompactStorage) {
-                    data_ = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), PAGE_SIZE);
+                    data_ = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), bytes.size());
                 } else {
-                    data_ = std::make_shared<RawCSVData>();
+                    data_ = std::make_shared<RawCSVData>(bytes.size());
                 }
                 data_->parse_flags = parse_flags;
                 data_->ws_flags = ws_flags;
@@ -267,7 +264,6 @@ namespace csv {
                 IF_CONSTEXPR (EagerClassify) {
                     data_->field_scalars.reserve_for_source_size(bytes.size());
                 }
-                data_->quote_arena.reserve_for_source_size(bytes.size());
                 policy_.begin_chunk(data_);
             }
 
@@ -507,6 +503,7 @@ namespace csv {
 
             /** Precomputed SIMD broadcast vectors for find_next_non_special. */
             SentinelVecs simd_sentinels_;
+            StructuralMasks structural_masks_;
 
             /** An array where the (i + 128)th slot gives the ParseFlags for ASCII character i. */
             ParseFlagMap parse_flags_;
@@ -686,8 +683,12 @@ namespace csv {
                 if (field_start_ == UNINITIALIZED_FIELD)
                     field_start_ = data_pos_ - row_start_;
 
-#if !defined(CSV_NO_SIMD)
-                data_pos_ = find_next_non_special(in, data_pos_, this->simd_sentinels_);
+                // The DFA already classified this byte as NOT_SPECIAL.
+                ++data_pos_;
+
+#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+                data_pos_ = find_next_non_special(in, data_pos_, simd_sentinels_,
+                    quote_escape_, structural_masks_);
 #endif
 
                 while (data_pos_ < in.size() && compound_parse_flag(in[data_pos_]) == ParseFlags::NOT_SPECIAL)
@@ -751,6 +752,9 @@ namespace csv {
             ) {
                 this->bytes_ = chunk;
                 this->data_pos_ = 0;
+                // A new window may reuse the same allocation. resume_prefix()
+                // stays in the current window and can keep its remaining bits.
+                this->structural_masks_.block_end = 0;
                 this->row_start_ = 0;
                 this->field_count_ = 0;
                 this->field_start_ = UNINITIALIZED_FIELD;

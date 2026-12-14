@@ -130,8 +130,9 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - RawCSVFieldList
   - Compact field metadata storage (start/length/quote flags).
 
-- ThreadSafeDeque<CSVRow>
-  - Parser-to-consumer transport queue.
+- ReaderQueue<CSVRow>
+  - Owns a SingleThreadDeque for local rows and detached batches. Only a
+    background coordinator needs a ThreadSafeDeque for producer handoff.
   - Synchronization protocol is documented in THREADSAFE_DEQUE_DESIGN.md.
 
 ### Relationship diagrams
@@ -162,7 +163,7 @@ Reader + row/data ownership:
 ```text
 CSVReader
   -> parser->next() builds RawCSVData chunk
-  -> emits CSVRow objects into ThreadSafeDeque
+  -> emits CSVRow objects into the selected ReaderQueue sink
 
          +--------------------------+
          | RawCSVData               |
@@ -219,8 +220,12 @@ Operationally:
    consumer side. When `CSVFormat::threading(false)` is active, the same parse
    cycle runs synchronously on the caller thread and speculative parsing is
    disabled. In thread-enabled builds this runtime opt-out still uses
-   `ThreadSafeDeque<CSVRow>` internally; replacing it with `SingleThreadDeque`
-   would be a small optimization, not a semantic difference.
+   the same `SingleThreadDeque<CSVRow>` as a compile-time threadless build.
+   The driver binds the output at initialization. The orchestrator selects
+   the matching scanner specialization once per window, so row emission
+   always calls a concrete queue. A background coordinator uses
+   `ThreadSafeDeque` even with a single parser worker. The consumer drains
+   detached batches with the same vector cursor used by synchronous reads.
 
 ### Bound reads
 
@@ -235,8 +240,23 @@ validation and conversion succeed.
 
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,
 `T` holds the selected fields. The worker uses a reader-owned conversion plan
-to stage records independently of the binding and caller destinations. A staged
-record owns its selected text and carries its source offset and raw length.
+to stage records independently of the binding and caller destinations. Each
+record carries its source offset and raw length. Selected `std::string` fields
+own their bytes. A `csv::string_view` borrows the input, including the interior
+of a quoted field without doubled quotes. On the first selected doubled quote
+in a scan with views, `BoundOutput` attaches a `RawCSVQuoteArena` to the input
+owner. Each scanner writes into its own arena, including during speculative
+repair. Its input slice bounds all selected field lengths, just as for ordinary
+rows. Resuming a serial scan continues filling the same array. Switching
+bindings does not invalidate a previous binding's retained handle.
+
+A staged record with views retains one shared handle to the source or to the
+arena and its source. A buffered ordinary row lends its existing `RawCSVData`
+instead. Only successful publication replaces the binding's retained handle.
+A small view can therefore keep an entire mapped or stream window alive.
+The stream driver reuses a buffer only when it is the sole owner. Records
+without views have no such handle and can reuse decoding scratch.
+
 Serial bound reads stage one record at a time while borrowing the source
 driver's active input window. Files and streams both retain the input window
 until its queued records have drained. A mode switch resumes at the first
@@ -271,15 +291,20 @@ helpers live in `include/internal/speculative/` and
 
 ### Chunk boundary integrity
 
-The default source window uses 10,000,000 bytes per parser worker. Setting
+The default input limit is 10,000,000 bytes per parser worker. Ordinary
+`CSVRow` reads request half of this through `next_rows()` so that the input
+and a flat quote buffer normally fit together. A file known to fit in the
+full budget stays in a single window. If the first record exceeds
+that request, `read_window()` retries at the full limit. Bound reads and
+explicit byte requests keep their own window sizes. Setting
 `chunk_size()` explicitly fixes the total window size. Speculative workers parse
 adjacent slices of that window and repair cross-slice records by extending a
 view into the same input. File readers remap from the first incomplete record.
 Stream readers retain that tail, move it to the start of a reusable buffer when
 no rows still refer to it, and fill the remaining space directly from the
-stream. An unknown-length stream starts with 10 MB demand windows under the
-automatic policy. The window can grow to fit a long record or use the full
-worker budget once the stream reaches the speculative parsing threshold.
+stream. An unknown-length stream limits initial demand to at most 10 MB
+under the automatic policy. The window can grow to fit a long record or
+use the requested size once the stream reaches the speculation threshold.
 A buffer still shared with caller-held rows remains immutable. If a
 full window cannot complete a record, the stream checks for EOF to distinguish
 an exact-fit final record from a record exceeding the budget.
@@ -377,8 +402,28 @@ header longer than the mmap head buffer.
 
 ### Field storage and conversion contract
 
-The parser realizes doubled-quote fields into `RawCSVData::quote_arena`; ordinary
-fields remain views into source bytes. `CSVRow` applies trimming when creating a
+The parser decodes doubled-quote fields into `RawCSVData::quote_arena`.
+A scanner knows the actual slice length, including for explicit windows and
+speculative repairs. The first escape reserves one contiguous array bounded
+by that length. Disjoint fields fit even at their original lengths. The
+producer initializes the base address before handing off the first decoded
+row. The queue synchronizes publication. Readers use only that immutable
+address and the ranges in their own fields. No reader inspects the write
+cursor, and later writes touch disjoint bytes. Source data stays intact for
+`raw_str()`.
+
+On Windows with exceptions, arrays larger than 256 KiB reserve address
+space and commit the used prefix in 256 KiB increments. A failed reservation
+or commit throws `std::bad_alloc`. Other builds use a single lazy `new[]`
+allocation, including builds without exception support. A retained view
+can therefore pin a slice-sized allocation even for one small escape.
+
+DataFrame insertion sums the incoming field sizes. Column rebuilding can
+grow the array while the builder exclusively owns the unpublished rows.
+The rows contain offsets, so copying the prefix during growth is safe.
+After publication those addresses must remain stable.
+
+Ordinary fields remain views into source bytes. `CSVRow` applies trimming when creating a
 field view. `CSVField` owns scalar classification and typed conversion caching.
 
 ### Bounded streaming semantics

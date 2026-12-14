@@ -1,0 +1,712 @@
+{
+  "rows": 246497,
+  "columns": [
+    "Year",
+    "Entity Type",
+    "Entity Group",
+    "Entity Name",
+    "Department / Subdivision",
+    "Position",
+    "Elected Official",
+    "Judicial",
+    "Other Positions",
+    "Min Classification Salary",
+    "Max Classification Salary",
+    "Reported Base Wage",
+    "Regular Pay",
+    "Overtime Pay",
+    "Lump-Sum Pay",
+    "Other Pay",
+    "Total Wages",
+    "Defined Benefit Plan Contribution",
+    "Employees Retirement Cost Covered",
+    "Deferred Compensation Plan",
+    "Health Dental Vision",
+    "Total Retirement and Health Cost",
+    "Pension Formula",
+    "Entity URL",
+    "Entity Population",
+    "Last Updated",
+    "Entity County",
+    "Special District Activities"
+  ],
+  "stats": [
+    [
+      0,
+      4,
+      985988
+    ],
+    [
+      0,
+      16,
+      3943952
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      0,
+      66,
+      8500663
+    ],
+    [
+      123619,
+      31,
+      2599724
+    ],
+    [
+      0,
+      122,
+      9247740
+    ],
+    [
+      0,
+      5,
+      1232234
+    ],
+    [
+      0,
+      5,
+      1230564
+    ],
+    [
+      246209,
+      106,
+      8928
+    ],
+    [
+      0,
+      9,
+      1275666
+    ],
+    [
+      0,
+      10,
+      1305198
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      0,
+      9,
+      1858304
+    ],
+    [
+      0,
+      9,
+      893616
+    ],
+    [
+      0,
+      9,
+      361651
+    ],
+    [
+      0,
+      9,
+      935760
+    ],
+    [
+      0,
+      9,
+      1928021
+    ],
+    [
+      0,
+      9,
+      1736958
+    ],
+    [
+      0,
+      6,
+      246541
+    ],
+    [
+      0,
+      1,
+      246497
+    ],
+    [
+      0,
+      9,
+      1652847
+    ],
+    [
+      0,
+      9,
+      1778643
+    ],
+    [
+      8908,
+      58,
+      2754513
+    ],
+    [
+      0,
+      22,
+      5422934
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      0,
+      10,
+      2464970
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      246497,
+      0,
+      0
+    ]
+  ],
+  "max_record_bytes": 341,
+  "distinct_keys": [
+    149,
+    4759
+  ],
+  "sha256": "ab6478bf02dc8f0a1e131d400c12c699d092145c1445df1c081ec4821ac543ba",
+  "dataset": "payroll",
+  "input_bytes": 73564712,
+  "samples": [
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp1",
+      "seconds": 0.1796451,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "rust",
+      "seconds": 0.11015,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp4",
+      "seconds": 0.1150805,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "rapidcsv",
+      "seconds": 0.6816145,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp12",
+      "seconds": 0.085827,
+      "chunks": 8
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 0.493518,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "zsv",
+      "seconds": 0.1117706,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp1",
+      "seconds": 0.1687224,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "rust",
+      "seconds": 0.1212127,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp4",
+      "seconds": 0.1089993,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "rapidcsv",
+      "seconds": 0.672492,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp12",
+      "seconds": 0.0897255,
+      "chunks": 8
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 0.5190799,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "zsv",
+      "seconds": 0.1167777,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "zsv",
+      "seconds": 0.1134214,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "glaze",
+      "seconds": 0.5099917,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp12",
+      "seconds": 0.0911655,
+      "chunks": 8
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "rapidcsv",
+      "seconds": 0.6709661,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp4",
+      "seconds": 0.1123529,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "rust",
+      "seconds": 0.1365714,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp1",
+      "seconds": 0.160223,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "rapidcsv",
+      "seconds": 0.6670348,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp12",
+      "seconds": 0.0901087,
+      "chunks": 8
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 0.5035147,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "zsv",
+      "seconds": 0.1163237,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp1",
+      "seconds": 0.1634761,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "rust",
+      "seconds": 0.1104098,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp4",
+      "seconds": 0.1139308,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.1356064,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "rust",
+      "seconds": 0.1159938,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp1",
+      "seconds": 0.1626585,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "zsv",
+      "seconds": 0.1146884,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 0.5068491,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp12",
+      "seconds": 0.1021292,
+      "chunks": 8
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "rapidcsv",
+      "seconds": 0.6719517,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "cpp1",
+      "seconds": 0.1522409,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "rust",
+      "seconds": 0.1273619,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "cpp4",
+      "seconds": 0.0970513,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "rapidcsv",
+      "seconds": 0.6923865,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "cpp12",
+      "seconds": 0.0770588,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 0.5349355,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "zsv",
+      "seconds": 0.1220487,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "strasser",
+      "seconds": 0.1436612,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "cpp1",
+      "seconds": 0.141576,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "rust",
+      "seconds": 0.1317384,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "cpp4",
+      "seconds": 0.1066699,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "rapidcsv",
+      "seconds": 0.6934385,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "cpp12",
+      "seconds": 0.0779443,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 0.5307986,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "zsv",
+      "seconds": 0.1370521,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "strasser",
+      "seconds": 0.1435762,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "strasser",
+      "seconds": 0.1451374,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "zsv",
+      "seconds": 0.1231869,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "glaze",
+      "seconds": 0.5298777,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "cpp12",
+      "seconds": 0.0754806,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "rapidcsv",
+      "seconds": 0.7145193,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "cpp4",
+      "seconds": 0.0940953,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "rust",
+      "seconds": 0.1326381,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "cpp1",
+      "seconds": 0.1458662,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "cpp12",
+      "seconds": 0.0739554,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 0.5252838,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "zsv",
+      "seconds": 0.1344354,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "strasser",
+      "seconds": 0.1396509,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "cpp1",
+      "seconds": 0.1409331,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "rust",
+      "seconds": 0.1272772,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "cpp4",
+      "seconds": 0.0937909,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "rapidcsv",
+      "seconds": 0.71765,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "rapidcsv",
+      "seconds": 0.700353,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.0946025,
+      "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "rust",
+      "seconds": 0.1224107,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "cpp1",
+      "seconds": 0.1468941,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "strasser",
+      "seconds": 0.1409846,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "zsv",
+      "seconds": 0.1241557,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 0.5221792,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "cpp12",
+      "seconds": 0.0872032,
+      "chunks": 8
+    }
+  ],
+  "profile_sha256": "92b318c38bd9e900424b9fe14164f81584bb1dedbce3ae6ef4d0cb407e44648d",
+  "payroll_sha256": "602c0dab9fae802469615352dfa5b87ca7266dd0ef7214aff772fc5a1ab89d79"
+}

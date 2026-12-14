@@ -31,15 +31,39 @@ library, an unspecialized record maps its public direct data members by name.
 The specialization below maps the CSV header `ticker` to the C++ member `symbol`
 and selects `quantity` by its zero-based position.
 
-\snippet tests/test_bound_reads.cpp Typed trade declaration
+\snippet tests/bound_reads/test_typed_reads.cpp Typed trade declaration
 
-\snippet tests/test_bound_reads.cpp Typed trade column mapping
+\snippet tests/bound_reads/test_typed_reads.cpp Typed trade column mapping
 
 `rows<Trade>()` is single-pass and requires a default-constructible, copyable
 record. Keep the reader alive while using the range or its iterators. Starting
 or advancing the range consumes a row from the same cursor used by direct,
 explicitly bound, and ordinary reads. In exception-enabled builds the iterator
 propagates read and conversion failures to the caller.
+
+To keep all remaining records in order, construct a vector directly from an
+open reader. With the `TypedTrade` mapping above, this consumes the reader
+from its current position and returns an empty vector at EOF.
+
+\snippet tests/bound_reads/test_typed_reads.cpp Typed vector construction
+
+This explicit conversion requires exceptions and owning mapped text. A failed
+read throws and leaves the reader advanced. Use `try_read_chunk` if you need
+the successfully converted prefix. For a fresh file reader, the conversion
+can estimate initial capacity from complete records in the existing file
+preview. The default reader reuses the winning delimiter's statistics.
+With an explicit delimiter and header, the reader samples up to 64 KiB
+after the header. It also uses this bounded sample for custom quoting or
+trimming. The estimate never limits how many records are returned. Streams,
+partially consumed readers and files that fit in the preview skip this
+initial reservation.
+
+For all columns, the same explicit conversion accepts `csv::CSVRow` as
+the element type. These rows share ownership of the parsed input windows
+and remain valid after the reader is destroyed. Retaining the whole vector
+also keeps those windows and their field metadata alive.
+
+\snippet tests/bound_reads/test_typed_reads.cpp CSVRow vector construction
 
 Use `read_chunk` to fill a vector of owning records directly. Pass the same
 vector on successive calls to reuse its capacity. Each call replaces its
@@ -97,7 +121,7 @@ With a reader open on the Quick Start's `trades.csv`, bind two local variables
 and calculate the total value of the trades. Only `price` and `quantity` are
 selected. Each successful read writes into `unit_price` and `shares`.
 
-\snippet tests/test_bound_reads.cpp Local trade variables
+\snippet tests/bound_reads/test_bound_reads.cpp Local trade variables
 
 You can also pass members of an existing object as destinations. For the first
 physical columns in order, pass destinations directly to `bind_columns()`.
@@ -129,9 +153,9 @@ members by name. Pass `csv::rename` for each header that differs. In this
 example `id` and `symbol` match automatically, and `Unit Price ($)` supplies
 `price`. The test uses the checked form with a `csv::CSVError error`.
 
-\snippet tests/test_bound_reads.cpp Reflected trade declaration
+\snippet tests/bound_reads/test_bound_reads.cpp Reflected trade declaration
 
-\snippet tests/test_bound_reads.cpp Reflected trade header override
+\snippet tests/bound_reads/test_bound_reads.cpp Reflected trade header override
 
 ## Keyed DataFrames and grouping {#dataframe_keys}
 

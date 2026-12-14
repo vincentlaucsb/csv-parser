@@ -48,10 +48,10 @@ struct csv::record_traits<csv_bench::Trade> {
 };
 
 namespace csv_bench {
-    inline csv::CSVFormat trade_collection_format(std::size_t workers) {
-        csv::CSVFormat format;
-        format.delimiter(',').header_row(0)
-            .variable_columns(csv::VariableColumnPolicy::THROW)
+    inline csv::CSVFormat trade_collection_format(std::size_t workers, bool guess = false) {
+        auto format = guess ? csv::CSVFormat::guess_csv() : csv::CSVFormat();
+        if (!guess) format.delimiter(',').header_row(0);
+        format.variable_columns(csv::VariableColumnPolicy::THROW)
             .threading(workers > 1)
             .speculative_parallel_threads(workers)
             .speculative_parallel_min_bytes(0);
@@ -78,17 +78,23 @@ namespace csv_bench {
     }
 
     // Keep the iterator collector above unchanged as the benchmark control.
-    inline std::vector<Trade> collect_trades_in_chunks(const std::string& path,
-                                                      const csv::CSVFormat& format,
-                                                      std::size_t workers,
-                                                      std::size_t* chunks = nullptr) {
+    template<class Row, bool DirectVector>
+    inline std::vector<Row> collect_batch(const std::string& path, const csv::CSVFormat& format,
+                                          std::size_t workers, std::size_t* chunks = nullptr) {
         csv::CSVReader reader(path, format);
         check_workers(reader, workers);
-        std::vector<Trade> trades;
-        reader.read_chunk(trades, trades.max_size());
+        auto rows = [&]() {
+            if constexpr (DirectVector) {
+                return std::vector<Row>(reader);
+            } else {
+                std::vector<Row> out;
+                reader.read_chunk(out, out.max_size());
+                return out;
+            }
+        }();
         if (chunks) {
             *chunks = reader.speculative_diagnostics().chunks;
         }
-        return trades;
+        return rows;
     }
 }

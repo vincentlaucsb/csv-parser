@@ -17,6 +17,7 @@ string(SHA256 loop_hash "${dfa_loop}")
 if(NOT loop_hash STREQUAL "b6fc2e4ecffce13d4182ab674fa164e2223fda5b2d5665a3894ac4ad95958cc6")
     message(FATAL_ERROR
         "Protected parser DFA loop changed (${loop_hash}). "
-        "Restore the baseline, or demonstrate a parser bug with a regression test "
-        "and update the fingerprint as part of the fix.")
+        "Restore incidental edits. For an explicitly requested DFA change, "
+        "follow the validation guidance in AGENTS.md and update the fingerprint "
+        "alongside the tested change.")
 endif()

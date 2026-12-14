@@ -50,7 +50,7 @@ namespace csv {
         // A request can complete without a row. Only the consumer removes rows,
         // so once one is available the caller can safely consume it.
         do {
-            if (!request_rows(*records, [this] { parser->next(_chunk_size); })) return false;
+            if (!request_rows(*records, [this] { parser->next_rows(); })) return false;
         } while (!records->has_rows());
         return true;
     }
@@ -112,13 +112,13 @@ namespace csv {
                 error_ = parser->error();
                 return;
             }
-            if (remaining && records->empty() && !parser->eof()) {
+            if (remaining && !records->has_rows() && !parser->eof()) {
                 internals::fail(error_, CSVErrorCode::RowTooLarge,
                     internals::make_row_larger_than_chunk_message(this->_chunk_size));
                 return;
             }
-            while (remaining && !records->empty()) {
-                CSVRow row = records->pop_front();
+            while (remaining && records->has_rows()) {
+                CSVRow row = parser->pop_header_row();
                 if (--remaining == 0 && col_names->empty()) set_col_names(row);
             }
         } while (remaining && !parser->eof());
@@ -215,7 +215,6 @@ namespace csv {
         // place until the consumer drains them.
         if (records->has_rows() || error_ || !parser || parser->eof() || bytes == 0) return true;
         publish_rows(*records, [this, bytes] {
-            parser->set_output(*records);
             // A smaller request can leave a record for a later full-budget read.
             parser->next(std::min(bytes, _chunk_size));
         });
@@ -294,7 +293,7 @@ namespace csv {
             }
             return !error_;
         };
-        drain_reader_chunks(*records, [this] { parser->next(_chunk_size); },
+        drain_reader_chunks(*records, [this] { parser->next_rows(); },
             out, max_rows, prepare, append);
 
         error = error_;

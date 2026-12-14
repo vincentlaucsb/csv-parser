@@ -8,6 +8,7 @@ namespace csv {
             /** Synchronous callbacks into the binding's typed staging storage. */
             struct BoundRowSink {
                 const std::vector<size_t>& columns;
+                std::shared_ptr<void>* views;
                 void* context;
                 void (*begin)(void*);
                 void (*field)(void*, size_t slot, csv::string_view);
@@ -21,9 +22,11 @@ namespace csv {
                 void set_output(Sink& sink) noexcept { sink_ = &sink; }
                 Sink& output() noexcept { return *sink_; }
 
-                void begin_chunk(csv::string_view bytes, std::shared_ptr<void>, size_t source_start,
+                void begin_chunk(csv::string_view bytes, std::shared_ptr<void> owner, size_t source_start,
                     const ParseFlagMap& parse_flags, const WhitespaceMap& ws_flags,
                     bool has_ws_trimming, const ColNamesPtr&) {
+                    decoded_.reset();
+                    source_ = std::move(owner);
                     bytes_ = bytes;
                     source_start_ = source_start;
                     parse_flags_ = &parse_flags;
@@ -32,29 +35,59 @@ namespace csv {
                     started_ = false;
                 }
 
+                // A serial scan can switch from numeric destinations to views
+                // without preparing another chunk. Keep stream buffers reusable
+                // when no view needs to retain them.
+                void resume_views(const std::shared_ptr<void>& owner) {
+                    if (!source_) source_ = owner;
+                }
+
                 void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
                     if (slot_ == sink_->columns.size() || sink_->columns[slot_] != column) return;
                     begin_row();
                     auto field = bytes_.substr(row_start + start, length);
                     if (doubled) {
-                        unescaped_.resize(length);
-                        auto* out = unescaped_.data();
+                        auto* out = decode_buffer(length);
                         field = csv::string_view(out, compact_doubled_quotes(field, out, *parse_flags_));
                     }
                     if (ws_flags_) field = get_trimmed(field, *ws_flags_);
-                    // The callback consumes the text before the next field reuses the scratch.
                     sink_->field(sink_->context, slot_, field);
                     ++slot_;
                 }
 
                 void end_row(size_t start, size_t end, size_t width) {
                     begin_row();
+                    if (sink_->views) {
+                        if (decoded_) {
+                            if (*sink_->views != decoded_) *sink_->views = decoded_;
+                        } else if (*sink_->views != source_) {
+                            *sink_->views = source_;
+                        }
+                    }
                     sink_->row(sink_->context, width, bytes_.substr(start, end - start), source_start_ + start);
                     slot_ = 0;
                     started_ = false;
                 }
 
             private:
+                // Lazily attach stable decoded bytes to this source slice.
+                // Each scan owns its buffer, including speculative repairs.
+                // Later fields never move previously published views.
+                struct Decoded {
+                    Decoded(const std::shared_ptr<void>& input, size_t size) : source(input), quotes(size) {}
+                    std::shared_ptr<void> source;
+                    RawCSVQuoteArena quotes;
+                };
+
+                char* decode_buffer(size_t length) {
+                    if (!sink_->views) {
+                        unescaped_.resize(length);
+                        return unescaped_.data();
+                    }
+                    if (!decoded_) decoded_ = std::make_shared<Decoded>(source_, bytes_.size());
+                    return decoded_->quotes.allocate_contiguous(length).data;
+                }
+
                 void begin_row() {
                     if (started_) return;
                     sink_->begin(sink_->context);
@@ -69,9 +102,41 @@ namespace csv {
                 size_t slot_ = 0;
                 bool started_ = false;
                 std::vector<char> unescaped_;
+                std::shared_ptr<void> source_;
+                std::shared_ptr<Decoded> decoded_;
             };
 
             using BoundScanner = CSVScanner<BoundOutput>;
+
+            struct RecordSample {
+                size_t bytes = 0;
+                size_t rows = 0;
+            };
+
+            // Scan logical records without materializing fields or retaining the preview.
+            template<class Count>
+            RecordSample scan_row_widths(csv::string_view bytes, const ParseFlagMap& flags,
+                const WhitespaceMap& whitespace, bool finish, Count count) {
+                size_t nonempty = 0;
+                auto observe = [&](size_t width) {
+                    if (width) ++nonempty;
+                    count(width);
+                };
+                const std::vector<size_t> no_columns;
+                BoundRowSink sink{no_columns, nullptr, &observe, [](void*) {},
+                    [](void*, size_t, csv::string_view) {},
+                    [](void* counter, size_t width, csv::string_view, size_t) {
+                        (*static_cast<decltype(observe)*>(counter))(width);
+                    }};
+                BoundScanner scanner(flags, whitespace);
+                RecordSample sample;
+                sample.bytes = scanner.parse_chunk(bytes, {}, sink).complete_prefix_length;
+                // The guesser scores an unterminated tail. Only complete rows
+                // belong in the sample used to extrapolate vector capacity.
+                sample.rows = nonempty;
+                if (finish) scanner.end_feed();
+                return sample;
+            }
         }
     }
 }

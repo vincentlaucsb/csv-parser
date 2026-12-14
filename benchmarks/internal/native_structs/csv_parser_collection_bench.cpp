@@ -40,10 +40,11 @@ namespace {
     }
 
     void benchmark_collect(const std::string& path, const csv::CSVFormat& format,
-                           std::size_t workers, bool read_chunks) {
+                           std::size_t workers, std::string_view mode) {
         std::size_t chunks = 0;
-        const auto collect = read_chunks ? csv_bench::collect_trades_in_chunks
-                                         : csv_bench::collect_trades;
+        auto collect = csv_bench::collect_trades;
+        if (mode == "collect-chunk") collect = csv_bench::collect_batch<csv_bench::Trade, false>;
+        if (mode == "collect-vector") collect = csv_bench::collect_batch<csv_bench::Trade, true>;
         const auto start = Clock::now();
         const auto trades = collect(path, format, workers, &chunks);
         const auto seconds = elapsed_seconds(start);
@@ -54,7 +55,7 @@ namespace {
     }
 
     int usage() {
-        std::cerr << "Usage: csv_parser_collection_bench id|collect|collect-chunk PATH WORKERS\n";
+        std::cerr << "Usage: csv_parser_collection_bench id|collect|collect-chunk|collect-vector PATH WORKERS\n";
         return 2;
     }
 }
@@ -67,7 +68,8 @@ int main(int argc, char** argv) {
     const std::string_view worker_arg(argv[3]);
     std::size_t workers = 0;
     const auto parsed = std::from_chars(worker_arg.data(), worker_arg.data() + worker_arg.size(), workers);
-    if ((mode != "id" && mode != "collect" && mode != "collect-chunk") || parsed.ec != std::errc{} ||
+    if ((mode != "id" && mode != "collect" && mode != "collect-chunk" && mode != "collect-vector") ||
+        parsed.ec != std::errc{} ||
         parsed.ptr != worker_arg.data() + worker_arg.size() || workers == 0) {
         return usage();
     }
@@ -80,7 +82,7 @@ int main(int argc, char** argv) {
         if (mode == "id") {
             benchmark_id(path, format, workers);
         } else {
-            benchmark_collect(path, format, workers, mode == "collect-chunk");
+            benchmark_collect(path, format, workers, mode);
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
