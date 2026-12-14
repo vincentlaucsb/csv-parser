@@ -33,8 +33,7 @@ reuses the result. Explicit custom decimal parsing can change interpretation and
 requires a non-const field.
 
 `auto row` and `auto field` remain useful when you want local values. A row copy
-shares ownership of the existing chunk and copies only its view coordinates; it
-does not copy CSV text. Borrowing the row avoids that shared-pointer copy.
+shares ownership of the decoded block and copies its record coordinates. Borrowing the row avoids that shared-pointer copy.
 
 Concurrent conversions on the same field object require external synchronization;
 separate field values have independent conversion caches.
@@ -44,19 +43,33 @@ cache, including a custom decimal interpretation, do not affect other wrappers.
 Assigning a returned field changes only that temporary value; it does not edit
 CSV text. Copy fields into a container if you need a mutable sequence.
 
+## Migrating from raw_str()
+
+`CSVRow::raw_str()` has been removed. For the size of the original record,
+use `row.raw_length()`. For exact bytes, retain the unchanged input and
+read that many bytes starting at `row.byte_offset()` in binary mode. Both
+values count bytes. The span includes delimiters, surrounding quotes,
+escaped quote pairs, trimmed spaces and embedded newlines. It excludes a
+leading BOM and the final record separator. A blank record can have length
+zero. Synthesized rows also report zero length.
+
+Use `CSVWriter` to serialize field values when the original spelling is
+unimportant. A writer can choose different quoting or line endings.
+Rebuild the library and all consumers together because the row layout changed.
+
 ## Lifetime
 
-An iterator keeps its original chunk alive and captures its original row span.
+An iterator keeps its original block alive and captures its original row span.
 It remains attached to that span when the source `CSVRow` is reassigned, moved,
 or destroyed. This includes advancing `CSVReader` into later chunks.
 
-A returned `CSVField` does not itself keep the chunk alive. Keep a row or iterator
-for that chunk alive while using the field, its string views, or an arrow proxy:
+A returned `CSVField` does not itself keep the block alive. Keep a row or iterator
+for that block alive while using the field, its string views, or an arrow proxy:
 
 ```cpp
 auto it = row.begin();
 auto field = *it;
-++it; // field is still usable: the iterator retains the same chunk.
+++it; // field is still usable: the iterator retains the same block.
 row = csv::CSVRow(); // The iterator still retains the original row's storage.
 ```
 

@@ -12,19 +12,20 @@ The completed profile or two maps remain live when the timer stops.
 
 | Reader | Quoted profile | Payroll profile | Quoted frequencies | Payroll frequencies |
 |---|---:|---:|---:|---:|
-| csv-parser, 1 worker | 350.7 | 451.1 | 401.0 | 511.9 |
-| csv-parser, 4 workers | 534.0 | 650.2 | 632.1 | 779.7 |
-| csv-parser, 12 workers | 635.2 | 811.6 | 710.2 | 959.0 |
-| rust-csv | 600.3 | 620.3 | 438.0 | 568.0 |
-| libzsv compat | 688.2 | 636.9 | 513.6 | 569.0 |
+| csv-parser, 1 worker | 369.5 | 461.3 | 401.0 | 511.9 |
+| csv-parser, 4 workers | 600.7 | 781.8 | 632.1 | 779.7 |
+| csv-parser, 12 workers | 816.7 | 1066.7 | 710.2 | 959.0 |
+| rust-csv | 608.0 | 656.0 | 438.0 | 568.0 |
+| libzsv compat | 680.8 | 654.9 | 513.6 | 569.0 |
 | fast-cpp-csv-parser | — | — | 423.1 | 517.0 |
-| Glaze | 130.8 | 144.7 | 122.2 | 139.4 |
-| rapidcsv | 105.4 | 109.6 | 102.6 | 104.0 |
+| Glaze | 132.2 | 150.8 | 122.2 | 139.4 |
+| rapidcsv | 107.1 | 107.9 | 102.6 | 104.0 |
 
-The fastest reader depends on the task. On the quoted fixture libzsv led
-profiling. csv-parser with 12 workers led both frequency workloads and
-payroll profiling. rust-csv beat the single-worker csv-parser runs in all
-four comparisons. All aggregation ran on a single consumer thread.
+With 12 workers, csv-parser led both profiles. At four workers it led
+libzsv on payroll and trailed on the quoted file. rust-csv beat the
+single-worker csv-parser runs in all four comparisons. All aggregation
+ran on one consumer thread. See the [paired storage comparison](compact/README.md)
+for master results, memory use and the cost of retaining and revisiting rows.
 
 - [Quoted results](results/quoted.json) cover 5,000,000 records, eight columns
   and 431,812,901 bytes. The longest decoded record was 85 bytes. There were
@@ -81,10 +82,12 @@ research](../all_columns_checksum/README.md).
 
 ## Reproduce
 
-The measurements used the csv-parser library at `81822bed`, Windows 11,
+The profile refresh used `b2e57387` for csv-parser, Glaze, libzsv and
+rapidcsv. The rust-csv adapter was rerun from the prior build. Frequency
+measurements remain from `81822bed`. The desktop ran Windows 11 with
 an i5-12400 (6 cores, 12 logical processors), WD40EZAZ HDD and MSVC
-19.51.36260 x64 Release with AVX2. The C++23 adapters link the C++20
-library. The Cargo integration built rust-csv 1.4.0 with rustc 1.95.0
+19.51.36260 x64 Release with AVX2. C++23 adapters linked the C++23
+library for the new build and C++20 for the prior build. The Cargo integration built rust-csv 1.4.0 with rustc 1.95.0
 in release mode. Peers were libzsv 1.4.4, Glaze `8b60d82c`,
 rapidcsv `e6f23a07` and fast-cpp-csv-parser `574a9fe4`.
 
@@ -100,7 +103,7 @@ or overflowing quantities.
 ```powershell
 git submodule update --init tests/data
 cmake -S benchmarks -B build/analysis -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DCSV_CXX_STANDARD=20 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
+  -DCSV_CXX_STANDARD=23 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" `
   -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
   "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary"

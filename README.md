@@ -80,6 +80,12 @@ The reader's iterator is single-pass. If you need to revisit rows, collect
 them in a container or use a [DataFrame](#dataframes-for-random-access-and-editing).
 For loops over the fields within a row, see [Field iteration and lifetimes](https://vincentlaucsb.github.io/csv-parser/row_iterators.html).
 
+Saved rows own their decoded fields. Keep a row or field iterator alive
+while using a borrowed field view. **API change** — `CSVRow::raw_str()`
+was removed. Use `raw_length()` for the original byte count and
+`byte_offset()` to locate the record in an unchanged source.
+[Migration and record boundaries](https://vincentlaucsb.github.io/csv-parser/row_iterators.html)
+
 ### Reading into local variables
 
 In C++11 and later, bind the columns you need once. Each successful
@@ -218,11 +224,11 @@ These graphs show median input throughput for warm-cache runs on an Intel Core i
 #### DataFrame vs rapidcsv
 
 **csv-parser finished loading, editing and saving five million rows before
-rapidcsv finished loading them.** With one worker, csv-parser took 3.16 seconds
-for the full round trip. rapidcsv took 3.89 seconds to load and 8.02 seconds
+rapidcsv finished loading them.** With one worker, csv-parser took 2.95 seconds
+for the full round trip. rapidcsv took 3.87 seconds to load and 7.94 seconds
 for the round trip.
 
-![Editable CSV documents. csv-parser loaded, edited and saved in 2.53 seconds with 12 workers or 3.16 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+![Editable CSV documents. csv-parser loaded, edited and saved in 2.31 seconds with 12 workers or 2.95 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries changed the same two cells by column name and saved the
 whole document. We checked every saved byte after timing.
@@ -243,7 +249,9 @@ and visits all 40 million decoded fields. The profile counts records and
 columns, tracks empty fields, maximum length and total bytes per column,
 and finds the longest decoded record.
 
-![Import profile of five million quoted records. libzsv reached 688.2 MB/s and csv-parser with 12 workers reached 635.2 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. csv-parser with 12 workers reached 816.7 MB/s and libzsv reached 680.8 MB/s.](docs/assets/import-profile.svg)
+
+[Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
 #### Count values in two columns
 

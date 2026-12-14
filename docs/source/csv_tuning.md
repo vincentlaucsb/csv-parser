@@ -32,7 +32,7 @@ csv::CSVReader reader("large.csv", format);
 Without an explicit `chunk_size()`, the reader allows up to 10,000,000
 input bytes per parser worker, subject to the supported maximum. Ordinary
 `CSVRow` reads normally request half that amount to leave space for decoded
-quotes. Files that fit in the full budget can be read in one window.
+records. Files that fit in the full budget can be read in one window.
 If a record needs more room, the reader retries with the full budget.
 Bound reads can use the full input budget from the start.
 

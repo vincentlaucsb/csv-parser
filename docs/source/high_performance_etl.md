@@ -59,9 +59,9 @@ partially consumed readers and files that fit in the preview skip this
 initial reservation.
 
 For all columns, the same explicit conversion accepts `csv::CSVRow` as
-the element type. These rows share ownership of the parsed input windows
-and remain valid after the reader is destroyed. Retaining the whole vector
-also keeps those windows and their field metadata alive.
+the element type. These rows own decoded records in shared blocks
+and remain valid after the reader is destroyed. Retaining the vector keeps
+the decoded data alive while input windows can be reused or unmapped.
 
 \snippet tests/bound_reads/test_typed_reads.cpp CSVRow vector construction
 

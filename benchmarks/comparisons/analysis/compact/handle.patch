@@ -1,0 +1,35 @@
+--- a/include/internal/csv_row.hpp
++++ b/include/internal/csv_row.hpp
+@@ -770,3 +770,4 @@
+             size_t count, size_t length)
+-            : data(block), data_start(start), fields_start(record),
++            : data(block), data_start(static_cast<std::uint32_t>(start)),
++              record_offset_(static_cast<std::uint32_t>(record - block->bytes.get())),
+               row_length(static_cast<std::uint32_t>(count)), raw_length_(static_cast<std::uint32_t>(length)) {}
+@@ -775,3 +776,3 @@
+             CSV_DEBUG_ASSERT(index < size());
+-            return internals::Packed::field(fields_start, row_length, index);
++            return internals::Packed::field(record(), row_length, index);
+         }
+@@ -795,4 +796,6 @@
+
+-        size_t data_start = 0;
+-        const char* fields_start = nullptr;
++        const char* record() const noexcept { return data->bytes.get() + record_offset_; }
++
++        std::uint32_t data_start = 0;
++        std::uint32_t record_offset_ = 0;
+         std::uint32_t row_length = 0;
+--- a/include/internal/csv_row.cpp
++++ b/include/internal/csv_row.cpp
+@@ -128,3 +128,3 @@
+         if (data->has_field_scalars()) {
+-            const size_t field_index = internals::Packed::load(this->fields_start - 4) + index;
++            const size_t field_index = internals::Packed::load(record() - 4) + index;
+             return CSVField(field, data->field_scalars[field_index]);
+@@ -220,4 +220,4 @@
+         : data_(row->data), data_start_(row->data_start),
+-          fields_start_(row->fields_start), row_length_(row->row_length), index_(index) {}
++          fields_start_(row->data ? row->record() : nullptr), row_length_(row->row_length), index_(index) {}
+
+     CSVRow::iterator::reference CSVRow::iterator::operator*() const {

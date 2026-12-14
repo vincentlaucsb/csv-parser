@@ -17,6 +17,7 @@ Operational/testing guidance:
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation
 
 Notes:
+- [Packed row storage](include/internal/ARCHITECTURE.md#record-ownership) describes decoded record ownership, field views and source spans.
 - [Reader queue selection](include/internal/ARCHITECTURE.md#internal-storage-and-transport) follows coordinator mode.
 - Ordinary rows and bound records share source-window scheduling, batch handoff, and the [reader input budget](AGENTS.md#threading-worker--10mb-chunks).
   The persistent coordinator parses a full window on demand. The default window size scales with the parser worker count. An explicit chunk size sets the total for the reader.

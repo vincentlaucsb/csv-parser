@@ -1,0 +1,15 @@
+--- a/include/internal/parser/core.hpp
++++ b/include/internal/parser/core.hpp
+@@ -247,6 +247,10 @@
+                 if (trim_) value = get_trimmed(value, *trim_);
+-                char* out = arena_.prepare(column, value.size());
++                size_t n = value.size();
++                // A fixed-size copy avoids a call for short cells. Both spans
++                // must have eight accessible bytes. Only n bytes are published.
++                const bool copy_word = n <= 8 && input_.size() - (row_start + start) >= 8 && !trim_;
++                char* out = arena_.prepare(column, copy_word ? 8 : n);
+                 if (!out) return;
+-                size_t n = value.size();
+                 if (doubled) n = compact_doubled_quotes(value, out, *flags_);
++                else if (copy_word) std::memcpy(out, value.data(), 8);
+                 else if (n) std::memcpy(out, value.data(), n);
