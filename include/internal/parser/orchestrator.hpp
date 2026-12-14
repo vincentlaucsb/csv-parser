@@ -142,6 +142,7 @@ namespace csv {
             CSVParseWindowResult parse_bound(const CSVSourceWindow& window,
                 BoundRowSink& sink, bool resume, CSVError& error) override {
                 if (resume) {
+                    if (sink.views) bound_scanner_->output_policy().resume_views(window.owner);
                     const auto result = bound_scanner_->resume_prefix(sink, window.exhausted);
                     note_linefeed(result, window.bytes.size());
                     return window_result(result.complete_prefix_length, 0);
@@ -155,7 +156,8 @@ namespace csv {
                 if (error) return {};
                 const auto chunk = window.bytes.substr(skip);
                 CSV_TRY {
-                    const auto result = bound_scanner_->parse_prefix(chunk, {}, sink,
+                    const auto result = bound_scanner_->parse_prefix(chunk,
+                        sink.views ? window.owner : std::shared_ptr<void>{}, sink,
                         ParserChunkOptions({}, window.offset + skip), 1, window.exhausted);
                     note_linefeed(result, chunk.size());
                     return window_result(result.complete_prefix_length, skip);

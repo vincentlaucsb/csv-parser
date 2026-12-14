@@ -159,6 +159,122 @@ TEST_CASE("Binding identity and views survive reader and binding moves", "[bound
         CSVFormat::guess_csv(), check_view_transaction);
 }
 
+namespace {
+    class ViewReader : public CSVReader {
+    public:
+        explicit ViewReader(CSVReader&& reader) : CSVReader(std::move(reader)) {}
+
+#if CSV_ENABLE_THREADS
+        const char* source_at(size_t offset) const {
+            return parser->resident_text(offset).data();
+        }
+#endif
+        bool peek(CSVRow& row) { return records->try_copy_front(row); }
+    };
+}
+
+TEST_CASE("Bound views borrow input and retain independent decoded fields across refills",
+    "[bound_reads][views]") {
+    const int mode = GENERATE(0, 1, 2);
+    CSVFormat format;
+    CSVError config_error;
+    REQUIRE(format.try_delimiter(',', config_error));
+    format.header_row(0).threading(mode != 0)
+        .speculative_parallel_threads(mode == 2 ? 2 : 1).speculative_parallel_min_bytes(0);
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_FLOOR, config_error));
+
+    std::string input = "plain,quoted,note,extra,quantity\nstart,first,n,e,1\n";
+#if CSV_ENABLE_THREADS
+    const size_t offset = input.size();
+#endif
+    input += "borrow,\"quoted\",\"a\"\"b\",\"two\"\"quotes\"\"here\",2\n";
+    input += "typed,third,\"keep\"\"this\",x,3\n";
+    for (size_t i = 0; i < 500000; ++i)
+        input += "later,\"other\",\"x\"\"y\",\"p\"\"q\",4\n";
+    input += "discard,\"also\",\"bad\"\"one\",\"bad\"\"two\",oops";
+
+    for_bound_sources(input, format, [&](CSVReader& initial, CSVError& error) {
+        csv::string_view plain, quoted, note, extra;
+        int quantity = 0;
+        auto binding = initial.try_bind_columns(error, plain, quoted, note, extra, quantity);
+        REQUIRE_FALSE(error);
+        auto moved = std::move(binding);
+        {
+            // Resume a numeric scan with views in the same source window.
+            int id = 0;
+            auto numeric = initial.try_bind_columns(error, column(4, id));
+            REQUIRE_FALSE(error);
+            REQUIRE(initial.try_read_row(numeric, error));
+            REQUIRE(id == 1);
+            ViewReader reader(std::move(initial));
+            REQUIRE(reader.try_read_row(moved, error));
+#if CSV_ENABLE_THREADS
+            CHECK(plain.data() == reader.source_at(offset));
+            CHECK(quoted.data() == reader.source_at(offset + 8));
+#endif
+            CHECK(note == "a\"b");
+            CHECK(extra == "two\"quotes\"here");
+
+            csv_test::bound_reads::TypedNote typed;
+            REQUIRE(reader.try_read_row(typed, error));
+            CHECK(typed.quantity == 3);
+            REQUIRE(reader.try_has_next_row(error));
+            CSVRow lookahead;
+            REQUIRE(reader.peek(lookahead));
+            csv::string_view buffered, decoded;
+            auto other = reader.try_bind_columns(error, column(0, buffered), column(2, decoded));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(other, error));
+            CHECK(buffered.data() == lookahead.try_field(0, error).get_sv().data());
+            CHECK(decoded.data() == lookahead.try_field(2, error).get_sv().data());
+            lookahead = CSVRow{};
+
+            CSVRow ordinary;
+            REQUIRE(reader.try_read_row(ordinary, error));
+            REQUIRE(ordinary.try_field(0, error).get_sv() == "later");
+            size_t count = 0;
+            while (reader.try_read_row(numeric, error)) ++count;
+            CHECK(count == 499998);
+            REQUIRE(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(buffered == "later");
+            CHECK(decoded == "x\"y");
+            CHECK(typed.note == "keep\"this");
+        }
+        // Neither the scanner, the queue nor the reader is still alive.
+        CHECK(quantity == 2);
+        CHECK(plain == "borrow");
+        CHECK(quoted == "quoted");
+        CHECK(note == "a\"b");
+        CHECK(extra == "two\"quotes\"here");
+    });
+}
+
+TEST_CASE("Unpublished fields cannot overwrite earlier bound views", "[bound_reads][views]") {
+    CSVFormat format;
+    format.threading(GENERATE(false, true));
+    const bool fail = GENERATE(false, true);
+    std::string data = "a,b,c,n\n\"a\"\"b\",\"c\"\"d\",keep,9\n";
+    if (fail) data += "\"e\"\"f\",\"g\"\"h\",discard,invalid";
+    for_bound_sources(data, format, [&](CSVReader& reader, CSVError& error) {
+        csv::string_view a, b, c;
+        int n = 0;
+        auto binding = reader.try_bind_columns(error, a, b, c, n);
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        auto moved = std::move(binding);
+        const auto previous = c.data();
+        CHECK_FALSE(reader.try_read_row(moved, error));
+        if (fail) CHECK(error.code == CSVErrorCode::ConversionFailed);
+        else CHECK_FALSE(error);
+        CHECK(a == "a\"b");
+        CHECK(b == "c\"d");
+        CHECK(c == "keep");
+        CHECK(c.data() == previous);
+        CHECK(n == 9);
+    });
+}
+
+
 TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_reads]") {
     CSVFormat format;
 #if CSV_ENABLE_THREADS
@@ -465,7 +581,7 @@ namespace {
     };
 
     BoundRowSink make_observing_sink(const std::vector<size_t>& columns, BoundRowObservation& seen) {
-        return BoundRowSink{columns, &seen, [](void*) {},
+        return BoundRowSink{columns, nullptr, &seen, [](void*) {},
             [](void* context, size_t, csv::string_view field) {
                 static_cast<BoundRowObservation*>(context)->field.assign(field.data(), field.size());
             },

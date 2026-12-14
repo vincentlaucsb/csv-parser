@@ -654,8 +654,8 @@ namespace csv {
         // of mapping until a new direct record is successfully published.
         std::unique_ptr<RecordBinding> record_binding_;
         struct RecordViews {
-            std::vector<std::string> current;
-            std::vector<std::string> previous;
+            std::shared_ptr<void> current;
+            std::shared_ptr<void> previous;
             bool retain_previous = false;
         };
         std::unique_ptr<RecordViews> record_views_;
@@ -683,14 +683,13 @@ namespace csv {
             bool read(CSVReader& reader, void* destination, CSVError& error) override {
                 return reader.try_read_binding(binding_, error,
                     [this, &reader, destination](typename CSVBinding<T...>::Record& row) {
-                        std::vector<std::string>* published = nullptr;
+                        std::shared_ptr<void>* published = nullptr;
                         constexpr size_t views = CSVBinding<T...>::view_count;
                         if (views) {
                             if (!reader.record_views_) reader.record_views_.reset(new RecordViews);
                             auto& storage = *reader.record_views_;
                             if (storage.retain_previous) {
                                 // Postfix needs the old bytes through this successful read.
-                                if (storage.previous.size() < views) storage.previous.resize(views);
                                 storage.current.swap(storage.previous);
                             }
                             published = &storage.current;

@@ -752,6 +752,9 @@ TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[
 }
 namespace {
     struct TypedTestRecord {
+        std::shared_ptr<void>* backing() noexcept { return &owner; }
+        std::shared_ptr<void> owner;
+        csv::string_view borrowed;
         std::string text;
         int number = -1;
         size_t width = 0;
@@ -765,7 +768,10 @@ namespace {
         void begin(TypedTestRecord& row) const { row = TypedTestRecord(); }
 
         void field(TypedTestRecord& row, size_t slot, csv::string_view text) const {
-            if (slot == 0) row.text.assign(text.data(), text.size());
+            if (slot == 0) {
+                row.text.assign(text.data(), text.size());
+                row.borrowed = text;
+            }
             if (slot == 1) convert_field_span(text, row.number);
         }
     };
@@ -814,6 +820,7 @@ TEST_CASE("Typed speculative repair preserves serial values and record boundarie
         REQUIRE(row.source_offset == expected.source_offset);
         REQUIRE(row.raw_length == expected.raw_length);
         REQUIRE(row.text == expected.text);
+        REQUIRE(row.borrowed == csv::string_view(expected.text));
         REQUIRE(row.number == expected.number);
         std::vector<CSVRow> rows;
         const auto remaining = csv::string_view(*bytes).substr(row.source_offset - source_start);

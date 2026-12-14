@@ -240,8 +240,21 @@ validation and conversion succeed.
 
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,
 `T` holds the selected fields. The worker uses a reader-owned conversion plan
-to stage records independently of the binding and caller destinations. A staged
-record owns its selected text and carries its source offset and raw length.
+to stage records independently of the binding and caller destinations. Each
+record carries its source offset and raw length. Selected `std::string` fields
+own their bytes. A `csv::string_view` borrows the input, including the interior
+of a quoted field without doubled quotes. On the first selected doubled quote
+in a scan with views, `BoundOutput` attaches a `RawCSVQuoteArena` to the input
+owner. Each scanner writes into its own arena, including during speculative
+repair. Stable spans into its blocks survive later fields and arena growth.
+
+A staged record with views retains one shared handle to the source or to the
+arena and its source. A buffered ordinary row lends its existing `RawCSVData`
+instead. Only successful publication replaces the binding's retained handle.
+A small view can therefore keep an entire mapped or stream window alive.
+The stream driver reuses a buffer only when it is the sole owner. Records
+without views have no such handle and can reuse decoding scratch.
+
 Serial bound reads stage one record at a time while borrowing the source
 driver's active input window. Files and streams both retain the input window
 until its queued records have drained. A mode switch resumes at the first
