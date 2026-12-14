@@ -118,6 +118,13 @@
 #define CSV_HAS_CXX17
 #endif
 
+// Use shared inline variables where supported and preserve per-TU linkage otherwise.
+#ifdef CSV_HAS_CXX17
+#define CSV_INLINE_VARIABLE inline
+#else
+#define CSV_INLINE_VARIABLE static
+#endif
+
 #if CSV_CPLUSPLUS >= 201402L
 #define CSV_HAS_CXX14
 #endif
@@ -393,14 +400,14 @@ namespace csv {
             return std::max(sys_info.dwPageSize, sys_info.dwAllocationGranularity);
         }
 
-        const int PAGE_SIZE = getpagesize();
+        CSV_INLINE_VARIABLE const int PAGE_SIZE = getpagesize();
 #elif defined(__linux__) 
-        const int PAGE_SIZE = getpagesize();
+        CSV_INLINE_VARIABLE const int PAGE_SIZE = getpagesize();
 #else
         /** Size of a memory page in bytes. Used by
          *  csv::internals::CSVFieldArray when allocating blocks.
          */
-        const int PAGE_SIZE = 4096;
+        CSV_INLINE_VARIABLE const int PAGE_SIZE = 4096;
 #endif
 
         /** Default source-input budget per parser worker (10MB).
@@ -410,21 +417,21 @@ namespace csv {
          * 
          * @note Tests must exceed the total budget to cross window boundaries.
          */
-        constexpr size_t CSV_CHUNK_SIZE_DEFAULT = 10000000; // 10MB
+        CSV_INLINE_VARIABLE constexpr size_t CSV_CHUNK_SIZE_DEFAULT = 10000000; // 10MB
 
         /** Type used to represent the location of a CSV byte within a larger chunk. */
         typedef std::uint32_t CSVChunkIndex;
 
-        CONSTEXPR_VALUE_14 CSVChunkIndex CSV_CHUNK_INDEX_MAX = (std::numeric_limits<CSVChunkIndex>::max)();
+        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 CSVChunkIndex CSV_CHUNK_INDEX_MAX = (std::numeric_limits<CSVChunkIndex>::max)();
 
-        CONSTEXPR_VALUE_14 size_t CSV_CHUNK_SIZE_MAX = CSV_CHUNK_INDEX_MAX;
+        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 size_t CSV_CHUNK_SIZE_MAX = CSV_CHUNK_INDEX_MAX;
 
         /** Minimum supported custom chunk size for CSVFormat::chunk_size().
          *
          * This lower bound allows memory-constrained environments to reduce parser
          * buffer size while avoiding pathological tiny-buffer overhead.
          */
-        constexpr size_t CSV_CHUNK_SIZE_FLOOR = 500 * 1024; // 500KB
+        CSV_INLINE_VARIABLE constexpr size_t CSV_CHUNK_SIZE_FLOOR = 500 * 1024; // 500KB
 
         /** Bytes read from the start of a source to resolve its format (header,
          *  delimiter guessing) before the first parsing window.
@@ -432,10 +439,10 @@ namespace csv {
          *  The mmap backend rewinds this preview to its last complete row, so the
          *  boundary fuzzer uses this value to place syntax at mmap's first window.
          */
-        constexpr size_t CSV_HEAD_PREVIEW_SIZE = 500000;
+        CSV_INLINE_VARIABLE constexpr size_t CSV_HEAD_PREVIEW_SIZE = 500000;
 
         /** Default minimum source size before speculative parallel parsing is considered. */
-        constexpr size_t CSV_SPECULATIVE_PARALLEL_MIN_BYTES = 50ull * 1024ull * 1024ull; // 50MB
+        CSV_INLINE_VARIABLE constexpr size_t CSV_SPECULATIVE_PARALLEL_MIN_BYTES = 50ull * 1024ull * 1024ull; // 50MB
 
         template<typename T>
         inline bool is_equal(T a, T b, T epsilon = 0.001) {
@@ -496,8 +503,8 @@ namespace csv {
     }
 
     /** Integer indicating a requested column wasn't found. */
-    constexpr int CSV_NOT_FOUND = -1;
+    CSV_INLINE_VARIABLE constexpr int CSV_NOT_FOUND = -1;
 
     /** Offset to convert char into array index. */
-    constexpr unsigned CHAR_OFFSET = std::numeric_limits<char>::is_signed ? 128 : 0;
+    CSV_INLINE_VARIABLE constexpr unsigned CHAR_OFFSET = std::numeric_limits<char>::is_signed ? 128 : 0;
 }

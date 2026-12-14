@@ -1,0 +1,44 @@
+name: C++ modules
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  module-smoke:
+    name: GCC 16.2 C++20 module consumer
+    runs-on: ubuntu-24.04
+    container: gcc:16.2.0-trixie
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Configure module smoke test
+        run: >
+          cmake -S . -B build/module-smoke -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCSV_CXX_STANDARD=20
+          -DCSV_ENABLE_MODULE=ON
+          -DCSV_BUILD_TESTS=OFF
+          -DCSV_BUILD_PROGRAMS=OFF
+
+      - name: Build module-only consumer
+        run: cmake --build build/module-smoke --target csv_module_smoke --parallel 2
+
+      - name: Run module-only consumer
+        run: build/module-smoke/src/modules/csv_module_smoke

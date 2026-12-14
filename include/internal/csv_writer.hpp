@@ -25,7 +25,7 @@
 
 namespace csv {
 namespace internals {
-    static int DECIMAL_PLACES = 5;
+    CSV_INLINE_VARIABLE int DECIMAL_PLACES = 5;
 
         /** Compute 10 to the power of an integral exponent. */
         template<typename T>
@@ -190,7 +190,11 @@ namespace internals {
 }
 
 /** Sets how many places after the decimal will be written for floating point numbers. */
-inline static void set_decimal_places(int precision) {
+#ifdef CSV_HAS_CXX17
+inline void set_decimal_places(int precision) {
+#else
+static inline void set_decimal_places(int precision) {
+#endif
     internals::DECIMAL_PLACES = precision;
 }
 

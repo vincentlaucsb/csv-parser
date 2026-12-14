@@ -22,6 +22,7 @@ option(CSV_BUILD_INDEXED_EDITOR "Build the optional file-backed indexed editor" 
 option(ENABLE_CODE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(CSV_ENABLE_THREADS "Enable multi-threaded CSV parsing" ON)
 option(CSV_ENABLE_EXCEPTIONS "Allow exception-based CSV APIs when compiler exceptions are enabled" ON)
+option(CSV_ENABLE_MODULE "Enable C++20 module" OFF)
 if(CSV_ENABLE_EXCEPTIONS)
   # Respect host compiler flags, including downstream -fno-exceptions and
   # /EHs-c-. The headers make the same decision without requiring CMake.
@@ -228,6 +229,11 @@ endif()
 option(CSV_BUILD_BENCHMARK_CHARTS "Build the README benchmark chart generator" OFF)
 if(CSV_BUILD_BENCHMARK_CHARTS)
     add_subdirectory(benchmarks/charts)
+endif()
+
+# C++ modules
+if(CSV_ENABLE_MODULE)
+  add_subdirectory(src/modules)
 endif()
 
 ## Tests

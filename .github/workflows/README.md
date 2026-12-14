@@ -9,6 +9,7 @@ targeting `master`.
 | [`coverage.yml`](coverage.yml) | Linux GCC C++17 runs CTest with coverage instrumentation and uploads core and indexed editor coverage to Codecov. |
 | [`fuzz.yml`](fuzz.yml) | Opt-in Clang C++20 libFuzzer ASan/UBSan stream and backend differential campaigns, compact boundary recipes, and separate deterministic TSan replay. See [fuzzer usage](../../fuzz/README.md). |
 | [`codeql.yml`](codeql.yml) | C++ security and quality queries on pushes, pull requests, and a weekly schedule. Results appear in GitHub's code scanning view. |
+| [`cpp-modules.yml`](cpp-modules.yml) | GCC 16.2 builds and runs a C++20 consumer that imports `csv` without including `csv.hpp`, linking only `csv::module`. |
 
 The sanitizer jobs upload test logs when they fail. TSan can expose races in
 the reader's worker and queue paths; ASan and UBSan cover memory and undefined

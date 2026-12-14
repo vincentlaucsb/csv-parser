@@ -53,11 +53,11 @@ namespace csv {
 
         namespace data_frame { struct RowViewAccessor; }
 
-        static const std::string ERROR_NAN = "Not a number.";
-        static const std::string ERROR_OVERFLOW = "Overflow error.";
-        static const std::string ERROR_FLOAT_TO_INT =
+        CSV_INLINE_VARIABLE const std::string ERROR_NAN = "Not a number.";
+        CSV_INLINE_VARIABLE const std::string ERROR_OVERFLOW = "Overflow error.";
+        CSV_INLINE_VARIABLE const std::string ERROR_FLOAT_TO_INT =
             "Attempted to convert a floating point value to an integral type.";
-        static const std::string ERROR_NEG_TO_UNSIGNED = "Negative numbers cannot be converted to unsigned types.";
+        CSV_INLINE_VARIABLE const std::string ERROR_NEG_TO_UNSIGNED = "Negative numbers cannot be converted to unsigned types.";
     
         inline bool scalar_is_integer(DataType type) noexcept {
             return type >= DataType::CSV_INT8 && type <= DataType::CSV_INT64;
