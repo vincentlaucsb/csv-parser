@@ -8,11 +8,15 @@ I wanted a CSV library that was fast and reliable without forcing you into eithe
 This library tries to be **fast for developers** and **fast for your computer**.
 
 - [Quick Start](#quick-start)
+  - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
   - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
 - [Performance and Memory Requirements](#performance-and-memory-requirements)
+  - [DataFrame vs rapidcsv](#dataframe-vs-rapidcsv)
+  - [Import profiling](#profile-a-csv-before-import)
+  - [Frequency analysis](#count-values-in-two-columns)
 - [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
 - [Bug Reports](#bug-reports)
 - [Documentation](#documentation)
@@ -30,6 +34,26 @@ price,symbol,quantity
 189.25,AAPL,10
 422.50,MSFT,5
 ```
+
+### Load, edit and save a CSV
+
+For a file that fits in memory, use a `DataFrame` to edit cells by row
+and column name. Row numbers start at zero. This changes MSFT’s quantity
+from `5` to `8` and writes the header and both rows to a new file.
+
+```cpp
+#include "csv.hpp"
+#include <fstream>
+
+int main() {
+    csv::DataFrame<> trades("trades.csv");
+    trades[1]["quantity"] = "8";
+    csv::CSVWriter<std::ofstream>{"updated.csv"} << trades;
+}
+```
+
+See the [DataFrame guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#dataframe_keys)
+and the [load, edit and save comparison with rapidcsv](benchmarks/comparisons/dataframe_roundtrip/README.md).
 
 ### Streaming large files with iterators
 
@@ -191,16 +215,53 @@ On modern consumer PCs, this is the fastest production-grade C++ library [as mea
 These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
 (6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
+#### DataFrame vs rapidcsv
+
+**csv-parser finished loading, editing and saving five million rows before
+rapidcsv finished loading them.** With one worker, csv-parser took 3.16 seconds
+for the full round trip. rapidcsv took 3.80 seconds to load and 7.86 seconds
+for the round trip.
+
+![Editable CSV documents. csv-parser loaded, edited and saved in 2.66 seconds with 12 workers or 3.16 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+
+Both libraries changed the same two cells by column name and saved the
+whole document. We checked every saved byte after timing.
+[DataFrame and rapidcsv results](benchmarks/comparisons/dataframe_roundtrip/README.md)
+
+#### Load a vector of native records
+
 ![File to native structs. csv-parser with 12 workers leads at 688.5 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
 `std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
-![Checksum of all fields. csv-parser with 12 workers leads at 368.2 MB/s and uses 512.2 MiB of peak memory.](docs/assets/all-fields-checksum.svg)
+#### Profile a CSV before import
 
-Each reader hashes all 200 million decoded fields in the same file, in order.
-The memory column shows the median peak working set in MiB. [Checksum and memory measurements](benchmarks/comparisons/all_columns_checksum/README.md)
+How wide should each column be? Each reader discovers the schema at runtime
+and visits all 40 million decoded fields. The profile counts records and
+columns, tracks empty fields, maximum length and total bytes per column,
+and finds the longest decoded record.
+
+![Import profile of five million quoted records. libzsv reached 698.6 MB/s and csv-parser with 12 workers reached 651.4 MB/s.](docs/assets/import-profile.svg)
+
+#### Count values in two columns
+
+Which positions appear most often on California's state payroll?
+Each reader builds separate frequency tables for `Entity Name` and
+`Position` across 246,497 records.
+
+![California payroll frequencies. csv-parser with 12 workers reached 955.5 MB/s.](docs/assets/payroll-frequency.svg)
+
+The five-million-row quoted file pairs a text column, `state`, with an
+unsigned integer, `quantity`. Every reader uses the same C++ maps and
+numeric conversion, including rust-csv through FFI.
+
+![State and quantity frequencies. csv-parser with 12 workers reached 748.5 MB/s.](docs/assets/quoted-frequency.svg)
+
+[Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
+
+#### Aggregate vehicle listing IDs
 
 ![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,779 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 

@@ -1,16 +1,66 @@
-# DataFrame round-trip with rapidcsv
+# Load, edit and save with DataFrame and rapidcsv
 
-Both libraries load the input and the round-trip workloads edit two columns before saving. csv-parser writes through `CSVWriter` and rapidcsv uses `rapidcsv::Document::Save()`. These runs use a single thread.
+On five million quoted records, **csv-parser finished editing and saving the
+document before rapidcsv finished loading it**, even with one parser worker.
+These are median wall times in seconds. Each column starts from a file on disk.
 
-From the repository root in PowerShell, use the [standalone build and generated fixture](../../README.md).
+| Editable document | Load | Load, edit two cells and save |
+|---|---:|---:|
+| csv-parser, 1 worker | 1.30 | 3.16 |
+| csv-parser, 12 workers | 0.64 | 2.66 |
+| rapidcsv, 1 thread | 3.80 | 7.86 |
+
+![Input throughput and seconds for both editable document operations](../../../docs/assets/dataframe-roundtrip.svg)
+
+Both libraries load the entire document with a comma delimiter, a header
+and quoted line breaks enabled. The second workload sets `city` to
+`Newark` and `note` to `edited, "quoted"` in the first data row by column
+name. The quoted edit exercises both escaping and delimiters. The timer
+includes opening the source, loading, any edits, writing the complete
+document with `CSVWriter << frame` or `Document::Save`, closing the file
+and destroying the document. It excludes process startup and verification.
+The output goes to a fresh temporary directory on the input drive.
+This measures buffered file output without a disk durability barrier.
+Throughput counts input bytes once for either workflow.
+
+## Desktop measurements
+
+Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
+C++20, AVX2, csv-parser library `3094db9c`, rapidcsv `e6f23a07`, Google
+Benchmark 1.8.5. One warmup and four measured passes per case, alternating
+forward and reverse order with a rotated start. Each process timed one
+iteration. The 12-worker loads processed 44 speculative chunks. Single-worker
+loads ran synchronously. [All timings and verification hashes](results/desktop.json)
+
+The standard quoted input was 431,812,901 bytes. Outside the timer the
+runner uses Python's CSV codec to construct the edited first record. It
+includes the original header and every remaining input byte in the expected
+SHA-256. All 15 saved files, including warmups, matched that reference
+(431,812,885 bytes). The byte check relies on the writers preserving the
+generator's CRLF and quoting on Windows.
+
+## Reproduce on Windows
+
+From an x64 Visual Studio developer shell with Ninja, CMake and Python 3.11+,
+use the repository root as the working directory.
 
 ```powershell
-$file = "build/benchmarks/data/bench_8col_quoted_500000_rows_standard.csv"
-cmake --build build/benchmarks --config Release --target dataframe_rapidcsv_roundtrip_bench
-& build/benchmarks/Release/dataframe_rapidcsv_roundtrip_bench.exe --benchmark_format=json $file
+$file = "build/benchmarks/data/bench_8col_quoted_5000000_rows_standard.csv"
+python benchmarks/scripts/generate_8col_dataset.py $file --rows 5000000 --profile quoted
+cmake -S benchmarks -B build/documents -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON -DCSV_CXX_STANDARD=20 `
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2"
+cmake --build build/documents --target dataframe_rapidcsv_roundtrip_bench
+python benchmarks/comparisons/dataframe_roundtrip/measure_frame.py `
+  build/documents/dataframe_rapidcsv_roundtrip_bench.exe $file build/documents/desktop.json
 ```
 
-## 500K Rows
+## Earlier measurements
+
+These historical runs used the older per-row writer harness. They are
+retained separately from the verified whole-document comparison.
+
+### 500K Rows
 
 Median real time, lower is better.
 
@@ -20,7 +70,7 @@ Median real time, lower is better.
 | quoted | 211.6 ms | 330.1 ms | 409.8 ms | 890.5 ms |
 | multiline | 220.4 ms | 325.2 ms | 412.7 ms | 905.8 ms |
 
-## 5M Rows
+### 5M Rows
 
 Median real time, lower is better.
 
@@ -30,7 +80,7 @@ Median real time, lower is better.
 | quoted | 951.6 ms | 3,450 ms | 2,910 ms | 10,425 ms |
 | multiline | 771.1 ms | 3,494 ms | 2,515 ms | 8,987 ms |
 
-## Headline Ratios
+### Headline Ratios
 
 Some representative median ratios:
 

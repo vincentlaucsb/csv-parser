@@ -18,7 +18,8 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 | Case | Workload |
 | --- | --- |
 | [File to native structs](comparisons/native_structs/README.md) | Decode and retain a string, integer and double per row |
-| [All-column checksum](comparisons/all_columns_checksum/README.md) | Hash every decoded field and measure peak working set |
+| [Import profiling and frequency analysis](comparisons/analysis/README.md) | Inspect every column or build two frequency tables using the same C++ accumulator |
+| [All-column checksum research](comparisons/all_columns_checksum/README.md) | Hash every decoded field and measure peak working set |
 | [Vehicle ID aggregation](comparisons/vehicle_ids/README.md) | Reduce one named integer column to count, min, max and sum |
 | [Positional and mixed reads](comparisons/read/README.md) | Read and count records using fast-cpp-csv-parser and Glaze |
 | [Multi-pass aggregation](comparisons/multi_pass/README.md) | Materialize records and run repeated passes |

@@ -108,9 +108,9 @@ struct Reader {
     int workers = 1;
     bool highlight = false;
 
-    svgplot::RankedBarRow row(double rate, std::string peak = {}) const {
+    svgplot::RankedBarRow row(double rate, std::string peak = {}, const char* operation = nullptr) const {
         return {.label = name,
-                .sublabel = std::string(language) + " \xC2\xB7 " + std::to_string(workers) +
+                .sublabel = std::string(operation ? operation : language) + " \xC2\xB7 " + std::to_string(workers) +
                     (workers == 1 ? " thread" : " workers"),
                 .value = rate, .highlight = highlight, .extra = std::move(peak)};
     }
@@ -294,10 +294,70 @@ Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
     return ranks;
 }
 
+// The document and analysis reports use round zero for warmup and four
+// balanced process runs. Preserve the full precision of wall times.
+double measured_seconds(const Json& report, const std::string& name, const std::string& task = {}) {
+    Samples samples;
+    for (const auto& run : report.at("samples")) {
+        const auto frame = task.empty();
+        if (frame ? run.at("name") != name : (run.at("engine") != name || run.at("task") != task))
+            continue;
+        const auto round = integer(run.at("round"));
+        const auto seconds = frame ? wall_seconds(run, name) : number_or_nan(run, "seconds");
+        if (frame) {
+            require(run.at("rows") == report.at("rows"), "Incorrect document row count");
+            if (name.find("save") != std::string::npos)
+                require(run.at("saved_sha256") == report.at("expected_sha256"), "Saved CSV digest mismatch");
+        }
+        require(positive(seconds) && samples.emplace(round, seconds).second,
+                "Invalid timing or repeated round for " + name);
+    }
+    require(samples.erase(0) == 1, "Missing warmup for " + name);
+    return sample_median(samples, 1, 4, "Incomplete measurements for " + name);
+}
+
+Rankings frame_rankings(const fs::path& path) {
+    const auto report = read_json(path);
+    const auto bytes = integer(report.at("input_bytes"));
+    require(bytes == 431812901 && integer(report.at("rows")) == 5000000, "Unexpected DataFrame fixture");
+    Rankings ranks;
+    for (const auto& reader : {parser_readers[0], parser_readers[2], rapidcsv}) {
+        for (const bool save : {false, true}) {
+            const auto suffix = reader.highlight
+                ? (save ? "_dataframe_load_and_csvwriter_save" : "_dataframe_load")
+                : (save ? "_document_load_and_save" : "_document_load");
+            const auto seconds = measured_seconds(report, reader.case_name(suffix));
+            std::ostringstream elapsed;
+            elapsed << std::fixed << std::setprecision(2) << seconds;
+            ranks.push_back(reader.row(bytes / 1e9 / seconds, elapsed.str(), save ? "Load, edit, save" : "Load"));
+        }
+    }
+    return ranks;
+}
+
+Rankings analysis_rankings(const fs::path& path, const std::string& dataset, bool profile) {
+    const auto report = read_json(path);
+    const auto bytes = integer(report.at("input_bytes"));
+    require(report.at("dataset") == dataset && bytes > 0 && integer(report.at("rows")) > 0,
+            "Unexpected analysis dataset");
+    const auto task = profile ? "profile" : dataset;
+    const std::map<std::string, Reader> readers{
+        {"cpp1", parser_readers[0]}, {"cpp4", parser_readers[1]}, {"cpp12", parser_readers[2]},
+        {"rust", rust}, {"glaze", glaze}, {"rapidcsv", rapidcsv}, {"zsv", zsv}, {"strasser", strasser},
+    };
+    Rankings ranks;
+    for (const auto& [name, reader] : readers) {
+        if (profile && name == "strasser") continue; // Requires a fixed column count.
+        ranks.push_back(reader.row(bytes / 1e9 / measured_seconds(report, name, task)));
+    }
+    return ranks;
+}
+
+
 constexpr std::string_view usage =
-    "Usage: render_benchmark_charts [--chart structs|checksum|vehicles]\n"
+    "Usage: render_benchmark_charts [--chart structs|checksum|vehicles|dataframe|import-profile|payroll-frequency|quoted-frequency]\n"
     "       [--results FILE] [--zsv-results FILE] [--output FILE] [--subtitle TEXT]\n"
-    "Run from the repository root. The default generates all three README charts.\n"
+    "Run from the repository root. The default generates the README charts.\n"
     "Overrides require --chart. --zsv-results applies only to structs.\n";
 
 struct Arguments {
@@ -323,7 +383,9 @@ Arguments parse_arguments(int argc, fs::path::value_type** argv) {
         else if (option == "--subtitle") args.subtitle = path_text(value);
         else throw std::runtime_error("Unknown option " + option);
     }
-    require(args.chart.empty() || args.chart == "structs" || args.chart == "checksum" || args.chart == "vehicles",
+    require(args.chart.empty() || args.chart == "structs" || args.chart == "checksum" || args.chart == "vehicles" ||
+            args.chart == "dataframe" || args.chart == "import-profile" ||
+            args.chart == "payroll-frequency" || args.chart == "quoted-frequency",
             "Unknown chart " + args.chart);
     require(!args.chart.empty() ||
                 (args.results.empty() && args.zsv_results.empty() && args.output.empty() && !args.subtitle),
@@ -393,6 +455,28 @@ int main(int argc, char** argv) try {
     constexpr auto vehicle_subtitle =
         "1.45 GB vehicles.csv \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD"
         " \xC2\xB7 MSVC 19.51 / rustc 1.95.0";
+    constexpr auto desktop =
+        " \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD \xC2\xB7 MSVC 19.51";
+    const std::string generated = std::string("5M quoted records") + desktop;
+    if (args.chart.empty() || args.chart == "dataframe") {
+        auto ranks = frame_rankings(args.results.empty()
+            ? comparisons / "dataframe_roundtrip/results/desktop.json" : args.results);
+        write_chart(std::move(ranks), "Load and edit an entire CSV", chart_subtitle(args, generated.c_str()),
+                    args.output.empty() ? assets / "dataframe-roundtrip.svg" : args.output, "Seconds");
+    }
+    const auto analysis = [&](const char* chart, const char* dataset, const char* title, bool profile) {
+        if (!args.chart.empty() && args.chart != chart) return;
+        const auto file = comparisons / "analysis/results" / (std::string(dataset) + ".json");
+        auto ranks = analysis_rankings(args.results.empty() ? file : args.results, dataset, profile);
+        const std::string subtitle = (std::string_view(dataset) == "quoted" ? generated
+            : std::string("246,497 CA payroll records") + desktop) + " / rustc 1.95.0";
+        write_chart(std::move(ranks), title, chart_subtitle(args, subtitle.c_str()),
+                    args.output.empty() ? assets / (std::string(chart) + ".svg") : args.output);
+    };
+    analysis("import-profile", "quoted", "Profile every field before import", true);
+    analysis("payroll-frequency", "payroll", "Count entities and positions", false);
+    analysis("quoted-frequency", "quoted", "Count states and quantities", false);
+
     if (args.chart.empty() || args.chart == "structs") {
         auto ranks = struct_rankings(
             args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_vector.json" : args.results,
@@ -400,7 +484,7 @@ int main(int argc, char** argv) try {
         write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, quoted_subtitle),
                     args.output.empty() ? assets / "file-to-native-structs.svg" : args.output);
     }
-    if (args.chart.empty() || args.chart == "checksum") {
+    if (args.chart == "checksum") {
         auto ranks = checksum_rankings(args.results.empty()
             ? comparisons / "all_columns_checksum" / quoted / "all_columns_checksum.json" : args.results);
         write_chart(std::move(ranks), "Checksum of all CSV fields", chart_subtitle(args, quoted_subtitle),
