@@ -29,7 +29,7 @@ namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
     CSVField CSVRow::operator[](size_t n) const {
         if (n >= this->size()) throw std::runtime_error(internals::CSV_ERROR_INDEX_OUT_OF_BOUNDS);
-        return this->make_field(n, this->data);
+        return this->make_field(n);
     }
 #endif
 
@@ -50,7 +50,7 @@ namespace csv {
             internals::fail_static(error, CSVErrorCode::IndexOutOfBounds, internals::CSV_ERROR_INDEX_OUT_OF_BOUNDS);
             return CSVField(csv::string_view());
         }
-        return make_field(index, data);
+        return make_field(index);
     }
 
     CSVField CSVRow::try_field(csv::string_view name, CSVError& error) const {
@@ -70,24 +70,6 @@ namespace csv {
             ret.push_back(std::string(this->get_field(i)));
 
         return ret;
-    }
-
-    csv::string_view CSVRow::raw_str() const noexcept {
-        if (!data) return csv::string_view();
-        const csv::string_view full = data->data;
-        if (data_start >= full.size()) return csv::string_view();
-
-        if (data_end != (std::numeric_limits<size_t>::max)()
-            && data_end >= data_start
-            && data_end <= full.size()) {
-            return full.substr(data_start, data_end - data_start);
-        }
-
-        const size_t end = full.find('\n', data_start);
-        const size_t len = (end == csv::string_view::npos)
-            ? (full.size() - data_start)
-            : (end - data_start);
-        return full.substr(data_start, len);
     }
 
     std::unordered_map<std::string, std::string> CSVRow::try_to_unordered_map(CSVError& error) const {
@@ -140,22 +122,12 @@ namespace csv {
     }
 #endif
 
-    csv::string_view CSVRow::get_field(size_t index) const
+    CSVField CSVRow::make_field(size_t index) const
     {
-        return this->get_field_impl(index, this->data);
-    }
-
-    csv::string_view CSVRow::get_field_safe(size_t index, internals::RawCSVDataPtr _data) const
-    {
-        return this->get_field_impl(index, _data);
-    }
-
-    CSVField CSVRow::make_field(size_t index, const internals::RawCSVDataPtr& _data) const
-    {
-        const csv::string_view field = this->get_field_impl(index, _data);
-        const size_t field_index = this->fields_start + index;
-        if (_data->has_field_scalars() && field_index < _data->field_scalars.size()) {
-            return CSVField(field, _data->field_scalars[field_index]);
+        const csv::string_view field = get_field(index);
+        if (data->has_field_scalars()) {
+            const size_t field_index = internals::Packed::load(this->fields_start - 4) + index;
+            return CSVField(field, data->field_scalars[field_index]);
         }
 
         return CSVField(field);
@@ -249,10 +221,10 @@ namespace csv {
           fields_start_(row->fields_start), row_length_(row->row_length), index_(index) {}
 
     CSVRow::iterator::reference CSVRow::iterator::operator*() const {
-        // Reuse row decoding, trimming and eager-scalar handling with an immutable
+        // Reuse field access and eager-scalar handling with an immutable
         // span snapshot. Never consult the source CSVRow: readers reuse that object.
-        const CSVRow snapshot(this->data_, this->data_start_, this->fields_start_, this->row_length_);
-        return snapshot.make_field(static_cast<size_t>(this->index_), this->data_);
+        const CSVRow snapshot(this->data_, this->data_start_, this->fields_start_, this->row_length_, 0);
+        return snapshot.make_field(static_cast<size_t>(this->index_));
     }
 
     CSVRow::iterator::pointer CSVRow::iterator::operator->() const {

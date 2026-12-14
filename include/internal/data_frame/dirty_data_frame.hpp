@@ -53,10 +53,10 @@ namespace csv {
                 }
                 inline CSVRow make_inserted_row(const std::vector<std::string>& row, CSVError& error) const {
                     if (!validate_row(row, n_cols(), error)) return {};
-                    if (column_indices_.empty() && n_cols() == backing_->n_cols()) { return RowStorageBuilder::make_row(row, backing_->names()); }
+                    if (column_indices_.empty() && n_cols() == backing_->n_cols()) { return RowStorageBuilder::make_row(row, backing_->names(), error); }
                     std::vector<std::string> expanded(backing_->n_cols());
                     for (size_t i = 0; i < row.size(); ++i) { expanded[physical_column(i)] = row[i]; }
-                    return RowStorageBuilder::make_row(expanded, backing_->names());
+                    return RowStorageBuilder::make_row(expanded, backing_->names(), error);
                 }
                 inline void reserve_insert() {
                     backing_->reserve_insert();
@@ -148,15 +148,16 @@ namespace csv {
                     // Select a concrete materializer once. An unpublished clean-input
                     // mutation backend has neither slot allocation nor per-field lookups.
                     std::vector<CSVRow> rebuilt = edits_.empty() && column_indices_.empty()
-                        ? RowStorageBuilder::insert_column(backing_->rows().size(), names, index, default_value,
+                        ? RowStorageBuilder::insert_column(backing_->rows().size(), names, index, default_value, error,
                             [this](size_t row, size_t column) { return RowViewAccessor::view(backing_->rows()[row], column); })
-                        : RowStorageBuilder::insert_column(backing_->rows().size(), names, index, default_value,
+                        : RowStorageBuilder::insert_column(backing_->rows().size(), names, index, default_value, error,
                             [this](size_t row, size_t column) -> std::string {
                                 const CellBinding cell = bind(row, column);
                                 std::string value;
                                 if (cell.overlay && cell.overlay->try_get_copy(cell.physical_column, value)) { return value; }
                                 return std::string(RowViewAccessor::view(backing_->rows()[row], cell.physical_column));
                             });
+                    if (error) return false;
                     // Prepare everything before releasing parsed backing or view-key bytes.
                     if (!before_replace(error)) return false;
                     backing_->replace_rows(std::move(rebuilt), std::move(names));

@@ -775,9 +775,7 @@ namespace csv {
         }
 
         bool accept_width(size_t width, csv::string_view raw);
-#if CSV_ENABLE_THREADS
-        bool accept_bound_width(size_t width, size_t offset, size_t length);
-#endif
+        bool accept_queued_width(size_t width, size_t offset, size_t length);
         CSV_FORCE_INLINE bool matches_nonempty_width(size_t width) const noexcept {
             return width == n_cols && width != 0;
         }
@@ -898,7 +896,7 @@ namespace csv {
         CSV_FORCE_INLINE bool accept_bound_record(const Record& row) {
             ++physical_record_;
             return matches_nonempty_width(row.width) ||
-                accept_bound_width(row.width, row.source_offset, row.raw_length);
+                accept_queued_width(row.width, row.source_offset, row.raw_length);
         }
 
         template<class Binding, class Publish>
@@ -1046,7 +1044,9 @@ namespace csv {
         // A THROW-policy mismatch records a terminal error in error_.
         CSV_FORCE_INLINE bool row_is_returnable(const CSVRow& candidate) {
             const size_t width = candidate.size();
-            return matches_nonempty_width(width) || accept_width(width, candidate.raw_str());
+            if (matches_nonempty_width(width)) return true;
+            if (!candidate.data) return internals::packed_row_too_large(error_);
+            return accept_queued_width(width, candidate.byte_offset(), candidate.raw_length());
         }
 
         /** Count a consumed physical record and apply the variable-column policy. */

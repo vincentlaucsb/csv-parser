@@ -264,8 +264,8 @@ namespace csv {
             CSVRow pop_header_row();
             size_t record_capacity_hint(size_t record_size) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
-#if CSV_ENABLE_THREADS
             csv::string_view resident_text(size_t offset) const noexcept;
+#if CSV_ENABLE_THREADS
             void resume_at_record(size_t offset);
 
             template<class Plan, class Record>
@@ -353,12 +353,10 @@ namespace csv {
             void consume_window(size_t consumed, bool refill);
             bool retry_incomplete_window(size_t budget, bool short_window, size_t consumed);
 
-#if CSV_ENABLE_THREADS
             // View of the entire backing allocation or mapping, owned by window_.
-            // A queued bound record can be replayed until the next physical read.
+            // Queued width errors and bound replay use it until the next physical read.
             csv::string_view resident_bytes_;
             size_t resident_offset_ = 0;
-#endif
             CSVSourceWindow window_;
             RecordSample guessed_sample_;
             bool refill_window_ = true;

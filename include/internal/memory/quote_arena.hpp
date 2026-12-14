@@ -1,5 +1,5 @@
 /** @file
- *  @brief Contiguous storage for decoded fields and synthesized rows.
+ *  @brief Contiguous storage for decoded bound-column views.
  */
 
 #pragma once
@@ -41,20 +41,6 @@ namespace csv {
                 // immutable base pointer and their own completed byte ranges.
                 CSV_FORCE_INLINE csv::string_view view(size_t start, size_t length) const noexcept {
                     return length ? csv::string_view(bytes_.get() + start, length) : csv::string_view();
-                }
-
-                // Synthesized DataFrame rows hold offsets only until the builder
-                // returns. Never grow storage that a scanner or reader can see.
-                size_t append_unpublished(csv::string_view value) {
-                    const size_t start = used_;
-                    if (value.empty()) return start;
-                    if (value.size() > capacity_ - start) {
-                        RawCSVQuoteArena larger((std::max)(start + value.size(), capacity_ * 2));
-                        if (start) std::copy_n(bytes_.get(), start, larger.allocate_contiguous(start).data);
-                        *this = std::move(larger);
-                    }
-                    std::copy(value.begin(), value.end(), allocate_contiguous(value.size()).data);
-                    return start;
                 }
 
             private:

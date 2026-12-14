@@ -171,11 +171,8 @@ int csv_error_storage_test() {
 // Guard the field-iterator design against accidentally reintroducing wrapper
 // allocations on construction, navigation, dereference or arrow access.
 int csv_row_iterator_allocation_test() {
-    auto data = std::make_shared<csv::internals::RawCSVData>();
-    data->data = "123,234,345";
-    for (size_t offset : {size_t(0), size_t(4), size_t(8)})
-        data->fields.emplace_back(offset, size_t(3));
-    csv::CSVRow row(data, 0, 0, 3);
+    csv::CSVError storage_error;
+    auto row = csv::internals::data_frame::RowStorageBuilder::make_row({"123", "234", "345"}, {}, storage_error);
     start_counting();
     auto it = row.begin();
     auto reverse = row.rbegin();

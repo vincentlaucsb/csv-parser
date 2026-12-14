@@ -109,14 +109,10 @@ namespace csv {
         bool CSVParserDriverBase::prepare_window(size_t bytes) {
             if (eof_ || error_) return false;
             if (refill_window_) {
-#if CSV_ENABLE_THREADS
                 resident_bytes_ = {};
-#endif
                 window_ = load_window(window_, bytes);
-#if CSV_ENABLE_THREADS
                 resident_bytes_ = window_.bytes;
                 resident_offset_ = window_.offset;
-#endif
                 refill_window_ = false;
             }
             return !error_;
@@ -143,12 +139,10 @@ namespace csv {
             const bool retained = !refill_window_;
             const bool preview = !retained && load_header_preview(window_);
             if (!preview && !prepare_window(bytes)) return;
-#if CSV_ENABLE_THREADS
             if (preview) {
                 resident_bytes_ = window_.bytes;
                 resident_offset_ = window_.offset;
             }
-#endif
             const bool short_window = preview || retained || window_.head || window_.staged_budget != 0;
             const auto result = parse_orchestrator_->parse_header(window_, limit, error_);
             if (error_) return;
@@ -239,6 +233,7 @@ namespace csv {
                 return parse_orchestrator_->parse_bound_window(window, budget, parse, error_);
             }, false);
         }
+#endif
 
         csv::string_view CSVParserDriverBase::resident_text(size_t offset) const noexcept {
             const size_t index = offset - resident_offset_;
@@ -247,6 +242,7 @@ namespace csv {
             return in_window ? resident_bytes_.substr(index) : csv::string_view{};
         }
 
+#if CSV_ENABLE_THREADS
         void CSVParserDriverBase::resume_at_record(size_t offset) {
             const auto text = resident_text(offset);
             if (text.empty()) {

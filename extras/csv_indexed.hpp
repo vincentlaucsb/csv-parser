@@ -42,9 +42,9 @@ namespace csv {
 
         size_t try_field_count(size_t row, CSVError& error) const;
         bool try_is_inserted(size_t row, CSVError& error) const;
-        /** The returned row owns its backing storage. Clean rows retain their
-         * source bytes. Edited rows are value snapshots with an empty raw_str()
-         * and the source offset. Inserted rows have no raw bytes and offset zero. */
+        /** The returned row owns its backing storage. Clean rows report the original
+         * source offset and length. Edited snapshots keep the offset and report
+         * zero length. Inserted rows report zero for both. */
         CSVRow try_read_row(size_t row, CSVError& error) const;
         /** Read at most count currently indexed rows; offset may equal row_count(). */
         Page try_read_rows(size_t offset, size_t count, CSVError& error) const;

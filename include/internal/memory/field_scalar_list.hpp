@@ -19,11 +19,10 @@ namespace csv {
         namespace memory {
             /** Stable sidecar storage for parser-time CSVFieldScalar values.
              *
-             *  This intentionally mirrors RawCSVFieldList allocation semantics:
-             *  scalar values are stored in fixed-size blocks whose addresses stay
+             *  Scalar values are stored in fixed-size blocks whose addresses stay
              *  stable while the parser appends later fields from the same chunk.
              *  Cross-thread visibility is provided by the row queue mutex plus
-             *  atomic size/block publication, matching RawCSVFieldList.
+             *  atomic size/block publication.
              */
             class CSVFieldScalarList {
             public:

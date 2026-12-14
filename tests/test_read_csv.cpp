@@ -273,12 +273,12 @@ TEST_CASE("UTF-8 BOM is not part of the first row", "[read_unicode_bom]") {
     validate_both_paths(data, format, "./tests/data/tmp_bom_first_row.csv", [](CSVReader& reader) {
         CSVRow row;
         REQUIRE(reader.read_row(row));
-        REQUIRE(row.raw_str() == "1,2,3");
+        REQUIRE(row.raw_length() == sizeof("1,2,3") - 1);
         REQUIRE(row.byte_offset() == 3);
         REQUIRE(row[0] == "1");
 
         REQUIRE(reader.read_row(row));
-        REQUIRE(row.raw_str() == "4,5,6");
+        REQUIRE(row.raw_length() == sizeof("4,5,6") - 1);
         REQUIRE(row.byte_offset() == 9);
     });
 }

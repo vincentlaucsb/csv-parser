@@ -722,10 +722,9 @@ TEST_CASE("Checked DataFrame writing retains edits and escapes every record", "[
 TEST_CASE("Checked writers preserve a lone empty field", "[explicit_errors][writer][lone_empty_field]") {
     // A one-field row must stay distinct from a zero-field row in every writer API.
     // Construct storage directly: this regression exercises serialization only.
-    auto data = std::make_shared<internals::RawCSVData>();
-    data->fields.emplace_back(0, 0);
-    data->col_names = std::make_shared<internals::ColNames>(std::vector<std::string>{"value"});
-    CSVRow row(data, 0, 0, 1);
+    CSVError storage_error;
+    auto row = internals::data_frame::RowStorageBuilder::make_row({""},
+        std::make_shared<internals::ColNames>(std::vector<std::string>{"value"}), storage_error);
     const DataFrame<> frame(std::vector<CSVRow>{row});
     const bool quote_minimal = GENERATE(true, false);
     const bool auto_flush = GENERATE(true, false);
@@ -760,22 +759,23 @@ TEST_CASE("Checked writers preserve a lone empty field", "[explicit_errors][writ
 }
 
 TEST_CASE("Checked empty-field quoting preserves row width", "[explicit_errors][writer][lone_empty_field]") {
-    auto data = std::make_shared<internals::RawCSVData>();
-    data->fields.emplace_back(0, 0);
-    data->fields.emplace_back(0, 0);
+    CSVError storage_error;
+    const auto empty_fields = [&](size_t count) {
+        return internals::data_frame::RowStorageBuilder::make_row(std::vector<std::string>(count), {}, storage_error);
+    };
     CSVError error;
     std::ostringstream output;
     DelimWriter<std::ostringstream, '\t', '\''> writer(output);
     SECTION("Zero fields stay a blank line") {
-        REQUIRE(writer.try_write_row(error, CSVRow(data, 0, 0, 0)));
+        REQUIRE(writer.try_write_row(error, empty_fields(0)));
         REQUIRE(output.str() == "\n");
     }
     SECTION("Two empty fields retain their delimiter") {
-        REQUIRE(writer.try_write_row(error, CSVRow(data, 0, 0, 2)));
+        REQUIRE(writer.try_write_row(error, empty_fields(2)));
         REQUIRE(output.str() == "\t\n");
     }
     SECTION("A lone empty field uses the configured quote") {
-        REQUIRE(writer.try_write_row(error, CSVRow(data, 0, 0, 1)));
+        REQUIRE(writer.try_write_row(error, empty_fields(1)));
         REQUIRE(output.str() == "''\n");
     }
     REQUIRE_FALSE(error);
@@ -893,11 +893,10 @@ TEST_CASE("Checked field ranges accept immovable field results", "[explicit_erro
 #endif
 
 TEST_CASE("Checked field ranges retain edited cell storage while writing", "[explicit_errors][writer][checked_range]") {
-    auto data = std::make_shared<internals::RawCSVData>();
-    data->fields.emplace_back(0, 0);
-    data->fields.emplace_back(0, 0);
-    data->col_names = std::make_shared<internals::ColNames>(std::vector<std::string>{"left", "right"});
-    DataFrame<> frame(std::vector<CSVRow>{CSVRow(data, 0, 0, 2)});
+    CSVError storage_error;
+    auto source = internals::data_frame::RowStorageBuilder::make_row({"", ""},
+        std::make_shared<internals::ColNames>(std::vector<std::string>{"left", "right"}), storage_error);
+    DataFrame<> frame(std::vector<CSVRow>{source});
     CSVError error;
     auto row = frame.try_at(0, error);
     REQUIRE_FALSE(error);

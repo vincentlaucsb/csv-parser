@@ -291,19 +291,7 @@ TEST_CASE("Trim regression: quoted unescape and bounded field slice", "[read_csv
     }
 }
 
-namespace {
-    bool points_into(csv::string_view view, csv::string_view owner) {
-        if (view.empty() || owner.empty()) {
-            return false;
-        }
-
-        const std::uintptr_t view_begin = reinterpret_cast<std::uintptr_t>(view.data());
-        const std::uintptr_t owner_begin = reinterpret_cast<std::uintptr_t>(owner.data());
-        return view_begin >= owner_begin && view_begin < owner_begin + owner.size();
-    }
-}
-
-TEST_CASE("Doubled quote fields are realized without changing plain quoted views", "[read_csv_quote][realized_quotes]") {
+TEST_CASE("Decoded quoted fields share a contiguous payload", "[read_csv_quote][realized_quotes]") {
     FileGuard cleanup("./tests/data/tmp_realized_quotes.csv");
     {
         std::ofstream out(cleanup.filename, std::ios::binary);
@@ -320,11 +308,9 @@ TEST_CASE("Doubled quote fields are realized without changing plain quoted views
         REQUIRE(row["plain"].get<std::string>() == "plain quoted");
         REQUIRE(row["quote_b"].get<std::string>() == "x\"y\"z");
 
-        const auto first_raw = row.raw_str();
         const auto first_realized = row["quote_a"].get<csv::string_view>();
         const auto first_plain = row["plain"].get<csv::string_view>();
-        REQUIRE_FALSE(points_into(first_realized, first_raw));
-        REQUIRE(points_into(first_plain, first_raw));
+        REQUIRE(first_realized.data() + first_realized.size() == first_plain.data());
 
         REQUIRE(reader.read_row(row));
         REQUIRE(row["quote_a"].get<std::string>() == "left\"right");
