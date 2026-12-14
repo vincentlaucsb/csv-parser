@@ -1,0 +1,66 @@
+payroll 1
+M  417.0 MB/s, RSS  48.2 MiB, virtual    0.0 MiB
+F  423.1 MB/s, RSS  48.1 MiB, virtual    0.0 MiB
+P  464.1 MB/s, RSS  27.0 MiB, virtual    0.0 MiB
+B  457.8 MB/s, RSS  36.5 MiB, virtual    0.0 MiB
+F over M -2.8% 4/8 wins, by order +5.0% -8.2%
+P over M +9.9% 7/8 wins, by order +8.6% +15.8%
+B over M +9.2% 7/8 wins, by order +13.9% +6.1%
+B over F +9.9% 8/8 wins, by order +7.5% +12.7%
+B over P +1.3% 4/8 wins, by order +0.5% +1.4%
+payroll 4
+M  663.4 MB/s, RSS 130.2 MiB, virtual    0.0 MiB
+F  595.8 MB/s, RSS 130.2 MiB, virtual    0.0 MiB
+P  754.1 MB/s, RSS  91.8 MiB, virtual    0.0 MiB
+B  663.5 MB/s, RSS 116.8 MiB, virtual    0.0 MiB
+F over M -12.4% 0/8 wins, by order -12.4% -10.5%
+P over M +11.7% 6/8 wins, by order +7.2% +16.0%
+B over M +0.3% 4/8 wins, by order -0.5% +0.3%
+B over F +13.0% 8/8 wins, by order +16.1% +5.8%
+B over P -11.3% 1/8 wins, by order -10.6% -13.5%
+payroll 12
+M  743.0 MB/s, RSS 167.3 MiB, virtual    0.0 MiB
+F  662.3 MB/s, RSS 167.3 MiB, virtual    0.0 MiB
+P  994.4 MB/s, RSS 163.4 MiB, virtual    0.0 MiB
+B  834.5 MB/s, RSS 163.5 MiB, virtual    0.0 MiB
+F over M -9.0% 2/8 wins, by order -4.6% -16.9%
+P over M +30.7% 8/8 wins, by order +32.1% +30.5%
+B over M +7.3% 7/8 wins, by order +7.3% +10.0%
+B over F +19.1% 8/8 wins, by order +17.1% +19.8%
+B over P -15.0% 0/8 wins, by order -15.0% -15.4%
+quoted 1
+M  311.1 MB/s, RSS  61.9 MiB, virtual    0.0 MiB
+F  355.7 MB/s, RSS  61.8 MiB, virtual    0.0 MiB
+P  363.8 MB/s, RSS  32.0 MiB, virtual    0.0 MiB
+B  390.2 MB/s, RSS  41.5 MiB, virtual    0.0 MiB
+F over M +11.3% 8/8 wins, by order +9.0% +19.5%
+P over M +15.5% 8/8 wins, by order +12.1% +18.6%
+B over M +24.2% 8/8 wins, by order +18.3% +30.0%
+B over F +8.5% 8/8 wins, by order +4.4% +11.0%
+B over P +7.1% 7/8 wins, by order +7.5% +3.9%
+quoted 4
+M  533.8 MB/s, RSS 188.9 MiB, virtual    0.0 MiB
+F  524.5 MB/s, RSS 188.9 MiB, virtual    0.0 MiB
+P  633.6 MB/s, RSS 116.6 MiB, virtual    0.0 MiB
+B  623.4 MB/s, RSS 154.7 MiB, virtual    0.0 MiB
+F over M -1.0% 4/8 wins, by order -3.7% +0.4%
+P over M +18.7% 8/8 wins, by order +19.9% +16.5%
+B over M +17.2% 8/8 wins, by order +18.2% +16.4%
+B over F +20.8% 8/8 wins, by order +18.8% +20.8%
+B over P -0.6% 4/8 wins, by order +3.1% -2.8%
+quoted 12
+M  655.2 MB/s, RSS 510.4 MiB, virtual    0.0 MiB
+F  582.3 MB/s, RSS 510.3 MiB, virtual    0.0 MiB
+P  770.2 MB/s, RSS 329.5 MiB, virtual    0.0 MiB
+B  734.0 MB/s, RSS 443.7 MiB, virtual    0.0 MiB
+F over M -10.5% 0/8 wins, by order -10.3% -10.5%
+P over M +16.2% 8/8 wins, by order +16.2% +16.2%
+B over M +11.7% 8/8 wins, by order +12.0% +9.7%
+B over F +24.0% 8/8 wins, by order +26.4% +21.0%
+B over P -4.8% 2/8 wins, by order -2.8% -5.9%
+Verified payroll 1 5763797072570985657
+Verified payroll 4 5763797072570985657
+Verified payroll 12 5763797072570985657
+Verified quoted 1 15971149069144593331
+Verified quoted 4 15971149069144593331
+Verified quoted 12 15971149069144593331
