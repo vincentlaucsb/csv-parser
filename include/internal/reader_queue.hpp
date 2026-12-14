@@ -1,47 +1,65 @@
 #pragma once
 #include "row_deque.hpp"
 
+#include <algorithm>
+#include <memory>
+
 namespace csv {
     namespace internals {
-        /** Consumer cursor over the same batches handed off by the parser worker. */
+        /** Synchronous parsing writes directly to the consumer's FIFO.
+         *  A background producer instead publishes to shared_, from which
+         *  the consumer can detach a batch into the very same FIFO.
+         */
         template<class T>
-        class ReaderQueue : public ThreadSafeDeque<T> {
+        class ReaderQueue {
         public:
-            bool has_detached_rows() const noexcept { return index_ < batch_.size(); }
-            bool has_rows() const noexcept { return has_detached_rows() || !this->empty(); }
-            size_t detached_size() const noexcept { return batch_.size() - index_; }
-
-            CSV_FORCE_INLINE T& take_detached() noexcept { return batch_[index_++]; }
-
+            explicit ReaderQueue(bool threaded = true)
 #if CSV_ENABLE_THREADS
-            bool detach_for_chunk(size_t limit) {
-                return this->detach_front_batch(batch_, index_, limit);
+                : shared_(threaded ? new ThreadSafeDeque<T> : nullptr)
+#endif
+            { (void)threaded; }
+
+            SingleThreadDeque<T>& local() noexcept { return local_; }
+            ThreadSafeDeque<T>* shared() const noexcept {
+#if CSV_ENABLE_THREADS
+                return shared_.get();
+#else
+                return nullptr;
+#endif
             }
 
-            void clear_detached() noexcept {
-                batch_.clear();
-                index_ = 0;
-            }
-#endif
+            bool has_rows() const noexcept { return !local_.empty() || (shared() && !shared()->empty()); }
+            size_t size() const noexcept { return local_.size() + (shared() ? shared()->size() : 0); }
+
+            bool is_waitable() const noexcept { return shared() && shared()->is_waitable(); }
+            void wait() { if (shared()) shared()->wait(); }
+            void notify_all() { if (shared()) shared()->notify_all(); }
+            void kill_all() { if (shared()) shared()->kill_all(); }
 
             bool try_copy_front(T& item) const {
-                if (!has_detached_rows()) return ThreadSafeDeque<T>::try_copy_front(item);
-                item = batch_[index_];
-                return true;
+                return local_.try_copy_front(item) || (shared() && shared()->try_copy_front(item));
             }
 
             T pop() {
 #if CSV_ENABLE_THREADS
-                if (has_detached_rows()) return std::move(take_detached());
-                return this->pop_front_with_batch(batch_, index_);
-#else
-                return this->pop_front();
+                if (local_.empty()) return shared_->pop_front_with_batch(local_.records_, local_.index_);
 #endif
+                return local_.pop_front();
+            }
+
+            // Called only after ensure_queued_rows succeeds.
+            size_t prepare_batch(size_t limit) {
+#if CSV_ENABLE_THREADS
+                if (local_.empty()) shared_->detach_front_batch(local_.records_, local_.index_, limit);
+#endif
+                return (std::min)(limit, local_.size());
             }
 
         private:
-            std::vector<T> batch_;
-            size_t index_ = 0;
+            SingleThreadDeque<T> local_;
+#if CSV_ENABLE_THREADS
+            std::unique_ptr<ThreadSafeDeque<T>> shared_;
+#endif
         };
     }
 }

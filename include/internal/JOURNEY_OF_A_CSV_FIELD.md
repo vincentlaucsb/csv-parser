@@ -245,16 +245,13 @@ Serial parsing handles the same semantic problem through remainder/backtracking:
 
 ## Row Queue Handoff
 
-Parsed rows are pushed into `RowCollection`.
-
-- Threaded builds use `ThreadSafeDeque<CSVRow>`.
-- No-thread builds alias the same queue name to `SingleThreadDeque<CSVRow>`.
-
-`CSVFormat::threading(false)` changes scheduling, not the queue type. In a
-thread-enabled build, the reader still owns a `ThreadSafeDeque<CSVRow>`, but the
-read cycle runs synchronously and no background producer races the consumer.
-Swapping to `SingleThreadDeque` for this runtime opt-out would be a micro-
-optimization, not a correctness requirement.
+The reader chooses the queue when it connects its parser to the source.
+Synchronous readers use `SingleThreadDeque<CSVRow>` both with
+`CSVFormat::threading(false)` and with `CSV_ENABLE_THREADS=0`.
+A background coordinator uses `ThreadSafeDeque<CSVRow>` even when only one
+parser worker runs. Speculative workers continue to hand off ordered vectors.
+The consumer detaches a vector into its local queue and advances the same
+cursor as a synchronous reader.
 
 Both queues satisfy the parser queue concept: push rows, append row batches, pop
 rows, drain rows, and expose wait/notify hooks. Diagnostic helpers such as

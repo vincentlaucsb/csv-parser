@@ -355,8 +355,79 @@ namespace {
 
         using CSVReader::read_csv;
 
-        size_t buffered_rows() const { return records->size() + records->detached_size(); }
+        size_t buffered_rows() const { return records->size(); }
+        bool has_background_queue() const { return records->shared() != nullptr; }
     };
+}
+
+TEST_CASE("The reader chooses its row queue by coordinator mode, not worker count",
+    "[reader_queue][stream_sources]") {
+    // Zero requests synchronous reads. One still has a background producer.
+    const int mode = GENERATE(0, 1, 2);
+    CSVError error;
+    CSVFormat format;
+    REQUIRE(format.try_delimiter(',', error));
+    format.header_row(0).threading(mode != 0)
+        .speculative_parallel_threads(mode == 2 ? 2 : 1).speculative_parallel_min_bytes(0);
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_FLOOR, error));
+
+    std::string data = "id,value\n";
+    for (size_t i = 0; i < 500000; ++i)
+        data += std::to_string(i) + ",long-ordinary-field\n";
+    data += "500000,last";
+
+    auto validate = [&](CSVReader& initial) {
+        SourceBudgetReader reader(std::move(initial));
+        CHECK(reader.has_background_queue() == (CSV_ENABLE_THREADS && mode != 0));
+        CHECK(reader.parse_worker_count() == (CSV_ENABLE_THREADS && mode == 2 ? 2u : 1u));
+        REQUIRE(reader.try_has_next_row(error));
+        REQUIRE(reader.try_has_next_row(error));
+        CSVRow retained;
+        REQUIRE(reader.try_read_row(retained, error));
+        int id = -1;
+        std::string value;
+        auto binding = reader.try_bind_columns(error, id, value);
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(id == 1);
+        CHECK(value == "long-ordinary-field");
+        std::vector<CSVRow> rows;
+        size_t next = 2;
+        while (reader.try_read_chunk(rows, 4093, error)) {
+            for (const auto& row : rows) {
+                size_t actual = 0;
+                if (!row.try_field(0, error).try_get(actual) || actual != next) {
+                    CAPTURE(next, actual);
+                    FAIL("Queue refill skipped or repeated a row");
+                }
+                ++next;
+            }
+        }
+        REQUIRE_FALSE(error);
+        CHECK(next == 500001);
+        CHECK(retained.try_field(0, error).get_sv() == "0");
+        CHECK_FALSE(reader.try_has_next_row(error));
+        CHECK_FALSE(error);
+        CHECK((reader.speculative_diagnostics().chunks > 0) == (CSV_ENABLE_THREADS && mode == 2));
+    };
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Memory-mapped file") {
+        FileGuard file("tests/data/fake_data/reader_queue.csv");
+        {
+            std::ofstream out(file.filename, std::ios::binary);
+            REQUIRE(out << data);
+        }
+        auto reader = CSVReader::try_open(file.filename, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+#endif
+    SECTION("Stream") {
+        std::istringstream input(data);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
 }
 
 TEST_CASE("Stream startup reuses the preview and preserves its unread rows", "[stream_sources][preview]") {

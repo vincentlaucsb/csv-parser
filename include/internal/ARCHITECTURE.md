@@ -130,8 +130,9 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - RawCSVFieldList
   - Compact field metadata storage (start/length/quote flags).
 
-- ThreadSafeDeque<CSVRow>
-  - Parser-to-consumer transport queue.
+- ReaderQueue<CSVRow>
+  - Owns a SingleThreadDeque for local rows and detached batches. Only a
+    background coordinator needs a ThreadSafeDeque for producer handoff.
   - Synchronization protocol is documented in THREADSAFE_DEQUE_DESIGN.md.
 
 ### Relationship diagrams
@@ -162,7 +163,7 @@ Reader + row/data ownership:
 ```text
 CSVReader
   -> parser->next() builds RawCSVData chunk
-  -> emits CSVRow objects into ThreadSafeDeque
+  -> emits CSVRow objects into the selected ReaderQueue sink
 
          +--------------------------+
          | RawCSVData               |
@@ -219,8 +220,12 @@ Operationally:
    consumer side. When `CSVFormat::threading(false)` is active, the same parse
    cycle runs synchronously on the caller thread and speculative parsing is
    disabled. In thread-enabled builds this runtime opt-out still uses
-   `ThreadSafeDeque<CSVRow>` internally; replacing it with `SingleThreadDeque`
-   would be a small optimization, not a semantic difference.
+   the same `SingleThreadDeque<CSVRow>` as a compile-time threadless build.
+   The driver binds the output at initialization. The orchestrator selects
+   the matching scanner specialization once per window, so row emission
+   always calls a concrete queue. A background coordinator uses
+   `ThreadSafeDeque` even with a single parser worker. The consumer drains
+   detached batches with the same vector cursor used by synchronous reads.
 
 ### Bound reads
 

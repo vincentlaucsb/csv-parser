@@ -80,7 +80,8 @@ CSVReader reader(infile, format);
   row metadata, and caller-retained results also use memory.
 - Ordinary and bound reads use the same queue handoff and request the next
   input window on demand. The output type determines how a parser builds a record.
-- Communicates via `ThreadSafeDeque<CSVRow>`
+- Use `SingleThreadDeque` for synchronous reads and `ThreadSafeDeque` for
+  background handoff, including a coordinator with one parser worker.
 - Operational errors propagate explicitly as `CSVError`; exception-enabled builds also transport user exceptions via `std::exception_ptr`
 - A caller can consume queued rows while the internal worker is still finishing a
   source window. Keep source exhaustion worker-owned: `eof_` is a plain internal

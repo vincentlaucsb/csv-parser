@@ -207,11 +207,8 @@ namespace csv {
             return length;
         }
 
-        inline void csv_push_row(RowCollection& sink, CSVRow&& row) {
-            sink.push_back(std::move(row));
-        }
-
-        inline void csv_push_row(std::vector<CSVRow>& sink, CSVRow&& row) {
+        template<class Sink>
+        inline void csv_push_row(Sink& sink, CSVRow&& row) {
             sink.push_back(std::move(row));
         }
 

@@ -1,5 +1,7 @@
 # Mmap row and field counts
 
+See the [PR #363 queue and binding experiments](reader_queue.md) for the short paired desktop comparisons.
+
 If you only need to know how many data rows a CSV contains and how many
 columns each row has, this is the throughput we measured for that job.
 The caller counts each `CSVRow` and adds `row.size()` to a running field total.

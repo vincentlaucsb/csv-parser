@@ -27,6 +27,7 @@
 #include "core.hpp"
 #include "bound_row.hpp"
 #include "../csv_row.hpp"
+#include "../reader_queue.hpp"
 #include "../speculative/diagnostics.hpp"
 #include "../speculative/parallel_parser.hpp"
 
@@ -178,13 +179,17 @@ namespace csv {
             virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
             virtual ParserDFAState ending_state() const noexcept = 0;
 
+            virtual void set_output(RowCollection&) = 0;
+#if CSV_ENABLE_THREADS
+            virtual void set_output(SingleThreadDeque<CSVRow>&) = 0;
+#endif
+            virtual CSVRow pop_header() = 0;
             virtual CSVParseWindowResult parse_window(
-                const CSVSourceWindow&, size_t budget,
-                RowCollection& output, CSVError& error
+                const CSVSourceWindow&, size_t budget, CSVError& error
             ) = 0;
 
             virtual CSVParseWindowResult parse_header(
-                const CSVSourceWindow&, size_t limit, RowCollection&, CSVError&) = 0;
+                const CSVSourceWindow&, size_t limit, CSVError&) = 0;
             virtual CSVParseWindowResult parse_bound(
                 const CSVSourceWindow&, BoundRowSink&, bool resume, CSVError&) = 0;
 #if CSV_ENABLE_THREADS
@@ -229,6 +234,21 @@ namespace csv {
 
             /** Parse the next block of data */
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
+
+            void set_output(RowCollection& output) {
+                CSVParserCore<>::set_output(output);
+                parse_orchestrator_->set_output(output);
+            }
+
+            void set_output(ReaderQueue<CSVRow>& queue) {
+#if CSV_ENABLE_THREADS
+                if (queue.shared()) {
+                    set_output(*queue.shared());
+                    return;
+                }
+#endif
+                parse_orchestrator_->set_output(queue.local());
+            }
 
             void next_header(size_t bytes, size_t limit);
             CSVRow pop_header_row();

@@ -134,7 +134,7 @@ namespace csv {
 
         void CSVParserDriverBase::next(size_t bytes) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
-                return parse_orchestrator_->parse_window(window, budget, output(), error_);
+                return parse_orchestrator_->parse_window(window, budget, error_);
             }, false);
         }
 
@@ -150,7 +150,7 @@ namespace csv {
             }
 #endif
             const bool short_window = preview || retained || window_.head || window_.staged_budget != 0;
-            const auto result = parse_orchestrator_->parse_header(window_, limit, output(), error_);
+            const auto result = parse_orchestrator_->parse_header(window_, limit, error_);
             if (error_) return;
             const bool need_more = limit != 0 && !result.completed_row();
             // Fold any unread preview bytes into a full source window on the
@@ -162,7 +162,7 @@ namespace csv {
         }
 
         CSVRow CSVParserDriverBase::pop_header_row() {
-            auto row = output().pop_front();
+            auto row = parse_orchestrator_->pop_header();
             // Blank preamble rows affect the header index but were never counted.
             if (guessed_sample_.rows && row.size()) --guessed_sample_.rows;
             return row;

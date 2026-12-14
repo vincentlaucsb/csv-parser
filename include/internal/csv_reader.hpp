@@ -604,7 +604,7 @@ namespace csv {
         std::unique_ptr<internals::parser::CSVParserDriverBase> parser = nullptr;
 
         /** Queue of parsed CSV rows */
-        std::unique_ptr<internals::ReaderQueue<CSVRow>> records{new internals::ReaderQueue<CSVRow>};
+        std::unique_ptr<internals::ReaderQueue<CSVRow>> records;
 
         /**
          * Optional owned stream used by two paths:
@@ -629,7 +629,8 @@ namespace csv {
     private:
         struct initialize_tag {};
         CSVReader(const CSVFormat& format, initialize_tag)
-            : _format(format), read_scheduler_(format.is_threading_enabled()) {}
+            : _format(format), records(new internals::ReaderQueue<CSVRow>(format.is_threading_enabled())),
+              read_scheduler_(format.is_threading_enabled()) {}
         CSVError error_;
         // A binding determines T at runtime. Only a change of read mode needs
         // type erasure; producing and consuming records both use ReaderQueue<T>.
@@ -888,7 +889,7 @@ namespace csv {
 
             void operator()() const {
                 const auto& plan = *static_cast<const typename Binding::Plan*>(reader.active_plan_.get());
-                reader.parser->next_bound_window(reader._chunk_size, plan, queue);
+                reader.parser->next_bound_window(reader._chunk_size, plan, *queue.shared());
             }
         };
 
@@ -923,7 +924,7 @@ namespace csv {
                 });
             // Consumed staging slots can still own strings from skipped records or
             // swapped destinations. Release them when the detached batch is done.
-            if (error_ || !queue.has_detached_rows()) queue.clear_detached();
+            if (error_ || queue.local().empty()) queue.local().clear();
         }
 #endif
 
@@ -969,22 +970,11 @@ namespace csv {
         template<class Queue, class Prepare, class Consume>
         void drain_reader_batch(Queue& queue, size_t remaining,
             const Prepare& prepare, const Consume& consume) {
-#if CSV_ENABLE_THREADS
-            if (!queue.has_detached_rows()) {
-                queue.detach_for_chunk(remaining);
-            }
-            const size_t count = std::min(remaining, queue.detached_size());
+            const size_t count = queue.prepare_batch(remaining);
             prepare(count);
             for (size_t i = 0; i < count; ++i) {
-                if (!consume(std::move(queue.take_detached()))) break;
+                if (!consume(std::move(queue.local().take_front()))) break;
             }
-#else
-            const size_t count = std::min(remaining, queue.size());
-            prepare(count);
-            for (size_t i = 0; i < count; ++i) {
-                if (!consume(queue.pop_front())) break;
-            }
-#endif
         }
 
         void open_file(csv::string_view filename, const CSVFormat& format);

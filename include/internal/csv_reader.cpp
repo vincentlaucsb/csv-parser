@@ -112,12 +112,12 @@ namespace csv {
                 error_ = parser->error();
                 return;
             }
-            if (remaining && records->empty() && !parser->eof()) {
+            if (remaining && !records->has_rows() && !parser->eof()) {
                 internals::fail(error_, CSVErrorCode::RowTooLarge,
                     internals::make_row_larger_than_chunk_message(this->_chunk_size));
                 return;
             }
-            while (remaining && !records->empty()) {
+            while (remaining && records->has_rows()) {
                 CSVRow row = parser->pop_header_row();
                 if (--remaining == 0 && col_names->empty()) set_col_names(row);
             }
@@ -215,7 +215,6 @@ namespace csv {
         // place until the consumer drains them.
         if (records->has_rows() || error_ || !parser || parser->eof() || bytes == 0) return true;
         publish_rows(*records, [this, bytes] {
-            parser->set_output(*records);
             // A smaller request can leave a record for a later full-budget read.
             parser->next(std::min(bytes, _chunk_size));
         });

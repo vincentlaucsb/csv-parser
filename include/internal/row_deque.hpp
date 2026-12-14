@@ -10,9 +10,8 @@
 
 #if CSV_ENABLE_THREADS
 #include "thread_safe_deque.hpp"
-#else
-#include "single_thread_deque.hpp"
 #endif
+#include "single_thread_deque.hpp"
 
 #include <cstddef>
 #include <type_traits>
@@ -50,10 +49,10 @@ namespace csv {
             { cq.size() } -> std::same_as<size_t>;
         };
 
+            static_assert(RowDequeLike<SingleThreadDeque<int>, int>, "SingleThreadDeque must satisfy RowDequeLike contract");
 #if CSV_ENABLE_THREADS
             static_assert(RowDequeLike<ThreadSafeDeque<int>, int>, "ThreadSafeDeque must satisfy RowDequeLike contract");
 #else
-            static_assert(RowDequeLike<SingleThreadDeque<int>, int>, "SingleThreadDeque must satisfy RowDequeLike contract");
             static_assert(RowDequeLike<ThreadSafeDeque<int>, int>, "Selected ThreadSafeDeque alias must satisfy RowDequeLike contract");
 #endif
 #endif
