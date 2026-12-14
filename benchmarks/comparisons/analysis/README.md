@@ -12,14 +12,14 @@ The completed profile or two maps remain live when the timer stops.
 
 | Reader | Quoted profile | Payroll profile | Quoted frequencies | Payroll frequencies |
 |---|---:|---:|---:|---:|
-| csv-parser, 1 worker | 326.2 | 421.3 | 397.3 | 506.7 |
-| csv-parser, 4 workers | 535.6 | 618.3 | 657.5 | 739.9 |
-| csv-parser, 12 workers | 651.4 | 785.8 | 748.5 | 955.5 |
-| rust-csv | 619.6 | 608.1 | 444.4 | 542.9 |
-| libzsv compat | 698.6 | 624.8 | 528.5 | 507.2 |
-| fast-cpp-csv-parser | — | — | 412.8 | 492.5 |
-| Glaze | 124.8 | 138.8 | 116.6 | 137.2 |
-| rapidcsv | 112.5 | 115.9 | 103.6 | 110.3 |
+| csv-parser, 1 worker | 350.7 | 451.1 | 401.0 | 511.9 |
+| csv-parser, 4 workers | 534.0 | 650.2 | 632.1 | 779.7 |
+| csv-parser, 12 workers | 635.2 | 811.6 | 710.2 | 959.0 |
+| rust-csv | 600.3 | 620.3 | 438.0 | 568.0 |
+| libzsv compat | 688.2 | 636.9 | 513.6 | 569.0 |
+| fast-cpp-csv-parser | — | — | 423.1 | 517.0 |
+| Glaze | 130.8 | 144.7 | 122.2 | 139.4 |
+| rapidcsv | 105.4 | 109.6 | 102.6 | 104.0 |
 
 The fastest reader depends on the task. On the quoted fixture libzsv led
 profiling. csv-parser with 12 workers led both frequency workloads and
@@ -56,7 +56,9 @@ require complete consumption.
 schema and binds two string views for frequencies. The input format is
 explicit, with a comma delimiter, header row zero and quoted fields.
 One worker runs synchronously. At both four and twelve workers each file
-produced speculative chunks (44 on the quoted file and eight on payroll).
+produced speculative chunks. Quoted profiling used 87 chunks and payroll
+profiling used 15 at four workers or eight at 12. Bound frequencies used
+44 on quoted input and eight on payroll at either parallel count.
 rust-csv reuses a `ByteRecord` and calls the C++ accumulator once per
 row over FFI. This comparison includes that boundary cost. libzsv uses
 the compatibility parser and row callbacks. Glaze reads a file buffer
@@ -79,7 +81,7 @@ research](../all_columns_checksum/README.md).
 
 ## Reproduce
 
-The measurements used the csv-parser library at `3094db9c`, Windows 11,
+The measurements used the csv-parser library at `81822bed`, Windows 11,
 an i5-12400 (6 cores, 12 logical processors), WD40EZAZ HDD and MSVC
 19.51.36260 x64 Release with AVX2. The C++23 adapters link the C++20
 library. The Cargo integration built rust-csv 1.4.0 with rustc 1.95.0

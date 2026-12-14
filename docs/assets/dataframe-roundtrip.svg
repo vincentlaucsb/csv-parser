@@ -42,12 +42,12 @@
 	</style>
 	<title>Load and edit an entire CSV</title>
 	<desc>5M quoted records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51
-csv-parser (Load · 12 workers): 675.3 MB/s, Seconds: 0.64
-csv-parser (Load · 1 thread): 332 MB/s, Seconds: 1.30
-csv-parser (Load, edit, save · 12 workers): 162.6 MB/s, Seconds: 2.66
+csv-parser (Load · 12 workers): 711.5 MB/s, Seconds: 0.61
+csv-parser (Load · 1 thread): 326.4 MB/s, Seconds: 1.32
+csv-parser (Load, edit, save · 12 workers): 170.6 MB/s, Seconds: 2.53
 csv-parser (Load, edit, save · 1 thread): 136.7 MB/s, Seconds: 3.16
-rapidcsv (Load · 1 thread): 113.5 MB/s, Seconds: 3.80
-rapidcsv (Load, edit, save · 1 thread): 54.97 MB/s, Seconds: 7.86
+rapidcsv (Load · 1 thread): 111 MB/s, Seconds: 3.89
+rapidcsv (Load, edit, save · 1 thread): 53.86 MB/s, Seconds: 8.02
 </desc>
 	<text class="ranked-title" font-size="22" font-weight="700" text-anchor="start" x="20.0" y="38.0">Load and edit an entire CSV</text>
 	<text class="ranked-subtitle ranked-muted" font-size="13" text-anchor="start" x="20.0" y="60.0">5M quoted records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51</text>
@@ -62,36 +62,36 @@ rapidcsv (Load, edit, save · 1 thread): 54.97 MB/s, Seconds: 7.86
 	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="507.5" y="367.0">600</text>
 	<line class="ranked-grid" x1="600.0" x2="600.0" y1="98.0" y2="350.0" />
 	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="600.0" y="367.0">800</text>
-	<rect class="ranked-bar ranked-highlight" height="20.0" width="312.3" x="230.0" y="109.0" />
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="329.1" x="230.0" y="109.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="220.0" y="117.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="220.0" y="131.0">Load · 12 workers</text>
-	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="552.3" y="123.0">675.3 MB/s</text>
-	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="123.0">0.64</text>
-	<rect class="ranked-bar ranked-highlight" height="20.0" width="153.6" x="230.0" y="151.0" />
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="569.1" y="123.0">711.5 MB/s</text>
+	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="123.0">0.61</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="151.0" x="230.0" y="151.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="220.0" y="159.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="220.0" y="173.0">Load · 1 thread</text>
-	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="393.6" y="165.0">332 MB/s</text>
-	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="165.0">1.30</text>
-	<rect class="ranked-bar ranked-highlight" height="20.0" width="75.2" x="230.0" y="193.0" />
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="391.0" y="165.0">326.4 MB/s</text>
+	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="165.0">1.32</text>
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="78.9" x="230.0" y="193.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="220.0" y="201.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="220.0" y="215.0">Load, edit, save · 12 workers</text>
-	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="315.2" y="207.0">162.6 MB/s</text>
-	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="207.0">2.66</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="318.9" y="207.0">170.6 MB/s</text>
+	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="207.0">2.53</text>
 	<rect class="ranked-bar ranked-highlight" height="20.0" width="63.2" x="230.0" y="235.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="220.0" y="243.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="220.0" y="257.0">Load, edit, save · 1 thread</text>
 	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="303.2" y="249.0">136.7 MB/s</text>
 	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="249.0">3.16</text>
-	<rect class="ranked-bar" height="20.0" width="52.5" x="230.0" y="277.0" />
+	<rect class="ranked-bar" height="20.0" width="51.3" x="230.0" y="277.0" />
 	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="220.0" y="285.0">rapidcsv</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="220.0" y="299.0">Load · 1 thread</text>
-	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="292.5" y="291.0">113.5 MB/s</text>
-	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="291.0">3.80</text>
-	<rect class="ranked-bar" height="20.0" width="25.4" x="230.0" y="319.0" />
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="291.3" y="291.0">111 MB/s</text>
+	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="291.0">3.89</text>
+	<rect class="ranked-bar" height="20.0" width="24.9" x="230.0" y="319.0" />
 	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="220.0" y="327.0">rapidcsv</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="220.0" y="341.0">Load, edit, save · 1 thread</text>
-	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="265.4" y="333.0">54.97 MB/s</text>
-	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="333.0">7.86</text>
+	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="264.9" y="333.0">53.86 MB/s</text>
+	<text class="ranked-extra ranked-muted" font-size="13" text-anchor="end" x="782.0" y="333.0">8.02</text>
 <style>
     .ranked-label { font-size: 17px; transform: translateY(-2px); }
     .ranked-value, .ranked-extra { font-size: 16px; }

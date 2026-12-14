@@ -219,10 +219,10 @@ These graphs show median input throughput for warm-cache runs on an Intel Core i
 
 **csv-parser finished loading, editing and saving five million rows before
 rapidcsv finished loading them.** With one worker, csv-parser took 3.16 seconds
-for the full round trip. rapidcsv took 3.80 seconds to load and 7.86 seconds
+for the full round trip. rapidcsv took 3.89 seconds to load and 8.02 seconds
 for the round trip.
 
-![Editable CSV documents. csv-parser loaded, edited and saved in 2.66 seconds with 12 workers or 3.16 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+![Editable CSV documents. csv-parser loaded, edited and saved in 2.53 seconds with 12 workers or 3.16 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries changed the same two cells by column name and saved the
 whole document. We checked every saved byte after timing.
@@ -230,7 +230,7 @@ whole document. We checked every saved byte after timing.
 
 #### Load a vector of native records
 
-![File to native structs. csv-parser with 12 workers leads at 688.5 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs. csv-parser with 12 workers leads at 729.9 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
@@ -243,7 +243,7 @@ and visits all 40 million decoded fields. The profile counts records and
 columns, tracks empty fields, maximum length and total bytes per column,
 and finds the longest decoded record.
 
-![Import profile of five million quoted records. libzsv reached 698.6 MB/s and csv-parser with 12 workers reached 651.4 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. libzsv reached 688.2 MB/s and csv-parser with 12 workers reached 635.2 MB/s.](docs/assets/import-profile.svg)
 
 #### Count values in two columns
 
@@ -251,22 +251,22 @@ Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. csv-parser with 12 workers reached 955.5 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. csv-parser with 12 workers reached 959.0 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. csv-parser with 12 workers reached 748.5 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. csv-parser with 12 workers reached 710.2 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
 #### Aggregate vehicle listing IDs
 
-![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,779 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,842 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.30 seconds (4.78 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+**0.30 seconds (4.84 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.

@@ -6,9 +6,9 @@ These are median wall times in seconds. Each column starts from a file on disk.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 1.30 | 3.16 |
-| csv-parser, 12 workers | 0.64 | 2.66 |
-| rapidcsv, 1 thread | 3.80 | 7.86 |
+| csv-parser, 1 worker | 1.32 | 3.16 |
+| csv-parser, 12 workers | 0.61 | 2.53 |
+| rapidcsv, 1 thread | 3.89 | 8.02 |
 
 ![Input throughput and seconds for both editable document operations](../../../docs/assets/dataframe-roundtrip.svg)
 
@@ -26,10 +26,10 @@ Throughput counts input bytes once for either workflow.
 ## Desktop measurements
 
 Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
-C++20, AVX2, csv-parser library `3094db9c`, rapidcsv `e6f23a07`, Google
+C++20, AVX2, csv-parser library `81822bed`, rapidcsv `e6f23a07`, Google
 Benchmark 1.8.5. One warmup and four measured passes per case, alternating
 forward and reverse order with a rotated start. Each process timed one
-iteration. The 12-worker loads processed 44 speculative chunks. Single-worker
+iteration. The 12-worker loads processed 87 speculative chunks. Single-worker
 loads ran synchronously. [All timings and verification hashes](results/desktop.json)
 
 The standard quoted input was 431,812,901 bytes. Outside the timer the

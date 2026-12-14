@@ -31,7 +31,7 @@ its single-threaded compatibility engine, which passed verification.
 Its row callback resolves the
 three headers once, converts the numeric fields with `std::from_chars`,
 and copies the decoded note into the destination vector.
-The chart run used the library at `41c64371` on an i5-12400 with the file on
+The chart run used the library at `81822bed` on an i5-12400 with the file on
 a WD40EZAZ HDD. The Glaze-enabled executable used MSVC 19.51 in x64
 Release mode with AVX2 and C++23. The peer versions were
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
@@ -57,13 +57,13 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 3.175 | 0.689 | 0.560–0.774 | 9.2% |
-| csv-parser, 4 workers | 4.102 | 0.533 | 0.492–0.551 | 4.1% |
-| libzsv v1.4.4 compat, 1 thread | 6.889 | 0.317 | 0.221–0.345 | 12.0% |
-| rust-csv, 1 thread | 7.384 | 0.296 | 0.260–0.318 | 7.6% |
-| csv-parser, 1 thread | 7.849 | 0.279 | 0.185–0.297 | 14.0% |
-| fast-cpp-csv-parser, 1 thread | 7.956 | 0.275 | 0.215–0.283 | 8.5% |
-| Glaze, 1 thread | 8.920 | 0.245 | 0.228–0.267 | 5.4% |
+| csv-parser, 12 workers | 2.995 | 0.730 | 0.706–0.860 | 8.5% |
+| csv-parser, 4 workers | 3.971 | 0.551 | 0.540–0.582 | 2.9% |
+| libzsv v1.4.4 compat, 1 thread | 5.952 | 0.367 | 0.333–0.387 | 4.1% |
+| rust-csv, 1 thread | 6.801 | 0.321 | 0.316–0.360 | 4.7% |
+| fast-cpp-csv-parser, 1 thread | 7.020 | 0.311 | 0.295–0.324 | 3.1% |
+| csv-parser, 1 thread | 7.667 | 0.285 | 0.271–0.297 | 2.5% |
+| Glaze, 1 thread | 8.664 | 0.252 | 0.230–0.267 | 4.6% |
 
 The throughput CV is the sample standard deviation divided by the mean across
 the nine repetitions. Previous measurements used iterator collection.
