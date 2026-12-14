@@ -258,7 +258,8 @@ TEST_CASE("Multithreaded parsing", "[threading]") {
 > Files missing from CMake are silently skipped.
 
 - **bound_reads/** — `test_bound_reads.cpp` covers column bindings, conversions
-  and serial resumption. `test_typed_reads.cpp` covers mapped records, ranges,
+  and serial resumption. `test_quote_views.cpp` covers retained decoded views
+  in large explicit slices. `test_typed_reads.cpp` covers mapped records, ranges,
   chunks and vectors. `test_speculative_reads.cpp` covers repair and cursor
   order across worker windows.
 

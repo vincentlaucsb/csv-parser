@@ -151,8 +151,10 @@ Regression tests exercise a retained binding across escaped fields and a
 record over 10 MB on mmap and non-seekable streams, concurrent reads of a
 published range, and offset stability during private DataFrame growth.
 The production and build diff from A is +109/−255, including the MinGW
-deleter constructor fix after timing and the removal
-of the 210-line block arena. Tests account for +169/−13 separately.
+deleter constructor fix after timing and the removal of the 210-line
+block arena. Tests and their CMake registration account for +174/−13.
+MSVC ASan needed the large-slice view regression in its own translation
+unit to stay below the object section limit.
 
 ### Reproduction
 
