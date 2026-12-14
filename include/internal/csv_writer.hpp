@@ -190,7 +190,11 @@ namespace internals {
 }
 
 /** Sets how many places after the decimal will be written for floating point numbers. */
+#ifdef CSV_HAS_CXX17
 inline void set_decimal_places(int precision) {
+#else
+static inline void set_decimal_places(int precision) {
+#endif
     internals::DECIMAL_PLACES = precision;
 }
 

@@ -123,6 +123,12 @@ if(CMAKE_CXX_STANDARD GREATER_EQUAL 23)
 endif()
 add_test(NAME csv_error_api_smoke COMMAND csv_error_api_smoke)
 
+add_executable(csv_writer_precision_smoke
+    compatibility/writer_precision/main.cpp
+    compatibility/writer_precision/second.cpp)
+target_link_libraries(csv_writer_precision_smoke PRIVATE csv)
+add_test(NAME csv_writer_precision_smoke COMMAND csv_writer_precision_smoke)
+
 if(CSV_ENABLE_MODULE)
     add_test(NAME csv_module_smoke COMMAND $<TARGET_FILE:csv_module_smoke>)
 endif()

@@ -86,7 +86,7 @@ jobs:
             "${flags[@]}" "${compiler_flags[@]}"
 
       - name: Build linked and generated-header consumers
-        run: cmake --build build/error-api --target csv_test csv_write_test data_frame_test csv_error_api_smoke single_include_test --parallel 2
+        run: cmake --build build/error-api --target csv_test csv_write_test data_frame_test csv_error_api_smoke csv_writer_precision_smoke single_include_test --parallel 2
 
       - name: Build indexed editor tests
         if: matrix.standard >= 14
