@@ -134,6 +134,40 @@ namespace csv {
         }
 #endif
 
+        // One bit per quote. Merge two masks at their actual separation so
+        // overlapping loads contribute a single bit for each input byte.
+        CSV_FORCE_INLINE std::uint32_t quote_masks_16(const char* first, size_t offset) noexcept {
+#if defined(CSV_SIMD_NEON)
+            const auto compare = [](const char* p) {
+                return vceqq_u8(vld1q_u8(reinterpret_cast<const std::uint8_t*>(p)), vdupq_n_u8('"'));
+            };
+            const auto both = pack_neon_masks(compare(first), compare(first + offset));
+            return (both & 0xffffu) | ((both >> 16) << offset);
+#else
+            const auto compare = [](const char* p) -> std::uint32_t {
+                const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+                return _mm_movemask_epi8(_mm_cmpeq_epi8(bytes, _mm_set1_epi8('"')));
+            };
+            return compare(first) | (compare(first + offset) << offset);
+#endif
+        }
+
+        CSV_FORCE_INLINE std::uint32_t quote_mask_32(const char* p) noexcept {
+#if defined(CSV_SIMD_AVX2)
+            const auto bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+            return _mm256_movemask_epi8(_mm256_cmpeq_epi8(bytes, _mm256_set1_epi8('"')));
+#else
+            return quote_masks_16(p, 16);
+#endif
+        }
+
+        // Requires 16..64 bytes. Every load stays within the field, even
+        // at the end of a mapping. Overlapping positions contribute one bit.
+        CSV_FORCE_INLINE std::uint64_t field_quote_mask(const char* data, size_t n) noexcept {
+            if (n < 32) return quote_masks_16(data, n - 16);
+            return quote_mask_32(data) | (std::uint64_t(quote_mask_32(data + n - 32)) << (n - 32));
+        }
+
         // The caller supplies a full block. Bit i corresponds to input byte
         // pos + i on every backend, with the first byte in the least significant bit.
         CSV_FORCE_INLINE StructuralMasks classify_csv_block(

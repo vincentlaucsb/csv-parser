@@ -427,3 +427,137 @@ TEST_CASE("Packed writer checks sizes before allocation or narrowing", "[csv_row
     CHECK(builder.finish_row(error).empty());
     CHECK(error.code == CSVErrorCode::RowTooLarge);
 }
+
+TEST_CASE("Custom quote decoding stays local to each field", "[csv_row][packed]") {
+    // Exercise the scalar fallback across unescaped fields, consecutive
+    // custom escapes and multiple fields. Include trimming and NULs.
+    using namespace csv_test::explicit_errors;
+    static csv_test::GeneratedFile file("tests/data/fake_data/escape_runs.csv");
+    const std::string values[] = {
+        "no escapes", "~", "~~", "~a~b~", "~~x~~", "~~~y~~", "a~b~~c~~~d",
+        std::string("zero\0~end", 9), "a|b~c\nx", "", "a~~~~", "~~~~b"
+    };
+    const size_t variants = sizeof(values) / sizeof(values[0]);
+    const auto& path = file.path([&](std::ostream& out) {
+        out << "id|value|next|last\r\n";
+        for (size_t i = 0; i < large_row_count; ++i) {
+            out << i << "|~  ";
+            for (char ch : values[i % variants]) {
+                if (ch == '~') out << ch;
+                out << ch;
+            }
+            out << "  ~|~x~~y~|end\r\n";
+        }
+    });
+
+    const bool parallel = GENERATE(false, true);
+    CSVFormat format;
+    CSVError error;
+    REQUIRE(format.try_delimiter('|', error));
+    REQUIRE(format.try_quote('~', error));
+    REQUIRE(format.try_trim({' '}, error));
+    REQUIRE(format.try_chunk_size(1048576, error));
+    format.header_row(0).threading(parallel).speculative_parallel_threads(4)
+        .speculative_parallel_min_bytes(0).eager_field_classification(parallel);
+
+    auto validate = [&](CSVReader& reader) {
+        CSVRow row;
+        size_t count = 0;
+        while (reader.try_read_row(row, error)) {
+            size_t id = 0;
+            if (row.size() != 4 || !row.try_field(0, error).try_get(id) || id != count ||
+                row.try_field(1, error).get_sv() != csv::string_view(values[count % variants]) ||
+                row.try_field(2, error).get_sv() != "x~y" || row.try_field(3, error).get_sv() != "end")
+                FAIL("Incorrect quote compaction at record " << count);
+            ++count;
+        }
+        REQUIRE_FALSE(error);
+        REQUIRE(count == large_row_count);
+#if CSV_ENABLE_THREADS
+        if (parallel) CHECK(reader.speculative_diagnostics().chunks > 0);
+#endif
+    };
+    SECTION("Mapped file") {
+        auto reader = CSVReader::try_open(path, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+    SECTION("Stream") {
+        std::ifstream input(path, std::ios::binary);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+}
+
+TEST_CASE("Decoded quote pairs at copy boundaries", "[csv_row][packed]") {
+    // Exercise overlapping loads, adjacent pairs and scalar fallback lengths.
+    using namespace csv_test::explicit_errors;
+    static csv_test::GeneratedFile file("tests/data/fake_data/quote_boundaries.csv");
+    std::vector<std::string> values;
+    for (size_t length : { 15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65, 257, 258, 259 }) {
+        for (size_t k = 0; k + 2 <= length; ++k)
+            values.push_back(std::string(k, 'a') + '"' + std::string(length - k - 2, 'b'));
+    }
+    for (size_t n = 1; n <= 34; ++n) {
+        values.push_back(std::string(n, '"'));
+        values.push_back(std::string("x\0y,", 4) + std::string(n, '"') + "\nend");
+    }
+    values.push_back("1\"2\"3\"4\"5\"6\"7\"8\"9\"");
+    const auto& path = file.path([&](std::ostream& out) {
+        out << "id,left,right\r\n";
+        auto write = [&](const std::string& value) {
+            out << '"';
+            for (char ch : value) {
+                if (ch == '"') out << '"';
+                out << ch;
+            }
+            out << '"';
+        };
+        for (size_t i = 0; i < large_row_count; ++i) {
+            out << i << ',';
+            write(values[i % values.size()]);
+            out << ',';
+            write(i + 1 == large_row_count ? "last\"pair" : "another\"field");
+            if (i + 1 != large_row_count) out << "\r\n";
+        }
+    });
+
+    const bool parallel = GENERATE(false, true);
+    CSVFormat format;
+    CSVError error;
+    REQUIRE(format.try_delimiter(',', error));
+    REQUIRE(format.try_chunk_size(1048576, error));
+    format.header_row(0).threading(parallel).speculative_parallel_threads(4)
+        .speculative_parallel_min_bytes(0).eager_field_classification(parallel);
+
+    auto validate = [&](CSVReader& reader) {
+        CSVRow row;
+        size_t count = 0;
+        while (reader.try_read_row(row, error)) {
+            size_t id = 0;
+            const char* right = count + 1 == large_row_count ? "last\"pair" : "another\"field";
+            if (row.size() != 3 || !row.try_field(0, error).try_get(id) || id != count ||
+                row.try_field(1, error).get_sv() != csv::string_view(values[count % values.size()]) ||
+                row.try_field(2, error).get_sv() != right)
+                FAIL("Incorrect boundary decode at record " << count);
+            ++count;
+        }
+        REQUIRE_FALSE(error);
+        REQUIRE(count == large_row_count);
+#if CSV_ENABLE_THREADS
+        if (parallel) CHECK(reader.speculative_diagnostics().chunks > 0);
+#endif
+    };
+    SECTION("Mapped file") {
+        auto reader = CSVReader::try_open(path, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+    SECTION("Stream") {
+        std::ifstream input(path, std::ios::binary);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+}

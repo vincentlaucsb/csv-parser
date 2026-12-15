@@ -183,6 +183,28 @@ namespace csv {
             char* out,
             const ParseFlagMap& parse_flags
         ) noexcept {
+#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+            const size_t n = field.size();
+            if (n >= 16 && n <= 64 && parse_flags['"' + CHAR_OFFSET] == ParseFlags::QUOTE) {
+                const char* src = field.data();
+                const auto quotes = field_quote_mask(src, n);
+                std::uint64_t pairs = quotes & (quotes >> 1);
+                size_t read = 0, used = 0;
+                while (pairs) {
+                    const auto low = static_cast<std::uint32_t>(pairs);
+                    const unsigned pos = low ? first_mask_bit(low)
+                        : 32 + first_mask_bit(static_cast<std::uint32_t>(pairs >> 32));
+                    const size_t bytes = pos + 1 - read;
+                    std::memcpy(out + used, src + read, bytes);
+                    used += bytes;
+                    read = pos + 2;
+                    // Never pair the second quote again in a longer run.
+                    pairs &= ~(std::uint64_t(3) << pos);
+                }
+                if (read < n) std::memcpy(out + used, src + read, n - read);
+                return used + (n - read);
+            }
+#endif
             size_t length = 0;
             size_t i = 0;
             while (i < field.size()) {
