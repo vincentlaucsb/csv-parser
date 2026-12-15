@@ -65,525 +65,525 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 1.1716494,
+      "seconds": 1.0477216,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "rust",
-      "seconds": 0.7222898,
+      "seconds": 0.718555,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.7520328,
+      "seconds": 0.6810063,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "rapidcsv",
-      "seconds": 4.094093,
+      "seconds": 4.2463717,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.5467036,
+      "seconds": 0.566637,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "glaze",
-      "seconds": 3.2351376,
+      "seconds": 3.4394776,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "zsv",
-      "seconds": 0.6170108,
+      "seconds": 0.6542398,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 1.1815869,
+      "seconds": 1.0452456,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "rust",
-      "seconds": 0.6993413,
+      "seconds": 0.6951853,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.7159659,
+      "seconds": 0.6937279,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "rapidcsv",
-      "seconds": 4.0278655,
+      "seconds": 4.1497703,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.5117761,
+      "seconds": 0.6022876,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "glaze",
-      "seconds": 3.2765763,
+      "seconds": 3.3551359,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "zsv",
-      "seconds": 0.6825402,
+      "seconds": 0.6399952,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "zsv",
-      "seconds": 0.6212254,
+      "seconds": 0.6290125,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "glaze",
-      "seconds": 3.2571852,
+      "seconds": 3.3012044,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.5423591,
+      "seconds": 0.5018425,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "rapidcsv",
-      "seconds": 4.0057681,
+      "seconds": 4.1522468,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.7345759,
+      "seconds": 0.7162355,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "rust",
-      "seconds": 0.6998164,
+      "seconds": 0.7248972,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 1.1882735,
+      "seconds": 1.0253377,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "rapidcsv",
-      "seconds": 4.0491429,
+      "seconds": 4.3545522,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.5536181,
+      "seconds": 0.5499598,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "glaze",
-      "seconds": 3.3201916,
+      "seconds": 3.3150616,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "zsv",
-      "seconds": 0.6436378,
+      "seconds": 0.6241851,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 1.155409,
+      "seconds": 1.0333558,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "rust",
-      "seconds": 0.7206606,
+      "seconds": 0.7285218,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.7217711,
+      "seconds": 0.6960012,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.7098662,
+      "seconds": 0.6965295,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "rust",
-      "seconds": 0.7456697,
+      "seconds": 0.8391922,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 1.1521565,
+      "seconds": 1.0383861,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "zsv",
-      "seconds": 0.6248292,
+      "seconds": 0.6270874,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "glaze",
-      "seconds": 3.2527783,
+      "seconds": 3.3706315,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.5150871,
+      "seconds": 0.497649,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "rapidcsv",
-      "seconds": 4.0346115,
+      "seconds": 4.0681446,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 1.0837699,
+      "seconds": 1.1957477,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "rust",
-      "seconds": 0.9764293,
+      "seconds": 1.0106783,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.6720327,
+      "seconds": 0.6807745,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "rapidcsv",
-      "seconds": 4.2002662,
+      "seconds": 4.1811746,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.6054447,
+      "seconds": 0.5998765,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "glaze",
-      "seconds": 3.5867904,
+      "seconds": 3.5530029,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "zsv",
-      "seconds": 0.8392925,
+      "seconds": 0.8647543,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 0,
       "engine": "strasser",
-      "seconds": 0.9994977,
+      "seconds": 1.039335,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 1.0593968,
+      "seconds": 1.070284,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "rust",
-      "seconds": 0.9785204,
+      "seconds": 1.0879641,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.6890809,
+      "seconds": 0.6927594,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "rapidcsv",
-      "seconds": 4.1241252,
+      "seconds": 4.2233645,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.6063275,
+      "seconds": 0.6706813,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "glaze",
-      "seconds": 3.5257241,
+      "seconds": 3.6168213,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "zsv",
-      "seconds": 0.8432426,
+      "seconds": 0.8443182,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 1,
       "engine": "strasser",
-      "seconds": 1.0395481,
+      "seconds": 1.0242786,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "strasser",
-      "seconds": 1.0070335,
+      "seconds": 1.0486539,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "zsv",
-      "seconds": 0.8352496,
+      "seconds": 0.8436269,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "glaze",
-      "seconds": 3.5420211,
+      "seconds": 3.5651656,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.5964377,
+      "seconds": 0.6030729,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "rapidcsv",
-      "seconds": 4.2434574,
+      "seconds": 4.1767728,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.6772311,
+      "seconds": 0.6726812,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "rust",
-      "seconds": 1.0377232,
+      "seconds": 1.0053744,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 1.2307257,
+      "seconds": 1.0501029,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.6097798,
+      "seconds": 0.6024018,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "glaze",
-      "seconds": 3.6247169,
+      "seconds": 3.5152784,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "zsv",
-      "seconds": 0.8412338,
+      "seconds": 0.8364102,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "strasser",
-      "seconds": 1.034383,
+      "seconds": 1.0197901,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 1.0841351,
+      "seconds": 1.058616,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "rust",
-      "seconds": 0.9932656,
+      "seconds": 0.9940682,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.6609499,
+      "seconds": 0.6767156,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "rapidcsv",
-      "seconds": 4.1982384,
+      "seconds": 4.2570138,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "rapidcsv",
-      "seconds": 4.2156521,
+      "seconds": 4.1716903,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.6941168,
+      "seconds": 0.6981998,
       "chunks": 44
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "rust",
-      "seconds": 0.9661875,
+      "seconds": 0.979755,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 1.0693726,
+      "seconds": 1.033534,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "strasser",
-      "seconds": 0.9902835,
+      "seconds": 1.056248,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "zsv",
-      "seconds": 0.8402336,
+      "seconds": 0.9098832,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "glaze",
-      "seconds": 3.5081096,
+      "seconds": 3.5686148,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.6149823,
+      "seconds": 0.5938447,
       "chunks": 44
     }
   ],

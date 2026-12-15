@@ -5,6 +5,32 @@ an immutable record of width, cumulative offsets and concatenated decoded bytes.
 The [field journey](../../../../include/internal/JOURNEY_OF_A_CSV_FIELD.md) describes
 how rows keep a block alive without pinning a source window.
 
+## Escaped-quote decoder
+
+The [decoder study](decoder.zip) includes the patch against `cfb1911a`,
+raw timings, harness and reproduction commands. Apply just
+`quote-decoder.patch` to that revision to reproduce the parser used
+for the refreshed import, frequency, native struct and vehicle charts.
+The separate SSE2 build patch is only for the SSE2 comparison.
+
+With standard quotes, the decoder uses bounded vector loads for escaped
+fields of 16–64 bytes. It locates adjacent quotes and copies each span
+through the first quote, skipping its mate. Other sizes and custom quotes
+use the scalar loop. The scanner and source bytes stay unchanged.
+
+| Quoted input, paired throughput gain | 1 worker | 4 workers | 12 workers |
+|---|---:|---:|---:|
+| AVX2 import vs packed control | +16.8% | +11.8% | +6.4% |
+| SSE2 import vs packed control | +16.8% | +6.1% | +6.9% |
+| AVX2 vector construction vs clean master | +11.7% | +5.6% | −2.9% |
+
+The decoder won 18/18 AVX2 and 24/24 SSE2 quoted import pairs against
+the packed reader. Inputs without escaped quotes showed mixed results.
+For example, four-worker AVX2 payroll lost 2.8% across 18 pairs.
+The vector comparison includes both packed storage and the decoder.
+It stops before traversal. The storage and access studies below predate
+the decoder, so their gains cannot be added to these figures.
+
 ## Clean master and production
 
 [Raw samples](production.csv) compare unmodified `55f0652c` (M) to `b2e57387` (P).

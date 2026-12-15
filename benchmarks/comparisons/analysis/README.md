@@ -12,14 +12,14 @@ The completed profile or two maps remain live when the timer stops.
 
 | Reader | Quoted profile | Payroll profile | Quoted frequencies | Payroll frequencies |
 |---|---:|---:|---:|---:|
-| csv-parser, 1 worker | 369.5 | 461.3 | 401.0 | 511.9 |
-| csv-parser, 4 workers | 600.7 | 781.8 | 632.1 | 779.7 |
-| csv-parser, 12 workers | 816.7 | 1066.7 | 710.2 | 959.0 |
-| rust-csv | 608.0 | 656.0 | 438.0 | 568.0 |
-| libzsv compat | 680.8 | 654.9 | 513.6 | 569.0 |
-| fast-cpp-csv-parser | — | — | 423.1 | 517.0 |
-| Glaze | 132.2 | 150.8 | 122.2 | 139.4 |
-| rapidcsv | 107.1 | 107.9 | 102.6 | 104.0 |
+| csv-parser, 1 worker | 416.9 | 455.2 | 409.5 | 516.3 |
+| csv-parser, 4 workers | 620.2 | 735.4 | 630.6 | 783.7 |
+| csv-parser, 12 workers | 821.1 | 931.4 | 716.4 | 925.7 |
+| rust-csv | 594.2 | 623.8 | 431.9 | 550.1 |
+| libzsv compat | 687.5 | 632.1 | 511.6 | 575.1 |
+| fast-cpp-csv-parser | — | — | 416.6 | 458.3 |
+| Glaze | 129.5 | 142.6 | 121.1 | 141.4 |
+| rapidcsv | 104.0 | 109.4 | 102.8 | 103.5 |
 
 With 12 workers, csv-parser led both profiles. At four workers it led
 libzsv on payroll and trailed on the quoted file. rust-csv beat the
@@ -82,12 +82,12 @@ research](../all_columns_checksum/README.md).
 
 ## Reproduce
 
-The profile refresh used `b2e57387` for csv-parser, Glaze, libzsv and
-rapidcsv. The rust-csv adapter was rerun from the prior build. Frequency
-measurements remain from `81822bed`. The desktop ran Windows 11 with
+The profile and frequency runs used `cfb1911a` plus the
+[escaped-quote decoder](compact/README.md#escaped-quote-decoder).
+The desktop ran Windows 11 with
 an i5-12400 (6 cores, 12 logical processors), WD40EZAZ HDD and MSVC
 19.51.36260 x64 Release with AVX2. C++23 adapters linked the C++23
-library for the new build and C++20 for the prior build. The Cargo integration built rust-csv 1.4.0 with rustc 1.95.0
+library. The Cargo integration built rust-csv 1.4.0 with rustc 1.95.0
 in release mode. Peers were libzsv 1.4.4, Glaze `8b60d82c`,
 rapidcsv `e6f23a07` and fast-cpp-csv-parser `574a9fe4`.
 

@@ -108,17 +108,17 @@ struct Reader {
     int workers = 1;
     bool highlight = false;
 
-    svgplot::RankedBarRow row(double rate, std::string peak = {}, const char* operation = nullptr) const {
+    svgplot::RankedBarRow row(double rate, std::string peak = {}) const {
         return {.label = name,
-                .sublabel = std::string(operation ? operation : language) + " \xC2\xB7 " + std::to_string(workers) +
+                .sublabel = std::string(language) + " \xC2\xB7 " + std::to_string(workers) +
                     (workers == 1 ? " thread" : " workers"),
                 .value = rate, .highlight = highlight, .extra = std::move(peak)};
     }
 
-    std::string case_name(std::string_view workload) const {
+    std::string case_name(std::string_view workload, const char* timing = "/real_time") const {
         auto benchmark = "BM_" + std::string(id) + std::string(workload);
         if (highlight) benchmark += "/" + std::to_string(workers);
-        return benchmark + "/real_time";
+        return benchmark + timing;
     }
 };
 
@@ -294,45 +294,124 @@ Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
     return ranks;
 }
 
-// The document and analysis reports use round zero for warmup and four
-// balanced process runs. Preserve the full precision of wall times.
-double measured_seconds(const Json& report, const std::string& name, const std::string& task = {}) {
+// Analysis reports use round zero for warmup and four balanced process runs.
+double measured_seconds(const Json& report, const std::string& name, const std::string& task) {
     Samples samples;
     for (const auto& run : report.at("samples")) {
-        const auto frame = task.empty();
-        if (frame ? run.at("name") != name : (run.at("engine") != name || run.at("task") != task))
-            continue;
-        const auto round = integer(run.at("round"));
-        const auto seconds = frame ? wall_seconds(run, name) : number_or_nan(run, "seconds");
-        if (frame) {
-            require(run.at("rows") == report.at("rows"), "Incorrect document row count");
-            if (name.find("save") != std::string::npos)
-                require(run.at("saved_sha256") == report.at("expected_sha256"), "Saved CSV digest mismatch");
-        }
-        require(positive(seconds) && samples.emplace(round, seconds).second,
+        if (run.at("engine") != name || run.at("task") != task) continue;
+        const auto seconds = number_or_nan(run, "seconds");
+        require(positive(seconds) && samples.emplace(integer(run.at("round")), seconds).second,
                 "Invalid timing or repeated round for " + name);
     }
     require(samples.erase(0) == 1, "Missing warmup for " + name);
     return sample_median(samples, 1, 4, "Incomplete measurements for " + name);
 }
 
-Rankings frame_rankings(const fs::path& path) {
+struct DocumentTime {
+    Reader reader;
+    double load;
+    double total;
+};
+
+DocumentTime document_time(const Json& report, const Reader& reader) {
+    const auto name = reader.case_name(reader.highlight ? "_dataframe_load_and_csvwriter_save"
+                                                        : "_document_load_and_save", "/manual_time");
+    Samples loads, totals;
+    for (const auto& run : report.at("samples")) {
+        if (run.at("name") != name) continue;
+        const auto round = integer(run.at("round"));
+        const auto total = wall_seconds(run, name);
+        const auto load = number_or_nan(run, "load_ms") / 1000;
+        const auto rest = number_or_nan(run, "edit_save_teardown_ms") / 1000;
+        require(run.at("rows") == report.at("rows") && run.at("iterations") == 1 &&
+                run.at("saved_sha256") == report.at("expected_sha256"), "Invalid document output for " + name);
+        require(positive(load) && positive(rest) && close(load + rest, total) &&
+                totals.emplace(round, total).second, "Invalid split or repeated round for " + name);
+        loads.emplace(round, load);
+    }
+    require(totals.erase(0) == 1, "Missing warmup or split timings for " + name);
+    loads.erase(0);
+    const auto error = "Expected six measured round trips for " + name;
+    return {reader, sample_median(loads, 1, 6, error), sample_median(totals, 1, 6, error)};
+}
+
+std::string document_chart(const fs::path& path, const std::string& subtitle) {
     const auto report = read_json(path);
-    const auto bytes = integer(report.at("input_bytes"));
-    require(bytes == 431812901 && integer(report.at("rows")) == 5000000, "Unexpected DataFrame fixture");
-    Rankings ranks;
-    for (const auto& reader : {parser_readers[0], parser_readers[2], rapidcsv}) {
-        for (const bool save : {false, true}) {
-            const auto suffix = reader.highlight
-                ? (save ? "_dataframe_load_and_csvwriter_save" : "_dataframe_load")
-                : (save ? "_document_load_and_save" : "_document_load");
-            const auto seconds = measured_seconds(report, reader.case_name(suffix));
-            std::ostringstream elapsed;
-            elapsed << std::fixed << std::setprecision(2) << seconds;
-            ranks.push_back(reader.row(bytes / 1e9 / seconds, elapsed.str(), save ? "Load, edit, save" : "Load"));
+    require(integer(report.at("input_bytes")) == 431812901 && integer(report.at("rows")) == 5000000,
+            "Unexpected DataFrame fixture");
+    const auto baseline = document_time(report, rapidcsv);
+    const DocumentTime bars[] = {document_time(report, parser_readers[0]),
+                                 document_time(report, parser_readers[2]), baseline};
+    const auto label = [](double value, const char* suffix = " s") {
+        std::ostringstream text;
+        text.imbue(std::locale::classic());
+        text << std::fixed << std::setprecision(2) << value << suffix;
+        return text.str();
+    };
+
+    // Use svgplot's drawing primitives so both measured endpoints can
+    // carry labels. A ranked chart would sort the six endpoints apart.
+    namespace draw = svgplot::detail;
+    draw::ranked_validate_text(subtitle);
+    const double width = std::max(800.0, draw::ranked_text_width(subtitle, 14) + 40);
+    constexpr double bottom = 485;
+    const svgplot::LinearScale y({0, std::ranges::max(bars, {}, &DocumentTime::total).total}, {bottom, 165});
+    SVG::SVG root;
+    draw::size_cartesian_plot(root, {0, width, 0, bottom + 60});
+    draw::add_ranked_styles(root, svgplot::Theme::Auto);
+    root.style(".ranked-chart .load").set_attr("fill", "#1764ad");
+    root.style(".ranked-chart .save").set_attr("fill", "#75cfbc");
+    root.style(".ranked-chart .load-label").set_attr("fill", "#ffffff");
+    root.style(".ranked-chart .speedup").set_attr("fill", "var(--ranked-highlight)");
+    for (const auto* css : {".ranked-chart .speedup", ".ranked-chart .total"}) {
+        root.style(css).set_attrs({{"stroke", "var(--ranked-background)"}, {"stroke-width", "5px"},
+                                   {"paint-order", "stroke"}, {"stroke-linejoin", "round"}});
+    }
+    const auto title = "Load, edit and save a CSV";
+    root.add_child<SVG::Title>(title);
+    draw::ranked_text(root, 20, 32, title, 22, "start", "ranked-title", true);
+    draw::ranked_text(root, 20, 55, subtitle, 14, "start", "ranked-muted");
+    draw::ranked_text(root, width - 20, 31, "Seconds \xC2\xB7 lower is better", 15, "end", "ranked-muted");
+    root.add_child<SVG::Rect>(20, 75, 16, 16)->set_attr("class", "load");
+    root.add_child<SVG::Rect>(110, 75, 16, 16)->set_attr("class", "save");
+    draw::ranked_text(root, 44, 88, "Load", 15, "start", "key");
+    draw::ranked_text(root, 134, 88, "Edit, save and close", 15, "start", "key");
+    draw::ranked_text(root, width - 20, 88, "Speedup vs. rapidcsv for the full round trip",
+                      14, "end", "speedup", true);
+    for (const auto tick : y.nice_ticks(5)) {
+        root.add_child<SVG::Line>(54, width - 20, y.map(tick), y.map(tick))->set_attr("class", "ranked-grid");
+        draw::ranked_text(root, 43, y.map(tick) + 5, draw::ranked_value(tick, {}), 14, "end", "ranked-muted");
+    }
+
+    std::string description = title;
+    const double slot = (width - 74) / std::size(bars);
+    for (std::size_t i = 0; i < std::size(bars); ++i) {
+        const auto& [reader, load, total] = bars[i];
+        const double x = 54 + (i + 0.5) * slot;
+        const auto workers = std::to_string(reader.workers) +
+            (reader.workers > 1 ? " workers" : reader.highlight ? " worker" : " thread");
+        // Stack to the median total, since the two phase medians need
+        // not sum to the median of the complete runs.
+        draw::add_cartesian_bar(root, y, {0, load}, x - 74, 148, false)->set_attr("class", "load");
+        draw::add_cartesian_bar(root, y, {load, total}, x - 74, 148, false)->set_attr("class", "save");
+        const auto total_label = label(total);
+        const auto load_label = label(load);
+        draw::ranked_text(root, x, y.map(total) - 10, total_label + " total", 18, "middle", "total", true);
+        const bool fits = bottom - y.map(load) >= 18;
+        draw::ranked_text(root, x, fits ? std::midpoint(bottom, y.map(load)) + 5 : bottom + 16,
+                          load_label, 15, "middle", fits ? "load-label" : "ranked-muted", true);
+        draw::ranked_text(root, x, bottom + (fits ? 24 : 34), reader.name, 17, "middle", "reader", true);
+        draw::ranked_text(root, x, bottom + (fits ? 44 : 53), workers, 15, "middle", "ranked-muted");
+        description += std::string(". ") + reader.name + ", " + workers + ", load " +
+                       load_label + ", total " + total_label;
+        if (reader.highlight) {
+            const auto speedup = label(baseline.total / total, "\xC3\x97");
+            draw::ranked_text(root, x, y.map(total) - 39, speedup, 24, "middle", "speedup", true);
+            description += ", " + speedup + " speedup vs. rapidcsv for the full round trip";
         }
     }
-    return ranks;
+    root.set_attrs({{"role", "img"}, {"aria-label", description}});
+    return svgplot::Chart(std::move(root)).str();
 }
 
 Rankings analysis_rankings(const fs::path& path, const std::string& dataset, bool profile) {
@@ -398,6 +477,14 @@ std::string chart_subtitle(const Arguments& args, const char* archived_subtitle)
     return args.subtitle.value_or(args.results.empty() && args.zsv_results.empty() ? archived_subtitle : "");
 }
 
+void write_svg(const fs::path& output, const std::string& svg) {
+    if (output.has_parent_path()) fs::create_directories(output.parent_path());
+    std::ofstream file(output, std::ios::binary);
+    file << svg;
+    file.close();
+    require(!file.fail(), "Cannot write " + path_text(output));
+}
+
 void write_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
                  std::string extra_heading = {}) {
     std::map<std::string_view, double> fastest_by_library;
@@ -425,11 +512,7 @@ void write_chart(Rankings ranks, std::string title, std::string subtitle, const 
     .ranked-sublabel { transform: translateY(1px); }
 </style>
 )");
-    if (output.has_parent_path()) fs::create_directories(output.parent_path());
-    std::ofstream file(output, std::ios::binary);
-    file << svg;
-    file.close();
-    require(!file.fail(), "Cannot write " + path_text(output));
+    write_svg(output, svg);
 }
 
 } // namespace
@@ -459,10 +542,9 @@ int main(int argc, char** argv) try {
         " \xC2\xB7 warm cache \xC2\xB7 i5-12400 \xC2\xB7 WD40EZAZ HDD \xC2\xB7 MSVC 19.51";
     const std::string generated = std::string("5M quoted records") + desktop;
     if (args.chart.empty() || args.chart == "dataframe") {
-        auto ranks = frame_rankings(args.results.empty()
-            ? comparisons / "dataframe_roundtrip/results/desktop.json" : args.results);
-        write_chart(std::move(ranks), "Load and edit an entire CSV", chart_subtitle(args, generated.c_str()),
-                    args.output.empty() ? assets / "dataframe-roundtrip.svg" : args.output, "Seconds");
+        const auto path = args.results.empty() ? comparisons / "dataframe_roundtrip/results/desktop-split.json" : args.results;
+        write_svg(args.output.empty() ? assets / "dataframe-roundtrip.svg" : args.output,
+                  document_chart(path, chart_subtitle(args, generated.c_str())));
     }
     const auto analysis = [&](const char* chart, const char* dataset, const char* title, bool profile) {
         if (!args.chart.empty() && args.chart != chart) return;

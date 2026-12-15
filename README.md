@@ -8,15 +8,18 @@ I wanted a CSV library that was fast and reliable without forcing you into eithe
 This library tries to be **fast for developers** and **fast for your computer**.
 
 - [Quick Start](#quick-start)
+  - [Choosing a read API](#choosing-a-read-api)
   - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
   - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
 - [Performance and Memory Requirements](#performance-and-memory-requirements)
-  - [DataFrame vs rapidcsv](#dataframe-vs-rapidcsv)
-  - [Import profiling](#profile-a-csv-before-import)
-  - [Frequency analysis](#count-values-in-two-columns)
+  - [DataFrame vs rapidcsv](#dataframe-vs-rapidcsv-dynamic-schema)
+  - [Load a vector of native records](#load-a-vector-of-native-records-fixed-schema)
+  - [Import profiling](#profile-a-csv-before-import-dynamic-schema)
+  - [Frequency analysis](#count-values-in-two-columns-selected-columns)
+  - [Aggregate vehicle listing IDs](#aggregate-vehicle-listing-ids-selected-columns)
 - [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
 - [Bug Reports](#bug-reports)
 - [Documentation](#documentation)
@@ -26,6 +29,15 @@ This library tries to be **fast for developers** and **fast for your computer**.
 - [Features & Examples](#features--examples)
 
 ## Quick Start
+
+### Choosing a read API
+
+- [Bind local variables](#reading-into-local-variables) to sum a few known columns in a loop.
+- [Read into a struct](#reading-into-a-struct) to pass related values to another function as one record.
+- [Read a `CSVRow`](#streaming-large-files-with-iterators) to explore an unfamiliar schema or keep a complete row for later.
+
+The [read API guide](https://vincentlaucsb.github.io/csv-parser/reading_apis.html)
+compares all three with numbers, string views and owning strings at 1, 4 and 12 parser workers.
 
 These examples use `trades.csv`.
 
@@ -221,57 +233,62 @@ On modern consumer PCs, this is the fastest production-grade C++ library [as mea
 These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
 (6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
-#### DataFrame vs rapidcsv
+Each chart includes libraries that support the workload and pass output verification.
+With a **dynamic schema**, readers discover the columns at runtime. With a
+**fixed schema**, they populate a predefined record type. Benchmarks marked
+**Selected columns** use only the columns named in the task.
+
+#### DataFrame vs rapidcsv (Dynamic schema)
 
 **csv-parser finished loading, editing and saving five million rows before
-rapidcsv finished loading them.** With one worker, csv-parser took 2.95 seconds
-for the full round trip. rapidcsv took 3.87 seconds to load and 7.94 seconds
+rapidcsv finished loading them.** With one worker, csv-parser took 2.88 seconds
+for the full round trip. rapidcsv took 3.33 seconds to load and 7.85 seconds
 for the round trip.
 
-![Editable CSV documents. csv-parser loaded, edited and saved in 2.31 seconds with 12 workers or 2.95 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+![Editable CSV documents. csv-parser loaded, edited and saved in 2.26 seconds with 12 workers or 2.88 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries changed the same two cells by column name and saved the
 whole document. We checked every saved byte after timing.
 [DataFrame and rapidcsv results](benchmarks/comparisons/dataframe_roundtrip/README.md)
 
-#### Load a vector of native records
+#### Load a vector of native records (Fixed schema)
 
-![File to native structs. csv-parser with 12 workers leads at 729.9 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs. csv-parser with 12 workers leads at 817.1 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
 `std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
-#### Profile a CSV before import
+#### Profile a CSV before import (Dynamic schema)
 
 How wide should each column be? Each reader discovers the schema at runtime
 and visits all 40 million decoded fields. The profile counts records and
 columns, tracks empty fields, maximum length and total bytes per column,
 and finds the longest decoded record.
 
-![Import profile of five million quoted records. csv-parser with 12 workers reached 816.7 MB/s and libzsv reached 680.8 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. csv-parser with 12 workers reached 821.1 MB/s and libzsv reached 687.5 MB/s.](docs/assets/import-profile.svg)
 
 [Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
-#### Count values in two columns
+#### Count values in two columns (Selected columns)
 
 Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. csv-parser with 12 workers reached 959.0 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. csv-parser with 12 workers reached 925.7 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. csv-parser with 12 workers reached 710.2 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. csv-parser with 12 workers reached 716.4 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
-#### Aggregate vehicle listing IDs
+#### Aggregate vehicle listing IDs (Selected columns)
 
-![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,842 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,837 MB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
 **0.30 seconds (4.84 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)

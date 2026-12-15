@@ -27,14 +27,19 @@ the vector samples so an old iterator report cannot silently replace them.
 The vehicle chart uses 16 measured rounds for a full rotation in both
 directions. The `--results` option also accepts older eight-round reports.
 
-The generator uses decimal MB/s if more than half the libraries in a chart
+The DataFrame chart shows seconds. Each bar starts at zero, changes color
+at the median load time and ends at the median round-trip time. Use the
+[split-timing harness](../comparisons/dataframe_roundtrip/README.md#reproduce-on-windows)
+for new results.
+
+The throughput charts use decimal MB/s if more than half the libraries in a chart
 have a best displayed throughput below 1 GB/s before rounding. Each library
-counts once, using its fastest displayed worker configuration. All other
-charts use decimal GB/s.
+counts once, using its fastest displayed worker configuration. Otherwise
+the chart uses decimal GB/s.
 
 ## Archived inputs
 
-- [DataFrame vs rapidcsv](../comparisons/dataframe_roundtrip/results/desktop.json)
+- [DataFrame vs rapidcsv](../comparisons/dataframe_roundtrip/results/desktop-split.json)
 - [Quoted file profiling and frequencies](../comparisons/analysis/results/quoted.json)
 - [California payroll frequencies](../comparisons/analysis/results/payroll.json)
 - [Native-struct collection](../comparisons/native_structs/results/25000000_rows/quoted/native_structs_vector.json)
@@ -42,3 +47,4 @@ charts use decimal GB/s.
 - [Vehicle ID aggregation](../comparisons/vehicle_ids/results/vehicle-id-aggregation.csv)
 
 The [version comparison](../internal/version_compare/README.md) describes how to render its separate vehicle count chart.
+The [streaming read API comparison](../internal/reader_api/README.md) includes a Python renderer for the three Doxygen charts.
