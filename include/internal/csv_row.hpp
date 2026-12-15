@@ -594,10 +594,8 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         std::unordered_map<std::string, std::string> to_unordered_map() const;
-#endif
 
         /** Convert a selected subset of columns into an unordered map. */
-#if CSV_EXCEPTIONS_ENABLED
         std::unordered_map<std::string, std::string> to_unordered_map(
             const std::vector<std::string>& subset
         ) const;

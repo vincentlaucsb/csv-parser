@@ -15,12 +15,11 @@ namespace csv {
         using ConstColNamesPtr = std::shared_ptr<const ColNames>;
 
         /** @struct ColNames
-             *  A data structure for handling column name information.
-             *
-             *  These are created by CSVReader and passed (via smart pointer)
-             *  to CSVRow objects it creates, thus
-             *  allowing for indexing by column name.
-             */
+         *  A data structure for handling column name information.
+         *
+         *  CSVReader shares these names with its CSVRow objects through a
+         *  smart pointer so each row can look up fields by column name.
+         */
         struct ColNames {
         public:
             ColNames() = default;

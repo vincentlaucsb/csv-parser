@@ -17,8 +17,6 @@ namespace csv {
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CANNOT_OPEN_FILE[] = "Cannot open file ";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_FAILED_OPEN_WRITE[] = "Failed to open file for writing: ";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_STREAM_READ_FAILURE[] = "StreamParser read failure";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_UNSUPPORTED_ENCODING_SUFFIX[] =
-            " encoded CSV input is not supported directly. Please transcode to UTF-8 before parsing.";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_UNSUPPORTED_UTF16[] =
             "UTF-16 encoded CSV input is not supported directly. Please transcode to UTF-8 before parsing.";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_UNSUPPORTED_UTF32[] =
@@ -65,10 +63,6 @@ namespace csv {
 
         inline std::string make_prefixed_message(const char* prefix, csv::string_view value) {
             return std::string(prefix) + std::string(value);
-        }
-
-        inline std::string make_unsupported_encoding_message(const char* encoding) {
-            return std::string(encoding) + ERROR_UNSUPPORTED_ENCODING_SUFFIX;
         }
 
         inline std::string make_chunk_size_error(size_t floor, size_t provided) {
@@ -136,57 +130,16 @@ namespace csv {
                 throw std::runtime_error(std::string(error.context));
             }
         }
-        [[noreturn]] inline void throw_cannot_open_file(csv::string_view filename) {
-            throw std::runtime_error(make_prefixed_message(ERROR_CANNOT_OPEN_FILE, filename));
-        }
-
         [[noreturn]] inline void throw_failed_open_for_writing(const std::string& filename) {
             throw std::runtime_error(std::string(ERROR_FAILED_OPEN_WRITE) + filename);
-        }
-
-        [[noreturn]] inline void throw_unsupported_encoding(const char* encoding) {
-            throw std::runtime_error(make_unsupported_encoding_message(encoding));
-        }
-
-        [[noreturn]] inline void throw_stream_read_failure() {
-            throw std::runtime_error(ERROR_STREAM_READ_FAILURE);
-        }
-
-        [[noreturn]] inline void throw_mmap_failure(
-            const std::error_code& error,
-            const std::string& filename,
-            size_t offset,
-            size_t length
-        ) {
-            throw std::system_error(error, make_mmap_failure_message(filename, offset, length));
-        }
-
-        [[noreturn]] inline void throw_row_too_large_for_chunk(size_t chunk_size) {
-            throw std::runtime_error(make_row_larger_than_chunk_message(chunk_size));
-        }
-
-        [[noreturn]] inline void throw_line_too_short(csv::string_view raw_row) {
-            throw std::runtime_error(make_prefixed_message(ERROR_ROW_TOO_SHORT, raw_row));
-        }
-
-        [[noreturn]] inline void throw_line_too_long(csv::string_view raw_row) {
-            throw std::runtime_error(make_prefixed_message(ERROR_ROW_TOO_LONG, raw_row));
         }
 
         [[noreturn]] inline void throw_column_not_found(csv::string_view column) {
             throw std::runtime_error(make_prefixed_message(ERROR_COLUMN_NOT_FOUND, column));
         }
 
-        [[noreturn]] inline void throw_column_not_found_out_of_range(csv::string_view column) {
-            throw std::out_of_range(make_prefixed_message(ERROR_COLUMN_NOT_FOUND, column));
-        }
-
         [[noreturn]] inline void throw_column_index_out_of_bounds() {
             throw std::out_of_range(ERROR_COLUMN_INDEX_OUT_OF_BOUNDS);
-        }
-
-        [[noreturn]] inline void throw_column_index_out_of_range() {
-            throw std::out_of_range(ERROR_COLUMN_INDEX_OUT_OF_RANGE);
         }
 #endif
     }

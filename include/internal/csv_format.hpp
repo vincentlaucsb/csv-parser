@@ -64,7 +64,6 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         CSVFormat& delimiter(char delim);
-#endif
 
         /** Sets a list of potential delimiters
          *
@@ -72,23 +71,18 @@ namespace csv {
          *  
          *  @throws `std::runtime_error` thrown if trim, quote, or possible delimiting characters overlap
          */
-#if CSV_EXCEPTIONS_ENABLED
         CSVFormat& delimiter(const std::vector<char> & delim);
-#endif
 
         /** Sets the whitespace characters to be trimmed
          *
          *  @throws `std::runtime_error` thrown if trim, quote, or possible delimiting characters overlap
          */
-#if CSV_EXCEPTIONS_ENABLED
         CSVFormat& trim(const std::vector<char> & ws);
-#endif
 
         /** Sets the quote character
          *
          *  @throws `std::runtime_error` thrown if trim, quote, or possible delimiting characters overlap
          */
-#if CSV_EXCEPTIONS_ENABLED
         CSVFormat& quote(char quote);
 #else
         // Prevent a char from silently selecting quote(bool).

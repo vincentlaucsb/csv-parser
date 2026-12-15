@@ -200,15 +200,15 @@ TEST_CASE("Raw parser without output sink ignores emitted rows", "[raw_csv_parse
 TEST_CASE("Quote storage keeps published spans stable through the last byte", "[raw_csv_parse][realized_quotes]") {
     const size_t later = CSV_CHUNK_SIZE_DEFAULT + 1;
     RawCSVQuoteArena arena(3 + later);
-    CHECK(arena.view(0, 0).empty());
-    const auto first = arena.allocate_contiguous(3);
-    std::copy_n("a\"b", 3, first.data);
-    const auto early = arena.view(first.offset, 3);
-    const auto tail = arena.allocate_contiguous(later);
-    REQUIRE(tail.data == first.data + 3);
-    std::fill_n(tail.data, later, 'x');
-    CHECK(arena.view(tail.offset, later).back() == 'x');
-    CHECK(arena.view(first.offset, 3).data() == early.data());
+    char* first = arena.allocate_contiguous(3);
+    std::copy_n("a\"b", 3, first);
+    const csv::string_view early(first, 3);
+    CHECK(arena.allocate_contiguous(0) == first + 3);
+    char* tail = arena.allocate_contiguous(later);
+    REQUIRE(tail == first + 3);
+    std::fill_n(tail, later, 'x');
+    CHECK(tail[later - 1] == 'x');
+    CHECK(arena.size() == 3 + later);
     CHECK(early == "a\"b");
 }
 
@@ -216,22 +216,25 @@ TEST_CASE("Quote storage keeps published spans stable through the last byte", "[
 TEST_CASE("Quote readers use published ranges while a producer fills the tail", "[raw_csv_parse][realized_quotes]") {
     const size_t fields = 500000;
     RawCSVQuoteArena arena(3 + fields * 24);
-    const auto early = arena.allocate_contiguous(3);
-    std::copy_n("a\"b", 3, early.data);
-    // Start after publication, then access disjoint ranges without locking.
-    // Reading the producer cursor in view() would introduce a data race here.
+    char* first = arena.allocate_contiguous(3);
+    std::copy_n("a\"b", 3, first);
+    const csv::string_view early(first, 3);
+    // Start after publication and read the retained span without locking.
+    // Reading the producer cursor before the join would introduce a race.
     std::thread producer([&] {
         for (size_t i = 0; i < fields; ++i) {
-            std::fill_n(arena.allocate_contiguous(24).data, 24, static_cast<char>('a' + i % 26));
+            std::fill_n(arena.allocate_contiguous(24), 24, static_cast<char>('a' + i % 26));
         }
     });
+    // Keep the reads inside the loop even under optimization.
+    const volatile char* bytes = early.data();
     bool stable = true;
     for (size_t i = 0; i < fields; ++i) {
-        const auto view = arena.view(early.offset, 3);
-        if (view.data() != early.data || view != "a\"b") stable = false;
+        if (bytes[0] != 'a' || bytes[1] != '"' || bytes[2] != 'b') stable = false;
     }
     producer.join();
     CHECK(stable);
+    CHECK(early == "a\"b");
     CHECK(arena.size() == 3 + fields * 24);
 }
 #endif

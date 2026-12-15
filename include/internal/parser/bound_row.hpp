@@ -86,7 +86,7 @@ namespace csv {
                         return unescaped_.data();
                     }
                     if (!decoded_) decoded_ = std::make_shared<Decoded>(source_, bytes_.size());
-                    return decoded_->quotes.allocate_contiguous(length).data;
+                    return decoded_->quotes.allocate_contiguous(length);
                 }
 
                 void begin_row() {

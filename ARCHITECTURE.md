@@ -34,6 +34,8 @@ Notes:
   in include/internal/ARCHITECTURE.md and THREADSAFE_DEQUE_DESIGN.md.
 - Queue synchronization details are maintained only in THREADSAFE_DEQUE_DESIGN.md to avoid duplication.
 - Always update or remove incorrect comments.
+- Aim for about 70 characters of prose per comment line. See the
+  [comment guidelines](AGENTS.md#rules-for-comments) for formatting exceptions.
 - Public API comments should remain user-facing and avoid references to internal helper/function details.
 - Public API docs belong on declarations in `.hpp` files; keep `.cpp` comments focused on implementation notes, concurrency invariants, performance rationale, and bug history.
 - When editing a function, remove `@param` and `@return` descriptions that merely restate the function name or signature.

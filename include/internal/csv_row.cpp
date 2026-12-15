@@ -31,9 +31,7 @@ namespace csv {
         if (n >= this->size()) throw std::runtime_error(internals::CSV_ERROR_INDEX_OUT_OF_BOUNDS);
         return this->make_field(n);
     }
-#endif
 
-#if CSV_EXCEPTIONS_ENABLED
     CSVField CSVRow::operator[](csv::string_view col_name) const {
         auto & col_names = this->data->col_names;
         auto col_pos = col_names->index_of(col_name);

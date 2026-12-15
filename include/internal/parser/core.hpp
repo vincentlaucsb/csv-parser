@@ -475,21 +475,6 @@ namespace csv {
             }
 
         protected:
-            void set_col_names(const ColNamesPtr& col_names) {
-                this->col_names_ = col_names;
-            }
-
-            void set_whitespace_flags(const WhitespaceMap& ws_flags) {
-                this->ws_flags_ = ws_flags;
-                this->has_ws_trimming_ = std::any_of(ws_flags.begin(), ws_flags.end(), [](bool b) { return b; });
-            }
-
-            void set_parse_flags(const ParseFlagMap& parse_flags) {
-                this->parse_flags_ = parse_flags;
-                const char d = internals::infer_delimiter(parse_flags);
-                this->simd_sentinels_ = SentinelVecs(d, internals::infer_quote_char(parse_flags, d));
-            }
-
             void set_parse_flags(const ParseFlagMap& parse_flags, char delimiter, char quote_char) {
                 this->parse_flags_ = parse_flags;
                 this->simd_sentinels_ = SentinelVecs(delimiter, quote_char);

@@ -40,24 +40,18 @@ namespace csv {
         DataFrameCell operator[](const std::string& col) {
             return field_or_throw(*this, col);
         }
-#endif
 
         /** Access a field by position, preserving edit support. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameCell operator[](size_t n) {
             return field_or_throw(*this, n);
         }
-#endif
 
         /** Access a field by column name, checking edits first. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameCell operator[](const std::string& col) const {
             return field_or_throw(*this, col);
         }
-#endif
 
         /** Access a field by position, checking edits first. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameCell operator[](size_t n) const {
             return field_or_throw(*this, n);
         }
@@ -119,10 +113,8 @@ namespace csv {
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Convert to vector of strings for CSVWriter compatibility. */
-#if CSV_EXCEPTIONS_ENABLED
         operator std::vector<std::string>() const {
             std::vector<std::string> result;
             result.reserve(this->size());
@@ -132,11 +124,8 @@ namespace csv {
             }
             return result;
         }
-#endif
 
         /** Convert to JSON. */
-
-#if CSV_EXCEPTIONS_ENABLED
         std::string to_json(const std::vector<std::string>& subset = {}) const {
             CSVError error;
             auto result = this->try_to_json(subset, error);
@@ -155,7 +144,6 @@ namespace csv {
         }
 
         /** Convert to JSON array. */
-
 #if CSV_EXCEPTIONS_ENABLED
         std::string to_json_array(const std::vector<std::string>& subset = {}) const {
             CSVError error;

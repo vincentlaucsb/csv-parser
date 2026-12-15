@@ -127,17 +127,14 @@ namespace csv {
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Access a visible cell value by row index without allowing edits. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameCell operator[](size_t row_index) const {
             CSVError error;
             auto result = this->try_field(row_index, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Access a visible cell value as a string_view without materializing a DataFrameCell.
          *
@@ -145,17 +142,14 @@ namespace csv {
          *  sparse edit overlay, the returned view points into overlay-owned
          *  storage and must not be retained across DataFrame mutation.
          */
-#if CSV_EXCEPTIONS_ENABLED
         csv::string_view get_sv(size_t row_index) const {
             CSVError error;
             auto result = this->try_get_sv(row_index, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Materialize this column as a vector of converted values. */
-#if CSV_EXCEPTIONS_ENABLED
         template<typename T = std::string>
         std::vector<T> to_vector() const {
             CSVError error;
@@ -163,10 +157,8 @@ namespace csv {
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Convert to a vector of strings. */
-#if CSV_EXCEPTIONS_ENABLED
         operator std::vector<std::string>() const {
             std::vector<std::string> result;
             result.reserve(this->size());
@@ -174,13 +166,11 @@ namespace csv {
                 result.emplace_back(this->make_cell(i, false).get_sv());
             return result;
         }
-#endif
 
         /** Delete this column from the parent DataFrame.
          *
          *  Structural mutation invalidates outstanding row, column, and cell proxies.
          */
-#if CSV_EXCEPTIONS_ENABLED
         bool erase() {
             CSVError error;
             const bool result = this->try_erase(error);

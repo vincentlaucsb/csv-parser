@@ -8,7 +8,6 @@
 #include <atomic>
 #include <cassert>
 #include <memory>
-#include <utility>
 #include <vector>
 
 #include "../common.hpp"
@@ -36,15 +35,6 @@ namespace csv {
 
                 CSVFieldScalarList(const CSVFieldScalarList&) = delete;
 
-                CSVFieldScalarList(CSVFieldScalarList&& other) noexcept
-                    : block_capacity_(other.block_capacity_),
-                      blocks_(std::move(other.blocks_)) {
-                    this->size_.store(other.size_.load(std::memory_order_acquire), std::memory_order_release);
-                    this->block_count_.store(other.block_count_.load(std::memory_order_acquire), std::memory_order_release);
-                    other.size_.store(0, std::memory_order_release);
-                    other.block_count_.store(0, std::memory_order_release);
-                }
-
                 void emplace_back(const CSVFieldScalar& scalar) {
                     const size_t offset = this->size_.load(std::memory_order_acquire);
                     const size_t page_no = offset / this->block_capacity_;
@@ -64,14 +54,6 @@ namespace csv {
 
                 bool empty() const noexcept {
                     return this->size() == 0;
-                }
-
-                void reserve_for_source_size(size_t source_size) {
-                    const size_t max_fields = source_size + 1;
-                    const size_t block_count = (max_fields + this->block_capacity_ - 1) / this->block_capacity_;
-                    if (block_count > this->blocks_.size()) {
-                        this->blocks_.resize(block_count);
-                    }
                 }
 
                 inline const CSVFieldScalar& operator[](size_t n) const {

@@ -93,9 +93,8 @@ namespace csv {
     CSVFormat CSVReader::get_format() const {
         CSVFormat new_format = this->_format;
 
-        // Since users are normally not allowed to set
-        // column names and header row simulatenously,
-        // we will set the backing variables directly here
+        // The public setters make column names and the header row mutually
+        // exclusive. Set both directly to preserve the resolved format.
         new_format.col_names = this->col_names->get_col_names();
         new_format.header = this->_format.header;
 
