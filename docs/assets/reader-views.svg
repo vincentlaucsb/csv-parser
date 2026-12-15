@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 410" role="img" aria-labelledby="title desc">
+<title id="title">Reading borrowed text</title>
+<desc id="desc">Median input MB/s by parser worker count. Higher is faster. Both panels start at zero and end at 1100 MB/s.</desc>
+<style>
+text { font: 16px 'Segoe UI', sans-serif; fill: #1b3048; font-variant-numeric: tabular-nums }
+.heading { font-size: 21px; font-weight: 650 }
+.label { font-weight: 600 }
+.note { font-size: 14px; fill: #506478 }
+.panel { fill: #f4f7fb }
+.track { fill: #dde6ef }
+@media (prefers-color-scheme: dark) {
+  text { fill: #ecf3fb } .note { fill: #c1d0e0 }
+  .panel { fill: #172333 } .track { fill: #303f52 }
+}
+</style>
+<rect class="panel" width="920" height="410" rx="12"/>
+<text x="22" y="34" class="heading" text-anchor="start">Reading borrowed text</text>
+<text x="898" y="33" class="note" text-anchor="end">Input MB/s  ·  Higher is faster</text>
+<text x="22" y="73" class="label" text-anchor="start">Workers</text>
+<text x="107" y="73" class="label" text-anchor="start">Read API</text>
+<text x="51" y="133" class="heading" text-anchor="middle">1</text>
+<text x="107" y="106" class="api" text-anchor="start">Bound locals</text>
+<text x="107" y="133" class="api" text-anchor="start">Reused struct</text>
+<text x="107" y="160" class="api" text-anchor="start">CSVRow</text>
+<text x="51" y="227" class="heading" text-anchor="middle">4</text>
+<text x="107" y="200" class="api" text-anchor="start">Bound locals</text>
+<text x="107" y="227" class="api" text-anchor="start">Reused struct</text>
+<text x="107" y="254" class="api" text-anchor="start">CSVRow</text>
+<text x="51" y="321" class="heading" text-anchor="middle">12</text>
+<text x="107" y="294" class="api" text-anchor="start">Bound locals</text>
+<text x="107" y="321" class="api" text-anchor="start">Reused struct</text>
+<text x="107" y="348" class="api" text-anchor="start">CSVRow</text>
+<text x="246" y="73" class="label" text-anchor="start">Three string views</text>
+<rect class="track" x="246" y="93" width="237" height="15" rx="3"/>
+<rect fill="#3576ce" x="246" y="93" width="109.02" height="15" rx="3"/>
+<text x="556" y="106" class="label" text-anchor="end">506.0</text>
+<rect class="track" x="246" y="120" width="237" height="15" rx="3"/>
+<rect fill="#098477" x="246" y="120" width="107.81" height="15" rx="3"/>
+<text x="556" y="133" class="label" text-anchor="end">500.4</text>
+<rect class="track" x="246" y="147" width="237" height="15" rx="3"/>
+<rect fill="#cc651a" x="246" y="147" width="87.14" height="15" rx="3"/>
+<text x="556" y="160" class="label" text-anchor="end">404.5</text>
+<rect class="track" x="246" y="187" width="237" height="15" rx="3"/>
+<rect fill="#3576ce" x="246" y="187" width="182.89" height="15" rx="3"/>
+<text x="556" y="200" class="label" text-anchor="end">848.9</text>
+<rect class="track" x="246" y="214" width="237" height="15" rx="3"/>
+<rect fill="#098477" x="246" y="214" width="177.73" height="15" rx="3"/>
+<text x="556" y="227" class="label" text-anchor="end">824.9</text>
+<rect class="track" x="246" y="241" width="237" height="15" rx="3"/>
+<rect fill="#cc651a" x="246" y="241" width="130.75" height="15" rx="3"/>
+<text x="556" y="254" class="label" text-anchor="end">606.9</text>
+<rect class="track" x="246" y="281" width="237" height="15" rx="3"/>
+<rect fill="#3576ce" x="246" y="281" width="218.54" height="15" rx="3"/>
+<text x="556" y="294" class="label" text-anchor="end">1,014.3</text>
+<rect class="track" x="246" y="308" width="237" height="15" rx="3"/>
+<rect fill="#098477" x="246" y="308" width="214.85" height="15" rx="3"/>
+<text x="556" y="321" class="label" text-anchor="end">997.2</text>
+<rect class="track" x="246" y="335" width="237" height="15" rx="3"/>
+<rect fill="#cc651a" x="246" y="335" width="174.68" height="15" rx="3"/>
+<text x="556" y="348" class="label" text-anchor="end">810.7</text>
+<text x="586" y="73" class="label" text-anchor="start">Six string views</text>
+<rect class="track" x="586" y="93" width="237" height="15" rx="3"/>
+<rect fill="#3576ce" x="586" y="93" width="98.25" height="15" rx="3"/>
+<text x="896" y="106" class="label" text-anchor="end">456.0</text>
+<rect class="track" x="586" y="120" width="237" height="15" rx="3"/>
+<rect fill="#098477" x="586" y="120" width="97.99" height="15" rx="3"/>
+<text x="896" y="133" class="label" text-anchor="end">454.8</text>
+<rect class="track" x="586" y="147" width="237" height="15" rx="3"/>
+<rect fill="#cc651a" x="586" y="147" width="78.98" height="15" rx="3"/>
+<text x="896" y="160" class="label" text-anchor="end">366.6</text>
+<rect class="track" x="586" y="187" width="237" height="15" rx="3"/>
+<rect fill="#3576ce" x="586" y="187" width="161.13" height="15" rx="3"/>
+<text x="896" y="200" class="label" text-anchor="end">747.9</text>
+<rect class="track" x="586" y="214" width="237" height="15" rx="3"/>
+<rect fill="#098477" x="586" y="214" width="161.69" height="15" rx="3"/>
+<text x="896" y="227" class="label" text-anchor="end">750.4</text>
+<rect class="track" x="586" y="241" width="237" height="15" rx="3"/>
+<rect fill="#cc651a" x="586" y="241" width="115.16" height="15" rx="3"/>
+<text x="896" y="254" class="label" text-anchor="end">534.5</text>
+<rect class="track" x="586" y="281" width="237" height="15" rx="3"/>
+<rect fill="#3576ce" x="586" y="281" width="183.57" height="15" rx="3"/>
+<text x="896" y="294" class="label" text-anchor="end">852.0</text>
+<rect class="track" x="586" y="308" width="237" height="15" rx="3"/>
+<rect fill="#098477" x="586" y="308" width="179.81" height="15" rx="3"/>
+<text x="896" y="321" class="label" text-anchor="end">834.6</text>
+<rect class="track" x="586" y="335" width="237" height="15" rx="3"/>
+<rect fill="#cc651a" x="586" y="335" width="142.96" height="15" rx="3"/>
+<text x="896" y="348" class="label" text-anchor="end">663.5</text>
+<text x="22" y="392" class="note" text-anchor="start">5 million quoted records  ·  Warm cache  ·  Core i5-12400  ·  WD40EZAZ HDD  ·  Windows 11  ·  MSVC 19.51 AVX2</text>
+</svg>

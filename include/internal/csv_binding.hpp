@@ -343,7 +343,7 @@ namespace csv {
             plan_->begin(staged_);
             staged_.width = row.size();
             IF_CONSTEXPR (view_count != 0) {
-                // Ordinary lookahead already realized quotes in RawCSVData.
+                // Ordinary lookahead already owns the decoded record.
                 if (*staged_.backing() != row.data) *staged_.backing() = row.data;
             }
             const auto& columns = plan_->columns;

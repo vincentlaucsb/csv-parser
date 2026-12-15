@@ -6,14 +6,14 @@ file size divided by median elapsed time in decimal MB/s.
 
 | Reader | Threads or parser workers | Median seconds | MB/s |
 |---|---:|---:|---:|
-| csv-parser | 12 | 0.299 | 4842.2 |
-| csv-parser | 4 | 0.407 | 3554.1 |
-| csv-parser | 1 | 0.772 | 1875.7 |
-| Glaze | 1 | 1.127 | 1285.1 |
-| rust-csv | 1 | 1.392 | 1040.4 |
-| fast-cpp-csv-parser | 1 | 1.484 | 975.9 |
-| libzsv compat | 1 | 3.316 | 436.6 |
-| rapidcsv | 1 | 5.194 | 278.8 |
+| csv-parser | 12 | 0.299 | 4836.7 |
+| csv-parser | 4 | 0.413 | 3504.6 |
+| csv-parser | 1 | 0.770 | 1881.1 |
+| Glaze | 1 | 1.117 | 1296.1 |
+| rust-csv | 1 | 1.404 | 1031.6 |
+| fast-cpp-csv-parser | 1 | 1.475 | 981.6 |
+| libzsv compat | 1 | 3.345 | 432.9 |
+| rapidcsv | 1 | 5.188 | 279.1 |
 
 The file has **426,880 listings** and 26 columns. The minimum ID is
 7,207,408,119, the maximum is 7,317,101,084, and their sum is
@@ -25,7 +25,9 @@ Timing covers opening the input, parsing and aggregating IDs, and releasing
 the reader. [All 128 samples](results/vehicle-id-aggregation.csv)
 
 The Windows 11 host used an Intel Core i5-12400 and a WD40EZAZ SATA HDD.
-The csv-parser executable at `81822bed` used MSVC 19.51 and C++20. The C++ adapters used
+The C++20 collection driver linked the C++23 library at `cfb1911a` plus the
+[escaped-quote decoder](../analysis/compact/README.md#escaped-quote-decoder).
+The C++ adapters used
 MSVC 19.51 and C++23, and rust-csv 1.4.0 used rustc 1.95.0 in release mode.
 The 1,447,955,215-byte input has SHA-256
 `54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c`.

@@ -41,7 +41,7 @@ TEST_CASE("Large explicit slices preserve early decoded views", "[bound_reads][v
             REQUIRE(reader.try_read_row(tail, error));
             CHECK(tail.try_field(1, error).get_sv() == "e\"f");
             CHECK(view == "a\"b");
-            CHECK(retained.raw_str() == first);
+            CHECK(retained.raw_length() == first.size());
         }
         CHECK_FALSE(reader.try_has_next_row(error));
         CHECK_FALSE(error);

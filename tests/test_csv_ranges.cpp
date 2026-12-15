@@ -70,11 +70,8 @@ static_assert(std::ranges::sized_range<csv::CSVRow>);
 static_assert(!std::permutable<csv::CSVRow::iterator>);
 
 TEST_CASE("CSVRow field values work with standard reverse adaptors", "[ranges][cxx20][test_csv_row_iter]") {
-    auto data = std::make_shared<csv::internals::RawCSVData>();
-    data->data = "123,234,345";
-    for (size_t offset : {size_t(0), size_t(4), size_t(8)})
-        data->fields.emplace_back(offset, size_t(3));
-    csv::CSVRow row(data, 0, 0, 3);
+    csv::CSVError storage_error;
+    auto row = csv::internals::data_frame::RowStorageBuilder::make_row({"123", "234", "345"}, {}, storage_error);
 
     SECTION("Standard reverse iterator dereference, arrow, indexing and base") {
         auto it = std::make_reverse_iterator(row.end());
@@ -126,7 +123,6 @@ TEST_CASE("CSVRow field values work with standard reverse adaptors", "[ranges][c
         auto reversed = row | std::views::reverse;
         auto it = reversed.begin();
         row = csv::CSVRow();
-        data.reset();
         REQUIRE((*it).get_sv() == "345");
         REQUIRE((++it)->get_sv() == "234");
         REQUIRE(it[1].get_sv() == "123");
@@ -162,7 +158,7 @@ TEST_CASE("CSVRow field values work with standard reverse adaptors", "[ranges][c
         csv::CSVRow empty;
         auto empty_reverse = empty | std::views::reverse;
         REQUIRE(empty_reverse.begin() == empty_reverse.end());
-        csv::CSVRow single(data, 0, 0, 1);
+        auto single = csv::internals::data_frame::RowStorageBuilder::make_row({"123"}, {}, storage_error);
         auto single_reverse = single | std::views::reverse;
         REQUIRE(single_reverse.begin()->get_sv() == "123");
         REQUIRE(++single_reverse.begin() == single_reverse.end());

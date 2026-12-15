@@ -41,7 +41,7 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     intermix public facade logic with compile-time threading branches.
 
 - CSVRow
-  - Lightweight row view over shared chunk data.
+  - Owns a decoded record through a shared arena block.
   - Resolves field slices and supports index/name access.
 
 - CSVField
@@ -75,15 +75,11 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     It reports completed fields and records to a compile-time output policy.
     Keep the tested byte transitions in the switch. The [DFA maintenance rule](../../AGENTS.md#protected-parser-dfa-loop)
     applies across serial and speculative reads.
-  - CSVParserCore uses the row output policy to build CSVRow views. The bound
+  - CSVParserCore uses the row output policy to build owning CSVRow values. The bound
     output policy stages typed values for selected fields as the scanner
     completes them.
   - Receives source windows after leading BOM handling by the orchestrator.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
-
-- PermissiveParsePolicy
-  - No-op parse policy extension point.
-  - Preserves RawCSVData/CSVRow view-based field access while keeping the hot path free of virtual row sinks.
 
 - CSVParserDriverBase
   - Internal source-adapter base that preserves the parser driver API used by CSVReader.
@@ -123,12 +119,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 ### Internal storage and transport
 
 - RawCSVData
-  - Shared chunk payload and per-chunk parse metadata.
-  - Stores `source_start`, the absolute source byte offset for the backing
-    chunk; `CSVRow::byte_offset()` combines it with the row-local `data_start`.
-
-- RawCSVFieldList
-  - Compact field metadata storage (start/length/quote flags).
+  - Owns a stable block of packed records, a column-name handle, a lazy JSON
+    converter and optional eager scalar storage. It has no input owner.
+  - Stores the source window's absolute start. Each parsed row adds its
+    local start for `byte_offset()` and reports the original `raw_length()`.
 
 - ReaderQueue<CSVRow>
   - Owns a SingleThreadDeque for local rows and detached batches. Only a
@@ -158,64 +152,35 @@ Parser hierarchy:
         +-----------------+    +----------------+
 ```
 
-Reader + row/data ownership:
+### Record ownership
+
+Each ordinary scanner has a `PackedWriter`. It writes directly into a block
+shared by completed rows and field iterators. DataFrame reconstruction uses
+the same writer. Only a record still under construction can move.
 
 ```text
-CSVReader
-  -> parser->next() builds RawCSVData chunk
-  -> emits CSVRow objects into the selected ReaderQueue sink
-
-         +--------------------------+
-         | RawCSVData               |
-         | - _data: shared_ptr<void>|
-         | - data: string_view      |
-         | - source_start: size_t   |
-         | - fields: RawCSVFieldList|
-         +------------+-------------+
-                      ^
-                      | shared_ptr<RawCSVData>
-          +-----------+-----------+-----------+
-          |                       |           |
-       CSVRow #1              CSVRow #2    CSVRow #N
+source window ── scanner ──> packed records in RawCSVData
+                       └──> source offsets and lengths in CSVRow
+CSVRow or field iterator ──> shared block
+CSVField ──> borrowed range inside one record
 ```
 
-Notes:
-- Multiple CSVRow instances can share the same RawCSVData chunk.
-- RawCSVData lifetime extends until the last referencing CSVRow is destroyed.
-- RawCSVFieldList is contained inside RawCSVData and indexes slices into the backing data payload.
-
-CSVRow -> CSVField field access:
-
-```text
-RawCSVData
-  |- data (chunk bytes)
-  |- quote_arena (stable sidecar bytes for doubled-quote fields)
-  |- fields[i] = {start, length, is_realized}
-  v
-CSVRow::get_field_impl(i)
-  -> if is_realized: slice = quote_arena.view(start, length)
-  -> otherwise: slice = data.substr(start, length)
-  -> if trim enabled: apply trim at access time
-  v
-CSVField(string_view)
-  -> typed conversion only when get<T>() / try_get<T>() is called
-```
-
-Implication:
-- Raw source bytes stay immutable and ordinary fields remain zero-copy views.
-- Fields containing doubled quotes are realized once by the parser into packed sidecar storage, avoiding per-access hash lookups and lazy string construction.
+The queue publishes each completed record before the consumer can see it.
+The producer continues in disjoint space. Releasing the last row or iterator
+can free its block independently of the source window. A field alone cannot
+extend that lifetime.
 
 ## 3. End-to-End Flow
 
-Source bytes -> parser chunk read -> parse loop -> RawCSVData + RawCSVFieldList -> CSVRow enqueue -> CSVReader read_row / iteration -> CSVField access/conversion
+Source bytes -> parser chunk read -> parse loop -> packed record -> CSVRow enqueue -> CSVReader read_row / iteration -> CSVField access/conversion
 
 Operationally:
 
 1. CSVReader starts a read cycle with current chunk size.
 2. Parser next(bytes) ingests one chunk and emits complete rows.
 3. Queue buffers rows for consumer-side retrieval.
-4. CSVRow applies trim when creating field views, and CSVField lazily performs
-   scalar classification and typed conversion.
+4. CSVRow locates the decoded field by index. CSVField performs lazy scalar
+   classification unless the scanner already classified it.
 5. CSVReadScheduler signals worker completion and transfers errors back to the
    consumer side. When `CSVFormat::threading(false)` is active, the same parse
    cycle runs synchronously on the caller thread and speculative parsing is
@@ -246,8 +211,7 @@ own their bytes. A `csv::string_view` borrows the input, including the interior
 of a quoted field without doubled quotes. On the first selected doubled quote
 in a scan with views, `BoundOutput` attaches a `RawCSVQuoteArena` to the input
 owner. Each scanner writes into its own arena, including during speculative
-repair. Its input slice bounds all selected field lengths, just as for ordinary
-rows. Resuming a serial scan continues filling the same array. Switching
+repair. Its input slice bounds all selected field lengths. Resuming a serial scan continues filling the same array. Switching
 bindings does not invalidate a previous binding's retained handle.
 
 A staged record with views retains one shared handle to the source or to the
@@ -293,7 +257,7 @@ helpers live in `include/internal/speculative/` and
 
 The default input limit is 10,000,000 bytes per parser worker. Ordinary
 `CSVRow` reads request half of this through `next_rows()` so that the input
-and a flat quote buffer normally fit together. A file known to fit in the
+and decoded rows can coexist with lower peak memory. A file known to fit in the
 full budget stays in a single window. If the first record exceeds
 that request, `read_window()` retries at the full limit. Bound reads and
 explicit byte requests keep their own window sizes. Setting
@@ -301,11 +265,11 @@ explicit byte requests keep their own window sizes. Setting
 adjacent slices of that window and repair cross-slice records by extending a
 view into the same input. File readers remap from the first incomplete record.
 Stream readers retain that tail, move it to the start of a reusable buffer when
-no rows still refer to it, and fill the remaining space directly from the
+no bound views still refer to it, and fill the remaining space directly from the
 stream. An unknown-length stream limits initial demand to at most 10 MB
 under the automatic policy. The window can grow to fit a long record or
 use the requested size once the stream reaches the speculation threshold.
-A buffer still shared with caller-held rows remains immutable. If a
+A buffer still shared with caller-held bound views remains immutable. If a
 full window cannot complete a record, the stream checks for EOF to distinguish
 an exact-fit final record from a record exceeding the budget.
 
@@ -385,8 +349,8 @@ Source adapters advance in original source bytes while parsers receive
 `chunk.substr(skip)` at `base_offset + skip`:
 
 - `RawCSVData::source_start` identifies the source position of the parsed view.
-  A first row after a UTF-8 BOM starts at byte 3, and its `raw_str()` excludes
-  those three bytes. Field offsets remain relative to the backing view.
+  A first row after a UTF-8 BOM starts at byte 3, and its `raw_length()` excludes
+  those three bytes. Field offsets are relative to the decoded payload.
 - `CSVParseWindowResult::complete_prefix_length` includes the skipped bytes,
   also reported as `skipped_prefix_length`. Mmap re-reads and stream leftovers
   must begin after this prefix, even when the window completed no row.
@@ -402,29 +366,32 @@ header longer than the mmap head buffer.
 
 ### Field storage and conversion contract
 
-The parser decodes doubled-quote fields into `RawCSVData::quote_arena`.
-A scanner knows the actual slice length, including for explicit windows and
-speculative repairs. The first escape reserves one contiguous array bounded
-by that length. Disjoint fields fit even at their original lengths. The
-producer initializes the base address before handing off the first decoded
-row. The queue synchronizes publication. Readers use only that immutable
-address and the ranges in their own fields. No reader inspects the write
-cursor, and later writes touch disjoint bytes. Source data stays intact for
-`raw_str()`.
+A record contains a native-endian 32-bit field count, one more 32-bit
+offset than fields, then contiguous decoded bytes. Two adjacent offsets
+give a constant-time field range. Equal offsets encode an empty field.
+Reads and writes use fixed-size `memcpy` because records can start at any
+byte. This layout is private and has no persistence guarantee.
 
-On Windows with exceptions, arrays larger than 256 KiB reserve address
-space and commit the used prefix in 256 KiB increments. A failed reservation
-or commit throws `std::bad_alloc`. Other builds use a single lazy `new[]`
-allocation, including builds without exception support. A retained view
-can therefore pin a slice-sized allocation even for one small escape.
+The scanner trims configured whitespace and writes the field once, compacting
+doubled quotes directly into the payload. The writer estimates the width
+from column names or earlier records. A wider row can grow the offset table,
+and a narrower one closes any gap before publication. Normal blocks range
+from 4 to 256 KiB. Larger records get larger blocks. Unrepresentable records
+yield `RowTooLarge`. A failed speculative fragment can still be discarded
+before an error reaches the consumer.
 
-DataFrame insertion sums the incoming field sizes. Column rebuilding can
-grow the array while the builder exclusively owns the unpublished rows.
-The rows contain offsets, so copying the prefix during growth is safe.
-After publication those addresses must remain stable.
+Eager records have a private four-byte prefix indexing block-local scalar
+storage. Classification happens after relocation and trimming. Each field
+needs at least four bytes of offset storage, so the block size bounds the
+scalar directory before publication. Lazy blocks omit the prefix and do
+not allocate scalar storage.
 
-Ordinary fields remain views into source bytes. `CSVRow` applies trimming when creating a
-field view. `CSVField` owns scalar classification and typed conversion caching.
+For width errors the consumer joins the worker before using the queued
+record's original offset and length to copy its text from the resident
+window. The next physical read waits for the queue to drain. Independent
+bound views may retain their source and use a separate lazy quote buffer.
+On exception-enabled Windows builds the bound buffer reserves address space
+for large slices and commits the used prefix in 256 KiB increments.
 
 ### Bounded streaming semantics
 

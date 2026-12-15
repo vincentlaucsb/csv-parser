@@ -83,13 +83,11 @@ namespace csv {
             this->init_unkeyed_from_reader(reader, error);
             internals::throw_dataframe_error(error);
         }
-#endif
 
         /** Construct an unkeyed DataFrame directly from a CSV file.
          *  By default, the delimiter and header are detected as for CSVReader.
          *  Pass a CSVFormat to configure parsing explicitly.
          */
-#if CSV_EXCEPTIONS_ENABLED
         explicit DataFrame(
             csv::string_view filename,
             CSVFormat format = CSVFormat::guess_csv()
@@ -116,13 +114,11 @@ namespace csv {
             this->init_from_reader(reader, options, error);
             internals::throw_dataframe_error(error);
         }
-#endif
 
         /** Construct a keyed DataFrame directly from a CSV file.
          *
          * @throws std::runtime_error if key column is empty or not found
          */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrame(
             csv::string_view filename,
             const DataFrameOptions& options,
@@ -133,13 +129,11 @@ namespace csv {
             this->init_from_reader(reader, options, error);
             internals::throw_dataframe_error(error);
         }
-#endif
 
         /** Construct a keyed DataFrame using a column name as the key.
          *
          * @throws std::runtime_error if key column is empty or not found
          */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrame(
             CSVReader& reader,
             const std::string& _key_column,
@@ -152,13 +146,11 @@ namespace csv {
                 .set_duplicate_key_policy(policy)
                 .set_throw_on_missing_key(throw_on_missing_key)
         ) {}
-#endif
 
         /** Construct a keyed DataFrame using a custom key function.
          *
          * @throws std::runtime_error if policy is THROW and duplicate keys are encountered
          */
-#if CSV_EXCEPTIONS_ENABLED
         template<
             typename KeyFunc,
             csv::enable_if_t<csv::is_invocable_returning<KeyFunc, KeyType, const CSVRow&>::value, int> = 0
@@ -272,42 +264,33 @@ namespace csv {
             this->try_insert_row(index, row, error);
             internals::throw_dataframe_error(error);
         }
-#endif
 
         /** Insert a new column with empty values.
          *  Materializes visible rows into fresh row storage and invalidates outstanding proxies.
          */
-#if CSV_EXCEPTIONS_ENABLED
         void insert_column(size_t index, const std::string& name) {
             this->insert_column(index, name, std::string());
         }
-#endif
 
         /** Insert a new column with a default value.
          *  Materializes visible rows into fresh row storage and invalidates outstanding proxies.
          *  Established row keys remain unchanged even when key-column values have been edited.
          */
-#if CSV_EXCEPTIONS_ENABLED
         void insert_column(size_t index, const std::string& name, const std::string& default_value) {
             CSVError error;
             this->try_insert_column(index, name, default_value, error);
             internals::throw_dataframe_error(error);
         }
-#endif
 
         /** Append a new column with empty values. */
-#if CSV_EXCEPTIONS_ENABLED
         void append_column(const std::string& name) {
             this->insert_column(this->n_cols(), name);
         }
-#endif
 
         /** Append a new column with a default value. */
-#if CSV_EXCEPTIONS_ENABLED
         void append_column(const std::string& name, const std::string& default_value) {
             this->insert_column(this->n_cols(), name, default_value);
         }
-#endif
 
         /** Build an unkeyed DataFrame containing rows whose corresponding mask entry is true.
          *
@@ -315,7 +298,6 @@ namespace csv {
          *  filtered document views that should avoid reparsing or rematerializing fields.
          *  Existing cell edits are copied; subsequent edits to either frame are independent.
          */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrame selected_rows(const std::vector<std::uint8_t>& include_rows) const {
             CSVError error;
             DataFrame result = this->try_selected_rows(include_rows, error);
@@ -388,37 +370,30 @@ namespace csv {
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Access a column view by position. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameColumn<KeyType> column_view(size_t col_index) const {
             CSVError error;
             auto result = this->try_column_view(col_index, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Access a column view by name. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameColumn<KeyType> column_view(const std::string& name) {
             CSVError error;
             auto result = this->try_column_view(name, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Access a column view by name. */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameColumn<KeyType> column_view(const std::string& name) const {
             CSVError error;
             auto result = this->try_column_view(name, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /**
          * Access a row by position with bounds checking.
@@ -429,7 +404,6 @@ namespace csv {
          *
          * @throws std::out_of_range if index is out of bounds
          */
-#if CSV_EXCEPTIONS_ENABLED
         template<typename K = KeyType,
             csv::enable_if_t<!std::is_integral<K>::value, int> = 0>
         DataFrameRow<KeyType> operator[](size_t i) {
@@ -448,31 +422,25 @@ namespace csv {
             return this->at(i);
         }
 
-#endif
-
         /**
          * Access a row by position with bounds checking.
          *
          * @throws std::out_of_range if index is out of bounds
          */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameRow<KeyType> at(size_t i) {
             CSVError error;
             auto result = this->try_at(i, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
-        
+
         /** Access a row by position with bounds checking (const version). */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameRow<KeyType> at(size_t i) const {
             CSVError error;
             auto result = this->try_at(i, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /**
          * Access a row by its key.
@@ -481,38 +449,32 @@ namespace csv {
          * @throws std::runtime_error if the DataFrame was not created with a key column
          * @throws std::out_of_range if the key is not found
          */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameRow<KeyType> operator[](const KeyType& key) {
             CSVError error;
             auto result = this->try_find(key, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /** Access a row by its key (const version). */
-#if CSV_EXCEPTIONS_ENABLED
         DataFrameRow<KeyType> operator[](const KeyType& key) const {
             CSVError error;
             auto result = this->try_find(key, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /**
          * Check if a key exists in the DataFrame.
          *
          * @throws std::runtime_error if the DataFrame was not created with a key column
          */
-#if CSV_EXCEPTIONS_ENABLED
         bool contains(const KeyType& key) const {
             CSVError error;
             const bool result = this->try_contains(key, error);
             internals::throw_dataframe_error(error);
             return result;
         }
-#endif
 
         /**
          * Extract all values from a column with type conversion.
@@ -521,7 +483,6 @@ namespace csv {
          * @tparam T Target type for conversion (default: std::string)
          * @throws std::out_of_range if column is not found
          */
-#if CSV_EXCEPTIONS_ENABLED
         template<typename T = std::string>
         std::vector<T> column(const std::string& name) const {
             CSVError error;

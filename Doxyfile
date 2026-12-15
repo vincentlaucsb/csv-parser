@@ -1147,7 +1147,10 @@ HTML_EXTRA_STYLESHEET  =
 HTML_EXTRA_FILES       = docs/assets/badges/cpp17.svg \
                          docs/assets/badges/cpp20.svg \
                          docs/assets/badges/cpp23.svg \
-                         docs/assets/badges/cpp26.svg
+                         docs/assets/badges/cpp26.svg \
+                         docs/assets/reader-numeric.svg \
+                         docs/assets/reader-views.svg \
+                         docs/assets/reader-strings.svg
 
 # The HTML_COLORSTYLE_HUE tag controls the color of the HTML output. Doxygen
 # will adjust the colors in the style sheet and background images according to

@@ -31,7 +31,9 @@ its single-threaded compatibility engine, which passed verification.
 Its row callback resolves the
 three headers once, converts the numeric fields with `std::from_chars`,
 and copies the decoded note into the destination vector.
-The chart run used the library at `81822bed` on an i5-12400 with the file on
+The chart run used `cfb1911a` plus the
+[escaped-quote decoder](../analysis/compact/README.md#escaped-quote-decoder)
+on an i5-12400 with the file on
 a WD40EZAZ HDD. The Glaze-enabled executable used MSVC 19.51 in x64
 Release mode with AVX2 and C++23. The peer versions were
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
@@ -57,13 +59,13 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 2.995 | 0.730 | 0.706–0.860 | 8.5% |
-| csv-parser, 4 workers | 3.971 | 0.551 | 0.540–0.582 | 2.9% |
-| libzsv v1.4.4 compat, 1 thread | 5.952 | 0.367 | 0.333–0.387 | 4.1% |
-| rust-csv, 1 thread | 6.801 | 0.321 | 0.316–0.360 | 4.7% |
-| fast-cpp-csv-parser, 1 thread | 7.020 | 0.311 | 0.295–0.324 | 3.1% |
-| csv-parser, 1 thread | 7.667 | 0.285 | 0.271–0.297 | 2.5% |
-| Glaze, 1 thread | 8.664 | 0.252 | 0.230–0.267 | 4.6% |
+| csv-parser, 12 workers | 2.676 | 0.817 | 0.687–0.953 | 13.2% |
+| csv-parser, 4 workers | 3.797 | 0.576 | 0.538–0.619 | 4.4% |
+| libzsv v1.4.4 compat, 1 thread | 5.951 | 0.367 | 0.320–0.384 | 6.7% |
+| rust-csv, 1 thread | 6.871 | 0.318 | 0.299–0.349 | 4.2% |
+| fast-cpp-csv-parser, 1 thread | 7.148 | 0.306 | 0.294–0.333 | 4.3% |
+| csv-parser, 1 thread | 7.313 | 0.299 | 0.286–0.339 | 6.1% |
+| Glaze, 1 thread | 8.082 | 0.271 | 0.260–0.285 | 3.0% |
 
 The throughput CV is the sample standard deviation divided by the mean across
 the nine repetitions. Previous measurements used iterator collection.
@@ -98,7 +100,7 @@ For a shared build, put its DLL beside the benchmark executable or on
 `PATH` before running it.
 
 ```powershell
-cmake -S benchmarks -B build/google-structs -A x64 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
+cmake -S benchmarks -B build/google-structs -A x64 -DCSV_CXX_STANDARD=23 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
   "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" -DCSV_BENCH_FETCH_RAPIDCSV=ON `
   -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
   "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary" -DCMAKE_BUILD_TYPE=Release

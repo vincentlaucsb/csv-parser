@@ -846,7 +846,7 @@ TEST_CASE("Speculative fragment repair retains a blank record at a window bounda
         REQUIRE(rows.size() == 3);
         REQUIRE(rows[1].size() == 0);
         REQUIRE(rows[1].byte_offset() == 2);
-        REQUIRE(rows[2].raw_str() == "b");
+        REQUIRE(rows[2].raw_length() == sizeof("b") - 1);
     }
 
     SECTION("Typed records") {

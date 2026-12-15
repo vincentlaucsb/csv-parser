@@ -155,6 +155,12 @@ Keep `include/external/classify_scalar.hpp` identical to its pinned upstream sou
 12. **Choose iterator ownership to match the exposed value.** `CSVReader`, `DataFrameRow`, and `DataFrameColumn` retain cached proxies. `CSVRow` field iterators deliberately return short-lived `CSVField` values with independent lazy conversion caches; never introduce chunk-owned field-wrapper caches to preserve references. They capture the row span and retain its chunk, without retaining a pointer to a reusable `CSVRow`. Their legacy category is input, while C++20 iterator concepts support random access and standard reverse adaptors. Keep the small value-returning reverse iterator for C++11-17 compatibility. `CSVField` queries and ordinary conversions are logically const: only derived type/value caches are mutable; reads preserve text and interpretation. Explicit custom decimal interpretation stays non-const. See `docs/source/row_iterators.md` for lifetime and migration details.
 
 ### Rules for Comments
+When writing or revising prose comments, aim for about 70 characters of
+text per line, excluding indentation and comment markers. Fill short
+lines within a paragraph when it reads naturally. Preserve paragraph
+breaks, lists, Doxygen structure, code examples, URLs, and intentional
+formatting. Avoid reflowing unrelated comments.
+
 1. **Always update or remove incorrect comments.**
 2. **Don't reference internal functions in public API comments.** Public API docs should describe user-visible behavior and contracts; internal helper/function details belong in internal docs.
 3. **Avoid meaningless @param and @return descriptions.** Do not add comments that could trivially be inferred by the function's name or other existing comments. When editing a function, remove any @param/@return descriptions that merely restate the function name or signature.

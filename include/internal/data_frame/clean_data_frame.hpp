@@ -36,7 +36,7 @@ namespace csv {
 
                 inline CSVRow make_inserted_row(const std::vector<std::string>& row, CSVError& error) const {
                     if (!validate_row(row, n_cols(), error)) return {};
-                    return RowStorageBuilder::make_row(row, names_);
+                    return RowStorageBuilder::make_row(row, names_, error);
                 }
 
                 inline void reserve_insert() { reserve_next(rows_); }

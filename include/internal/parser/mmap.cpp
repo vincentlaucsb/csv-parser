@@ -48,8 +48,7 @@ namespace csv {
             }
 
             // Remap from the complete-prefix boundary so fields spanning
-            // windows are kept intact (issue #280). The old mapping is needed
-            // only by rows already handed to the caller.
+            // windows are kept intact (issue #280). Bound views may still retain the old mapping.
             remainder.bytes = {};
             remainder.owner.reset();
             return map_window(window.offset, budget, error_);

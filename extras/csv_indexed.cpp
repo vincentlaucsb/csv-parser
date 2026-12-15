@@ -362,7 +362,7 @@ namespace csv {
                 const auto& row = rows[i];
                 const auto& expected = records[first + i];
                 if (row.byte_offset() != expected.start || row.size() != expected.fields ||
-                    row.raw_str().size() != expected.length) return read_failed(error);
+                    row.raw_length() != expected.length) return read_failed(error);
             }
             rows.resize(count);
             cache = std::move(rows);
@@ -378,9 +378,7 @@ namespace csv {
             const auto trim = format.get_trim_chars();
             const auto flags = quoting ? internals::make_parse_flags(delimiter, quote)
                                        : internals::make_parse_flags(delimiter);
-            // Random page reads use page-sized field storage, even for small requests.
-            using PageOutput = internals::CSVRowOutput<Page, false, internals::PermissiveParsePolicy, true>;
-            internals::CSVScanner<PageOutput> core(
+            internals::CSVParserCore<Page> core(
                 flags, internals::make_ws_flags(trim.data(), trim.size()), names);
             core.parse_chunk(csv::string_view(*bytes), bytes, rows, start);
             if (open_quote) {
@@ -437,7 +435,7 @@ namespace csv {
                 builder.append_field(value);
                 bytes += value.size();
             }
-            return builder.finish_row();
+            return builder.finish_row(error);
         }
 
         Page read_page(size_t offset, size_t count, bool original_values, CSVError& error) const {
@@ -497,7 +495,7 @@ namespace csv {
         state.quoting = state.format.is_quoting_enabled();
         state.names->set_policy(state.format.get_column_name_policy());
         state.names->set_col_names(state.reader->get_col_names());
-        state.empty_original = internals::data_frame::RowStorageBuilder::make_row({}, state.names);
+        state.empty_original = internals::data_frame::RowStorageBuilder::make_row({}, state.names, error);
         state.width = state.names->size();
         state.bom = state.reader->utf8_bom();
         state.prefix_size = state.source_size;
@@ -535,7 +533,7 @@ namespace csv {
                 break;
             }
             const size_t start = row.byte_offset();
-            const size_t length = row.raw_str().size();
+            const size_t length = row.raw_length();
             if (start > state.source_size || length > state.source_size - start) {
                 read_failed(error);
                 break;
@@ -684,8 +682,10 @@ namespace csv {
         }
         const size_t width = values.size();
         if (!fits_record(bytes, width)) return size_limit(error);
+        auto row = internals::data_frame::RowStorageBuilder::make_row(values, state_->names, error);
+        if (error) return false;
         const size_t id = state_->next_inserted++;
-        state_->inserted.emplace(id, internals::data_frame::RowStorageBuilder::make_row(values, state_->names));
+        state_->inserted.emplace(id, std::move(row));
         state_->order.insert(slot, id);
         state_->width = (std::max)(state_->width, width);
         return true;

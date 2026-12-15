@@ -93,9 +93,8 @@ namespace csv {
     CSVFormat CSVReader::get_format() const {
         CSVFormat new_format = this->_format;
 
-        // Since users are normally not allowed to set
-        // column names and header row simulatenously,
-        // we will set the backing variables directly here
+        // The public setters make column names and the header row mutually
+        // exclusive. Set both directly to preserve the resolved format.
         new_format.col_names = this->col_names->get_col_names();
         new_format.header = this->_format.header;
 
@@ -119,6 +118,10 @@ namespace csv {
             }
             while (remaining && records->has_rows()) {
                 CSVRow row = parser->pop_header_row();
+                if (!row.data) {
+                    internals::packed_row_too_large(error_);
+                    return;
+                }
                 if (--remaining == 0 && col_names->empty()) set_col_names(row);
             }
         } while (remaining && !parser->eof());
@@ -151,15 +154,13 @@ namespace csv {
         return policy != VariableColumnPolicy::IGNORE_ROW;
     }
 
-#if CSV_ENABLE_THREADS
-    bool CSVReader::accept_bound_width(size_t width, size_t offset, size_t length) {
+    bool CSVReader::accept_queued_width(size_t width, size_t offset, size_t length) {
         if (_format.variable_column_policy != VariableColumnPolicy::THROW || width == n_cols) {
             return accept_width(width, {});
         }
         read_scheduler_.join();
         return accept_width(width, parser->resident_text(offset).substr(0, length));
     }
-#endif
 
     void CSVReader::finish_bound_read() {
 #if CSV_ENABLE_THREADS
@@ -211,8 +212,7 @@ namespace csv {
         if (active_plan_) finish_bound_read();
         read_scheduler_.join();
         read_scheduler_.rethrow_exception_if_any();
-        // Ordinary queued rows still own their source window. Leave them in
-        // place until the consumer drains them.
+        // Keep the current window available for width diagnostics until its queue drains.
         if (records->has_rows() || error_ || !parser || parser->eof() || bytes == 0) return true;
         publish_rows(*records, [this, bytes] {
             // A smaller request can leave a record for a later full-budget read.

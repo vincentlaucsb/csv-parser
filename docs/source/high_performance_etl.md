@@ -14,6 +14,9 @@ The library supports both low-level batch control and a higher-level chunked
 parallel helper. Which one you choose mainly depends on whether you need to
 mutate a batch before analysis.
 
+For help choosing between local variables, typed records and `CSVRow`,
+see [Choosing a CSV read API](@ref reading_apis).
+
 ## Reading typed records {#typed_record_reads}
 
 `reader.read_row(trade)` fills an existing record. `reader.rows<Trade>()`
@@ -59,9 +62,9 @@ partially consumed readers and files that fit in the preview skip this
 initial reservation.
 
 For all columns, the same explicit conversion accepts `csv::CSVRow` as
-the element type. These rows share ownership of the parsed input windows
-and remain valid after the reader is destroyed. Retaining the whole vector
-also keeps those windows and their field metadata alive.
+the element type. These rows own decoded records in shared blocks
+and remain valid after the reader is destroyed. Retaining the vector keeps
+the decoded data alive while input windows can be reused or unmapped.
 
 \snippet tests/bound_reads/test_typed_reads.cpp CSVRow vector construction
 
@@ -115,7 +118,7 @@ stays valid until the following successful direct typed read. Destroying the
 reader state also invalidates the views. Use owning strings for records retained
 across reads, including records collected in a vector or deque.
 
-## Reading selected columns into variables
+## Reading selected columns into variables {#bound_column_reads}
 
 With a reader open on the Quick Start's `trades.csv`, bind two local variables
 and calculate the total value of the trades. Only `price` and `quantity` are

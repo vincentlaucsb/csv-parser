@@ -78,9 +78,7 @@ namespace csv {
         internals::throw_error(error);
         return std::move(*reader);
     }
-#endif
 
-#if CSV_EXCEPTIONS_ENABLED
     /** Parses a CSV string with no headers. */
     inline CSVReader parse_no_header(csv::string_view in) {
         CSVFormat format;

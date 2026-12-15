@@ -417,6 +417,7 @@ TEST_CASE("Explicit reads report late row errors and remain failed", "[explicit_
         REQUIRE(count == large_row_count);
         REQUIRE(error.code == CSVErrorCode::RowLengthMismatch);
         const std::string message = error.message();
+        REQUIRE(message == "Line too long 1,2,3,4,5,6");
         REQUIRE_FALSE(reader.try_read_row(row, error));
         REQUIRE(error.code == CSVErrorCode::RowLengthMismatch);
         REQUIRE(error.message() == message);

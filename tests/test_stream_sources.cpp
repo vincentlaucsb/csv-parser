@@ -593,11 +593,11 @@ TEST_CASE("Automatic CSVRow windows leave space for escapes and retry long recor
         REQUIRE_FALSE(error);
         REQUIRE(rows.size() == 2);
         CHECK(rows[0].byte_offset() == header.size() + first.size());
-        CHECK(rows[0].raw_str() == large);
+        CHECK(rows[0].raw_length() == large.size());
         const auto note = rows[0].try_field(1, error).get_sv();
         REQUIRE(note.size() == budget / 2 + 2);
         CHECK(note.substr(note.size() - 3) == "x\"y");
-        CHECK(rows[1].raw_str() == "3,end");
+        CHECK(rows[1].raw_length() == sizeof("3,end") - 1);
         CHECK(borrowed == "a\"b");
         if (!fits) {
             CSVRow tail;
@@ -658,7 +658,7 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
         SourceBudgetReader reader(std::move(initial));
         const size_t rows_per_window = budget / row_bytes;
         size_t consumed = 0;
-        size_t direct_reads = 0;
+        size_t independent_reads = 0;
         bool saw_full_window = false;
         CSVRow retained;
         std::vector<CSVRow> rows;
@@ -688,15 +688,14 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
             }
 
             if (stream) {
-                const auto raw = rows.back().raw_str();
+                const auto id = rows.back().try_field(0, error).get_sv();
                 const size_t offset = rows.back().byte_offset();
                 const auto& read = stream->reads().back();
-                if (offset >= read.source_offset && offset + raw.size() <= read.source_offset + read.received) {
-                    // The bytes handed to the stream become row storage. A
-                    // separate full-sized read scratch buffer would differ.
-                    CHECK(reinterpret_cast<std::uintptr_t>(raw.data()) ==
-                        read.destination + (offset - read.source_offset));
-                    ++direct_reads;
+                if (offset >= read.source_offset && offset + rows.back().raw_length() <= read.source_offset + read.received) {
+                    // A retained field must be independent of the stream buffer.
+                    const auto address = reinterpret_cast<std::uintptr_t>(id.data());
+                    CHECK_FALSE((address >= read.destination && address < read.destination + read.received));
+                    ++independent_reads;
                 }
             }
         }
@@ -709,7 +708,7 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
         REQUIRE_FALSE(error);
         if (stream) {
             CHECK(stream->bytes_read() == content.size());
-            CHECK(direct_reads > 1);
+            CHECK(independent_reads > 1);
             for (const auto& read : stream->reads()) CHECK(read.requested <= budget);
         }
 #if CSV_ENABLE_THREADS

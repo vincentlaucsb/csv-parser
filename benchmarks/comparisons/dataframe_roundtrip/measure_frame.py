@@ -1,18 +1,20 @@
-"""Time one document operation per process. Validate every saved byte outside timing."""
+"""Time loading and the full round trip together. Validate every saved byte outside timing."""
 import argparse
 import csv
 import hashlib
 import io
+import itertools
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
 CASES = [
-    "csv_parser_dataframe_load/1", "rapidcsv_document_load",
-    "csv_parser_dataframe_load/12", "csv_parser_dataframe_load_and_csvwriter_save/1",
-    "rapidcsv_document_load_and_save", "csv_parser_dataframe_load_and_csvwriter_save/12",
+    "csv_parser_dataframe_load_and_csvwriter_save/1",
+    "csv_parser_dataframe_load_and_csvwriter_save/12",
+    "rapidcsv_document_load_and_save",
 ]
 ROWS = 5_000_000
 SOURCE = "3918971be12ab3bfc67a1b18529b653eeb8067fa8b5f11d982817566c46eb051"
@@ -43,21 +45,23 @@ def expected_output(path):
 def measure(args, case, expected):
     with tempfile.TemporaryDirectory(dir=args.output.parent) as directory:
         env = dict(os.environ, TEMP=directory, TMP=directory, TMPDIR=directory)
-        cmd = [args.exe, f"--benchmark_filter=^BM_{case}/real_time$", "--benchmark_min_time=1x",
+        cmd = [args.exe, f"--benchmark_filter=^BM_{case}/manual_time$", "--benchmark_min_time=1x",
                "--benchmark_repetitions=1", "--benchmark_format=json", args.input]
         process = subprocess.run(cmd, env=env, check=True, stdout=subprocess.PIPE)
         result, = json.loads(process.stdout)["benchmarks"]
         if result["iterations"] != 1 or result["rows"] != ROWS or result["time_unit"] != "ms":
             raise ValueError(result)
+        load, rest = result["load_ms"], result["edit_save_teardown_ms"]
+        if not (0 < load < result["real_time"] and rest > 0 and math.isclose(load + rest, result["real_time"])):
+            raise ValueError("Inconsistent round-trip timings")
         if (result.get("speculative_chunks", 0) > 0) != case.endswith("/12"):
             raise ValueError("Unexpected speculative parsing mode")
-        if "save" in case:
-            saved, = Path(directory).glob("*.csv")
-            result["saved_sha256"] = digest(saved)
-            result["saved_bytes"] = saved.stat().st_size
-            if result["saved_sha256"] != expected:
-                with saved.open("rb") as stream:
-                    raise ValueError((case, result["saved_sha256"], expected, stream.read(240)))
+        saved, = Path(directory).glob("*.csv")
+        result["saved_sha256"] = digest(saved)
+        result["saved_bytes"] = saved.stat().st_size
+        if result["saved_sha256"] != expected:
+            with saved.open("rb") as stream:
+                raise ValueError((case, result["saved_sha256"], expected, stream.read(240)))
         return result
 
 
@@ -72,13 +76,11 @@ def main():
     expected = expected_output(args.input)
     report = {"input_sha256": SOURCE, "input_bytes": args.input.stat().st_size,
               "rows": ROWS, "expected_sha256": expected, "samples": []}
-    # One warmup per operation, then rotate the starting operation and reverse
-    # alternate rounds so each case runs equally often early and late.
-    for index, offset in enumerate([0, 0, 0, 2, 2]):
-        cases = CASES[offset:] + CASES[:offset]
-        for case in (reversed(cases) if index in (2, 4) else cases):
+    # Exclude round zero and run each possible order once.
+    for index, cases in enumerate(itertools.chain([CASES], itertools.permutations(CASES))):
+        for case in cases:
             result = measure(args, case, expected)
-            print(index, case, round(result["real_time"], 2), flush=True)
+            print(index, case, round(result["load_ms"], 2), round(result["real_time"], 2), flush=True)
             report["samples"].append({"round": index, **result})
             args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

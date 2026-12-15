@@ -37,8 +37,7 @@ target_sources(csv
 		csv_writer.hpp
 		data_type.hpp
 		memory/quote_arena.hpp
-		memory/raw_csv_field.hpp
-		memory/raw_csv_field_list.hpp
+		memory/field_scalar_list.hpp
 		raw_csv_data.hpp
 		row_deque.hpp
 		single_thread_deque.hpp

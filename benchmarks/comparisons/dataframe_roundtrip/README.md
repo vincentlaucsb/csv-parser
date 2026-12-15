@@ -2,18 +2,26 @@
 
 On five million quoted records, **csv-parser finished editing and saving the
 document before rapidcsv finished loading it**, even with one parser worker.
-These are median wall times in seconds. Each column starts from a file on disk.
+These are median wall times in seconds. Each run records both times.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 1.32 | 3.16 |
-| csv-parser, 12 workers | 0.61 | 2.53 |
-| rapidcsv, 1 thread | 3.89 | 8.02 |
+| csv-parser, 1 worker | 0.99 | 2.88 |
+| csv-parser, 12 workers | 0.45 | 2.26 |
+| rapidcsv, 1 thread | 3.33 | 7.85 |
 
-![Input throughput and seconds for both editable document operations](../../../docs/assets/dataframe-roundtrip.svg)
+![Seconds to load an editable document and to complete the full round trip](../../../docs/assets/dataframe-roundtrip.svg)
+
+The bottom of each stack shows the median time until the document is
+ready to edit. The full height shows the median round trip. The upper
+segment connects those two medians. Each sample also records the actual
+time after loading, including document destruction. The blue speedup
+labels divide rapidcsv’s median round-trip time by csv-parser’s median
+for each worker count, before rounding.
 
 Both libraries load the entire document with a comma delimiter, a header
-and quoted line breaks enabled. The second workload sets `city` to
+and quoted line breaks enabled. As soon as the document constructor
+returns, the benchmark records the load time and sets `city` to
 `Newark` and `note` to `edited, "quoted"` in the first data row by column
 name. The quoted edit exercises both escaping and delimiters. The timer
 includes opening the source, loading, any edits, writing the complete
@@ -21,21 +29,22 @@ document with `CSVWriter << frame` or `Document::Save`, closing the file
 and destroying the document. It excludes process startup and verification.
 The output goes to a fresh temporary directory on the input drive.
 This measures buffered file output without a disk durability barrier.
-Throughput counts input bytes once for either workflow.
+Throughput counts input bytes once per round trip.
 
 ## Desktop measurements
 
 Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
-C++20, AVX2, csv-parser library `81822bed`, rapidcsv `e6f23a07`, Google
-Benchmark 1.8.5. One warmup and four measured passes per case, alternating
-forward and reverse order with a rotated start. Each process timed one
-iteration. The 12-worker loads processed 87 speculative chunks. Single-worker
-loads ran synchronously. [All timings and verification hashes](results/desktop.json)
+C++20 driver, AVX2, C++23 csv-parser library (local packed-row changes
+on `cfb1911`), rapidcsv `e6f23a07`, Google Benchmark 1.8.5. One warmup
+and six measured passes per case covered all six execution orders.
+Each process timed one iteration. The 12-worker loads processed 87
+speculative chunks. Single-worker loads ran synchronously.
+[All timings and verification hashes](results/desktop-split.json)
 
 The standard quoted input was 431,812,901 bytes. Outside the timer the
 runner uses Python's CSV codec to construct the edited first record. It
 includes the original header and every remaining input byte in the expected
-SHA-256. All 15 saved files, including warmups, matched that reference
+SHA-256. All 21 saved files, including warmups, matched that reference
 (431,812,885 bytes). The byte check relies on the writers preserving the
 generator's CRLF and quoting on Windows.
 
@@ -48,14 +57,18 @@ use the repository root as the working directory.
 $file = "build/benchmarks/data/bench_8col_quoted_5000000_rows_standard.csv"
 python benchmarks/scripts/generate_8col_dataset.py $file --rows 5000000 --profile quoted
 cmake -S benchmarks -B build/documents -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON -DCSV_CXX_STANDARD=20 `
+  -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON -DCSV_CXX_STANDARD=23 `
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2"
 cmake --build build/documents --target dataframe_rapidcsv_roundtrip_bench
 python benchmarks/comparisons/dataframe_roundtrip/measure_frame.py `
-  build/documents/dataframe_rapidcsv_roundtrip_bench.exe $file build/documents/desktop.json
+  build/documents/dataframe_rapidcsv_roundtrip_bench.exe $file build/documents/desktop-split.json
 ```
 
 ## Earlier measurements
+
+The [previous desktop comparison](results/desktop.json) used separate
+load-only and round-trip runs. Its load times included destruction of
+the document, so they measure a different interval.
 
 These historical runs used the older per-row writer harness. They are
 retained separately from the verified whole-document comparison.

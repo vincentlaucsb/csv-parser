@@ -65,53 +65,48 @@ namespace csv {
             class RowStorageBuilder {
             public:
                 explicit inline RowStorageBuilder(ConstColNamesPtr names, size_t source_start = 0)
-                    : names_(std::move(names)), source_start_(source_start) {}
+                {
+                    arena_.reset(names, source_start, false, 4096);
+                }
 
-                inline void begin_row(size_t expected_fields = (std::numeric_limits<size_t>::max)(), size_t bytes = 0) {
-                    const bool known_width = expected_fields != (std::numeric_limits<size_t>::max)();
-                    // Offsets are chunk-local. Rotate between rows instead of accumulating
-                    // arbitrarily large offsets when rebuilding a large table.
-                    if (!data_ || data_->quote_arena.size() >= CSV_CHUNK_SIZE_DEFAULT || data_->fields.size() >= CSV_CHUNK_SIZE_DEFAULT) {
-                        const auto page_fields = PAGE_SIZE / sizeof(RawCSVField);
-                        data_ = known_width
-                            ? std::make_shared<RawCSVData>((std::min)(page_fields, expected_fields), bytes)
-                            : std::make_shared<RawCSVData>();
-                        data_->col_names = std::const_pointer_cast<ColNames>(names_);
-                        data_->source_start = source_start_;
-                    }
-                    field_start_ = data_->fields.size();
-                    const auto fields = known_width ? expected_fields : names_->size();
-                    data_->fields.reserve_for_source_size(field_start_ + fields);
+                inline void begin_row(size_t fields) {
+                    arena_.expect(fields);
+                    count_ = 0;
                 }
 
                 inline void append_field(csv::string_view value) {
-                    const size_t offset = data_->quote_arena.append_unpublished(value);
-                    data_->fields.emplace_back(offset, value.size(), true);
+                    auto* p = arena_.prepare(count_, value.size());
+                    if (!p) { ++count_; return; }
+                    if (!value.empty()) std::memcpy(p, value.data(), value.size());
+                    arena_.commit(count_++, value.size());
                 }
 
-                inline CSVRow finish_row() const {
-                    return CSVRow(data_, 0, field_start_, data_->fields.size() - field_start_);
+                inline CSVRow finish_row(CSVError& error) {
+                    const auto record = arena_.finish(count_);
+                    if (!record) {
+                        packed_row_too_large(error);
+                        return {};
+                    }
+                    return CSVRow(arena_.owner(), 0, record, count_, 0);
                 }
 
-                static inline CSVRow make_row(const std::vector<std::string>& values, ConstColNamesPtr names) {
+                static inline CSVRow make_row(const std::vector<std::string>& values, ConstColNamesPtr names, CSVError& error) {
                     RowStorageBuilder storage(std::move(names));
-                    size_t bytes = 0;
-                    for (const auto& value : values) { bytes += value.size(); }
-                    storage.begin_row(values.size(), bytes);
+                    storage.begin_row(values.size());
                     for (const auto& value : values) { storage.append_field(csv::string_view(value)); }
-                    return storage.finish_row();
+                    return storage.finish_row(error);
                 }
 
                 template<typename FieldAt>
                 static inline std::vector<CSVRow> insert_column(
                     size_t count, ConstColNamesPtr names, size_t index,
-                    const std::string& default_value, const FieldAt& field_at
+                    const std::string& default_value, CSVError& error, const FieldAt& field_at
                 ) {
                     std::vector<CSVRow> rebuilt;
                     rebuilt.reserve(count);
                     RowStorageBuilder storage(names);
                     for (size_t row = 0; row < count; ++row) {
-                        storage.begin_row();
+                        storage.begin_row(names->size());
                         for (size_t column = 0; column < names->size(); ++column) {
                             if (column == index) { storage.append_field(csv::string_view(default_value)); }
                             else {
@@ -119,16 +114,15 @@ namespace csv {
                                 storage.append_field(csv::string_view(value));
                             }
                         }
-                        rebuilt.push_back(storage.finish_row());
+                        rebuilt.push_back(storage.finish_row(error));
+                        if (error) return {};
                     }
                     return rebuilt;
                 }
 
             private:
-                ConstColNamesPtr names_;
-                size_t source_start_;
-                RawCSVDataPtr data_;
-                size_t field_start_ = 0;
+                PackedWriter arena_;
+                size_t count_ = 0;
             };
         }
     }

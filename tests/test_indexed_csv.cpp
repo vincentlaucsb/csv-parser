@@ -150,7 +150,7 @@ TEST_CASE("Indexed CSVRows retain names, ragged widths, and storage across edits
     REQUIRE_FALSE(error);
     REQUIRE(initial.size() == 1);
     const auto first = initial.front();
-    CHECK(first.raw_str() == "first,\"two\r\nlines\"");
+    CHECK(first.raw_length() == sizeof("first,\"two\r\nlines\"") - 1);
     CHECK(first.byte_offset() == 11);
     CHECK(first.try_field("note", error).get_sv() == "two\r\nlines");
     REQUIRE_FALSE(error);
@@ -172,8 +172,8 @@ TEST_CASE("Indexed CSVRows retain names, ragged widths, and storage across edits
     REQUIRE_FALSE(error);
     CHECK(edited.size() == 3);
     CHECK(original.size() == 1);
-    CHECK(original.raw_str() == "short");
-    CHECK(edited.raw_str().empty());
+    CHECK(original.raw_length() == sizeof("short") - 1);
+    CHECK(edited.raw_length() == 0);
     CHECK(edited.byte_offset() == original.byte_offset());
 
     REQUIRE(file->try_set_cell(1, 2, "newer", error));
@@ -186,8 +186,8 @@ TEST_CASE("Indexed CSVRows retain names, ragged widths, and storage across edits
     REQUIRE(original_page.size() == 4);
     CHECK(original_page[0].empty());
     CHECK(original_page[0].get_col_names() == std::vector<std::string>{"Name", "Note"});
-    CHECK(original_page[2].raw_str() == "short");
-    CHECK(inserted.raw_str().empty());
+    CHECK(original_page[2].raw_length() == sizeof("short") - 1);
+    CHECK(inserted.raw_length() == 0);
     CHECK(inserted.byte_offset() == 0);
     file.reset();
 

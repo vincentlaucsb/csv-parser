@@ -43,9 +43,7 @@ namespace csv {
         internals::throw_error(error);
         return *this;
     }
-#endif
 
-#if CSV_EXCEPTIONS_ENABLED
     char CSVFormat::get_delim() const {
         CSVError error;
         char value = 0;

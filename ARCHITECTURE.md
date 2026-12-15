@@ -17,6 +17,7 @@ Operational/testing guidance:
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation
 
 Notes:
+- [Packed row storage](include/internal/ARCHITECTURE.md#record-ownership) describes decoded record ownership, field views and source spans.
 - [Reader queue selection](include/internal/ARCHITECTURE.md#internal-storage-and-transport) follows coordinator mode.
 - Ordinary rows and bound records share source-window scheduling, batch handoff, and the [reader input budget](AGENTS.md#threading-worker--10mb-chunks).
   The persistent coordinator parses a full window on demand. The default window size scales with the parser worker count. An explicit chunk size sets the total for the reader.
@@ -33,6 +34,8 @@ Notes:
   in include/internal/ARCHITECTURE.md and THREADSAFE_DEQUE_DESIGN.md.
 - Queue synchronization details are maintained only in THREADSAFE_DEQUE_DESIGN.md to avoid duplication.
 - Always update or remove incorrect comments.
+- Aim for about 70 characters of prose per comment line. See the
+  [comment guidelines](AGENTS.md#rules-for-comments) for formatting exceptions.
 - Public API comments should remain user-facing and avoid references to internal helper/function details.
 - Public API docs belong on declarations in `.hpp` files; keep `.cpp` comments focused on implementation notes, concurrency invariants, performance rationale, and bug history.
 - When editing a function, remove `@param` and `@return` descriptions that merely restate the function name or signature.

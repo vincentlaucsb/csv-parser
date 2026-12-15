@@ -1,5 +1,25 @@
 # Compare csv-parser versions
 
+## Import profiling in 5.0.0 and 5.10.0
+
+The [quoted CSV](../../../docs/assets/import-quoted-5.0-5.10.svg) and
+[California payroll](../../../docs/assets/import-payroll-5.0-5.10.svg)
+charts compare the same consumer across releases. It visits every
+decoded field. The [desktop archive](results/import-5.0-5.10.zip)
+contains the benchmark, reproduction commands and raw timings for
+`aa2e5237` and `0ff06f45`. Run
+`python benchmarks/internal/version_compare/plot_import.py` from the
+repository root to regenerate both charts.
+
+Each bar shows the median of eight warm-cache samples. Gains use the
+median of the eight paired throughput changes. Four pairs ran each
+version first. The harness checks every profile and verifies the ordered
+field digest in the warmup. The effective budget was 10 MB per worker.
+The 5.0.0 reader multiplies the configured size by the worker count.
+The 5.10.0 reader treats an explicit size as the total across workers.
+
+## Vehicle row counts
+
 Use Python 3.12+, Git, and CMake with a C++20 compiler on an AVX2-capable
 x86 machine. The runner builds Release binaries from local Git refs and
 working trees named with `--source LABEL=DIR`. It measures the same mmap

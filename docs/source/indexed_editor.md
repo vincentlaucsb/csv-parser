@@ -47,10 +47,11 @@ overlay. An insertion at the end of a partial index stays ahead of as-yet
 unindexed rows.
 
 `read_row()`, `read_original_row()`, and the entries in `read_rows()` and
-`read_original_rows()` return `CSVRow` values. A clean row shares its parsed storage and exposes the original
-bytes and offset through `raw_str()` and `byte_offset()`. Edited rows are owned
-value snapshots with the source offset and an empty `raw_str()`. Inserted rows
-have an empty `raw_str()` and offset zero. Keep the `CSVRow` alive while using
+`read_original_rows()` return `CSVRow` values. Clean rows report the original
+`byte_offset()` and `raw_length()`. Edited snapshots keep the source offset
+and return zero length. Inserted rows return zero for both. Saving still
+copies unchanged spans directly from the file and writes edits in the
+source dialect. Keep the `CSVRow` alive while using
 field views obtained from it. The editor can advance, evict its cache, or close
 while a caller still owns returned rows. `read_cell()` reads one field and
 applies its overlay without building a row snapshot.

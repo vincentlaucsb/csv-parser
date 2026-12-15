@@ -43,7 +43,7 @@ namespace csv {
     template<class... T> class CSVBinding;
 
     namespace internals {
-        template<typename, bool, typename, bool> class CSVRowOutput;
+        template<typename, bool> class CSVRowOutput;
         namespace parser {
             class CSVParserDriverBase;
         }
@@ -51,7 +51,7 @@ namespace csv {
             struct CSVRowFragment;
         }
 
-        namespace data_frame { struct RowViewAccessor; }
+        namespace data_frame { struct RowViewAccessor; class RowStorageBuilder; }
 
         CSV_INLINE_VARIABLE const std::string ERROR_NAN = "Not a number.";
         CSV_INLINE_VARIABLE const std::string ERROR_OVERFLOW = "Overflow error.";
@@ -505,20 +505,13 @@ namespace csv {
     class CSVRow {
     public:
         template<class...> friend class CSVBinding;
-        template<typename, bool, typename, bool> friend class internals::CSVRowOutput;
+        template<typename, bool> friend class internals::CSVRowOutput;
         friend struct internals::data_frame::RowViewAccessor;
         friend internals::parser::CSVParserDriverBase;
         friend struct internals::speculative::CSVRowFragment;
 
         CSVRow() = default;
         
-        /** Construct a CSVRow view over parsed row storage. */
-        CSVRow(internals::RawCSVDataPtr _data) : data(std::move(_data)) {}
-        CSVRow(internals::RawCSVDataPtr _data, size_t _data_start, size_t _field_bounds)
-            : data(std::move(_data)), data_start(_data_start), fields_start(_field_bounds) {}
-        CSVRow(internals::RawCSVDataPtr _data, size_t _data_start, size_t _field_bounds, size_t _row_length)
-            : data(std::move(_data)), data_start(_data_start), fields_start(_field_bounds), row_length(_row_length) {}
-
         /** Indicates whether row is empty or not */
         CONSTEXPR bool empty() const noexcept { return this->size() == 0; }
 
@@ -601,16 +594,14 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         std::unordered_map<std::string, std::string> to_unordered_map() const;
-#endif
 
         /** Convert a selected subset of columns into an unordered map. */
-#if CSV_EXCEPTIONS_ENABLED
         std::unordered_map<std::string, std::string> to_unordered_map(
             const std::vector<std::string>& subset
         ) const;
 #endif
 
-        #ifdef CSV_HAS_CXX20
+#ifdef CSV_HAS_CXX20
         /** Convert this CSVRow into a std::ranges::input_range of string_views.
          *
          *  @note Requires C++20 or later.
@@ -619,7 +610,7 @@ namespace csv {
             return std::views::iota(size_t{0}, this->size())
                 | std::views::transform([this](size_t i) { return this->get_field(i); });
         }
-        #endif
+#endif
 
         /** Convert this row into a `std::vector<std::string>`.
          *
@@ -631,14 +622,10 @@ namespace csv {
          */
         operator std::vector<std::string>() const;
 
-        /** Return a string_view of the raw bytes of this row as they appear in
-         *  the underlying parse buffer, up to (but not including) the trailing
-         *  record terminator.
-         *
-         *  @warning The view is only valid for as long as the CSVRow (and its
-         *           associated data chunk) remains alive.
+        /** Original byte count including CSV syntax and embedded line breaks,
+         *  excluding the record terminator. Synthesized rows return zero.
          */
-        csv::string_view raw_str() const noexcept;
+        size_t raw_length() const noexcept { return raw_length_; }
         ///@}
 
         /** Iterator producing short-lived CSVField values with independent lazy
@@ -702,7 +689,7 @@ namespace csv {
         private:
             internals::RawCSVDataPtr data_;
             size_t data_start_ = 0;
-            size_t fields_start_ = 0;
+            const char* fields_start_ = nullptr;
             size_t row_length_ = 0;
             difference_type index_ = 0;
         };
@@ -774,41 +761,20 @@ namespace csv {
         std::unordered_map<std::string, std::string> to_unordered_map_impl(
             const std::vector<std::string>* subset, CSVError& error) const;
 
-        /** Shared implementation for field access (handles quoting and caching). */
-        inline csv::string_view get_field_impl(size_t index, const internals::RawCSVDataPtr& _data) const {
-#if CSV_EXCEPTIONS_ENABLED
-            if (index >= this->size())
-                throw std::runtime_error(internals::CSV_ERROR_INDEX_OUT_OF_BOUNDS);
-#else
-            CSV_DEBUG_ASSERT(index < this->size());
-#endif
+        friend class CSVReader;
+        friend class internals::data_frame::RowStorageBuilder;
 
-            const size_t field_index = this->fields_start + index;
-            const auto field = _data->fields[field_index];
-            csv::string_view field_str;
-            if (field.has_realized_storage()) {
-                field_str = _data->quote_arena.view(field.start, field.length);
-            }
-            else {
-                field_str = csv::string_view(_data->data).substr(this->data_start + field.start, field.length);
-            }
+        CSVRow(const internals::RawCSVDataPtr& block, size_t start, const char* record,
+            size_t count, size_t length)
+            : data(block), data_start(start), fields_start(record),
+              row_length(static_cast<std::uint32_t>(count)), raw_length_(static_cast<std::uint32_t>(length)) {}
 
-            if (_data->has_ws_trimming) {
-                field_str = internals::get_trimmed(field_str, _data->ws_flags);
-            }
-
-            return field_str;
+        CSV_FORCE_INLINE csv::string_view get_field(size_t index) const {
+            CSV_DEBUG_ASSERT(index < size());
+            return internals::Packed::field(fields_start, row_length, index);
         }
 
-        CSVField make_field(size_t index, const internals::RawCSVDataPtr& _data) const;
-
-        /** Retrieve a string view corresponding to the specified index */
-        csv::string_view get_field(size_t index) const;
-
-        /** Iterator-safe field access using explicit data pointer 
-         *  (prevents accessing freed data when CSVRow is reassigned)
-         */
-        csv::string_view get_field_safe(size_t index, internals::RawCSVDataPtr _data) const;
+        CSVField make_field(size_t index) const;
 
         const internals::JsonConverter* get_json_converter() const {
             if (this->data.get() == nullptr) {
@@ -825,17 +791,10 @@ namespace csv {
 
         internals::RawCSVDataPtr data;
 
-        /** Byte offset where this row begins within the shared row storage. */
         size_t data_start = 0;
-
-        /** Field-list offset where this row begins. */
-        size_t fields_start = 0;
-
-        /** How many columns this row spans */
-        size_t row_length = 0;
-
-        /** Byte offset one past the last byte belonging to this row. */
-        size_t data_end = (std::numeric_limits<size_t>::max)();
+        const char* fields_start = nullptr;
+        std::uint32_t row_length = 0;
+        std::uint32_t raw_length_ = 0;
     };
 
 #ifdef _MSC_VER

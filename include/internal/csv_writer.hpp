@@ -57,9 +57,7 @@ namespace internals {
             return ret;
         }
 
-        /**
-         * Calculate the absolute value of a number
-         */
+        /** Calculate the absolute value of a number. */
         template<typename T = int>
         inline T csv_abs(T x) {
             return abs(x);
@@ -95,9 +93,7 @@ namespace internals {
             return fabsl(x);
         }
 
-        /** 
-         * Calculate the number of digits in a number
-         */
+        /** Calculate the number of digits in a number. */
         template<
             typename T,
             csv::enable_if_t<std::is_arithmetic<T>::value, int> = 0

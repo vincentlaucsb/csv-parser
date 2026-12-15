@@ -12,6 +12,8 @@
 #include <deque>
 #include <limits>
 #include <memory>
+#include <new>
+#include <utility>
 #if !defined(CSV_ENABLE_THREADS) || CSV_ENABLE_THREADS
 #include <mutex>
 #endif
@@ -315,11 +317,17 @@ namespace csv {
             lazy_shared_ptr(const lazy_shared_ptr&) = delete;
             lazy_shared_ptr& operator=(const lazy_shared_ptr&) = delete;
 
-            lazy_shared_ptr(lazy_shared_ptr&& other) noexcept : value_(std::move(other.value_)) {}
+            lazy_shared_ptr(lazy_shared_ptr&& other) noexcept {
+                *this = std::move(other);
+            }
 
             lazy_shared_ptr& operator=(lazy_shared_ptr&& other) noexcept {
                 if (this != &other) {
                     value_ = std::move(other.value_);
+#if CSV_ENABLE_THREADS
+                    reset_flag(init_once_);
+                    reset_flag(other.init_once_);
+#endif
                 }
 
                 return *this;
@@ -329,7 +337,8 @@ namespace csv {
             T& get_or_create(Factory&& factory) const {
 #if CSV_ENABLE_THREADS
                 std::call_once(init_once_, [this, &factory]() {
-                    value_ = factory();
+                    // A move may have supplied an already initialized value.
+                    if (!value_) value_ = factory();
                 });
 #else
                 if (!value_) {
@@ -346,6 +355,14 @@ namespace csv {
         private:
             mutable std::shared_ptr<T> value_ = nullptr;
 #if CSV_ENABLE_THREADS
+            // Structural edits and moves require exclusive access. A completed
+            // flag would suppress initialization after assigning an empty cache.
+            // std::once_flag cannot be assigned, so rebuild it in place.
+            static void reset_flag(std::once_flag& flag) noexcept {
+                flag.~once_flag();
+                ::new (static_cast<void*>(&flag)) std::once_flag();
+            }
+
             mutable std::once_flag init_once_;
 #endif
         };

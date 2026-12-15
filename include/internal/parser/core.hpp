@@ -178,23 +178,33 @@ namespace csv {
     using RowCollection = internals::ThreadSafeDeque<CSVRow>;
 
     namespace internals {
-        /** Default parse policy hook.
-         *
-         *  The permissive policy intentionally does nothing. Calls are direct
-         *  template calls that optimize away in the default parser, leaving a
-         *  zero-cost extension point for future validation policies.
-         */
-        struct PermissiveParsePolicy {
-            void begin_chunk(const RawCSVDataPtr&) noexcept {}
-            void push_field(const RawCSVField&) noexcept {}
-            void end_row(const CSVRow&) noexcept {}
-        };
-
         inline size_t compact_doubled_quotes(
             csv::string_view field,
             char* out,
             const ParseFlagMap& parse_flags
         ) noexcept {
+#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+            const size_t n = field.size();
+            if (n >= 16 && n <= 64 && parse_flags['"' + CHAR_OFFSET] == ParseFlags::QUOTE) {
+                const char* src = field.data();
+                const auto quotes = field_quote_mask(src, n);
+                std::uint64_t pairs = quotes & (quotes >> 1);
+                size_t read = 0, used = 0;
+                while (pairs) {
+                    const auto low = static_cast<std::uint32_t>(pairs);
+                    const unsigned pos = low ? first_mask_bit(low)
+                        : 32 + first_mask_bit(static_cast<std::uint32_t>(pairs >> 32));
+                    const size_t bytes = pos + 1 - read;
+                    std::memcpy(out + used, src + read, bytes);
+                    used += bytes;
+                    read = pos + 2;
+                    // Never pair the second quote again in a longer run.
+                    pairs &= ~(std::uint64_t(3) << pos);
+                }
+                if (read < n) std::memcpy(out + used, src + read, n - read);
+                return used + (n - read);
+            }
+#endif
             size_t length = 0;
             size_t i = 0;
             while (i < field.size()) {
@@ -230,77 +240,65 @@ namespace csv {
         }
 
         /** Store the completed fields in chunk-owned storage, then publish a CSVRow view. */
-        template<typename RowSink, bool EagerClassify, typename ParsePolicy, bool CompactStorage = false>
+        template<typename RowSink, bool EagerClassify>
         class CSVRowOutput {
         public:
             using Sink = RowSink;
 
             void set_output(Sink& output) noexcept { output_ = &output; }
             Sink& output() noexcept { return *output_; }
-            void release_chunk() noexcept { data_.reset(); }
-
-            void begin_chunk(
-                csv::string_view bytes,
-                std::shared_ptr<void> owner,
-                size_t source_start,
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags,
-                bool has_ws_trimming,
-                const ColNamesPtr& col_names
-            ) {
-                IF_CONSTEXPR (CompactStorage) {
-                    data_ = std::make_shared<RawCSVData>(PAGE_SIZE / sizeof(RawCSVField), bytes.size());
-                } else {
-                    data_ = std::make_shared<RawCSVData>(bytes.size());
-                }
-                data_->parse_flags = parse_flags;
-                data_->ws_flags = ws_flags;
-                data_->has_ws_trimming = has_ws_trimming;
-                data_->col_names = col_names;
-                data_->_data = std::move(owner);
-                data_->data = bytes;
-                data_->source_start = source_start;
-                data_->fields.reserve_for_source_size(bytes.size());
-                IF_CONSTEXPR (EagerClassify) {
-                    data_->field_scalars.reserve_for_source_size(bytes.size());
-                }
-                policy_.begin_chunk(data_);
+            const RawCSVDataPtr& block() const noexcept { return arena_.owner(); }
+            void release_chunk() noexcept {
+                arena_.release();
+                input_ = {};
+                owner_.reset();
             }
 
-            void push_field(size_t row_start, size_t, size_t field_start, size_t length, bool doubled_quote) {
-                if (doubled_quote) {
-                    // Allocate the original length as an upper bound, then compact doubled
-                    // quotes in one pass. Wasting a byte per escaped quote pair is cheaper
-                    // than scanning quote-heavy fields twice in the parser hot path.
-                    const auto field = csv::string_view(data_->data).substr(row_start + field_start, length);
-                    const auto allocation = data_->quote_arena.allocate_contiguous(length);
-                    length = compact_doubled_quotes(field, allocation.data, data_->parse_flags);
-                    field_start = allocation.offset;
-                }
-                auto& fields = data_->fields;
-                fields.emplace_back(field_start, length, doubled_quote);
-                const auto& stored = fields[fields.size() - 1];
-                IF_CONSTEXPR (EagerClassify) {
-                    const auto text = doubled_quote
-                        ? data_->quote_arena.view(stored.start, stored.length)
-                        : csv::string_view(data_->data).substr(row_start + stored.start, stored.length);
-                    data_->field_scalars.emplace_back(classify_field_scalar(
-                        data_->has_ws_trimming ? get_trimmed(text, data_->ws_flags) : text));
-                }
-                policy_.push_field(stored);
+            void begin_chunk(csv::string_view bytes, std::shared_ptr<void> owner, size_t source_start,
+                    const ParseFlagMap& flags, const WhitespaceMap& whitespace, bool trim,
+                    const ColNamesPtr& names) {
+                input_ = bytes;
+                owner_ = std::move(owner);
+                flags_ = &flags;
+                trim_ = trim ? &whitespace : nullptr;
+                arena_.reset(names, source_start, EagerClassify, bytes.size());
             }
 
-            void end_row(size_t row_start, size_t raw_end, size_t field_count) {
-                CSVRow row(data_, row_start, data_->fields.size() - field_count, field_count);
-                row.data_end = raw_end;
-                policy_.end_row(row);
+            CSV_FORCE_INLINE void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
+                csv::string_view value(input_.data() + row_start + start, length);
+                if (trim_) value = get_trimmed(value, *trim_);
+                char* out = arena_.prepare(column, value.size());
+                if (!out) return;
+                size_t n = value.size();
+                if (doubled) n = compact_doubled_quotes(value, out, *flags_);
+                else if (n) std::memcpy(out, value.data(), n);
+                arena_.commit(column, n);
+            }
+
+            CSV_FORCE_INLINE void end_row(size_t start, size_t raw_end, size_t width) {
+                auto record = arena_.finish(width);
+                if (!record) {
+                    if (output_) csv_push_row(*output_, CSVRow{});
+                    return;
+                }
+                const auto& block = arena_.owner();
+                IF_CONSTEXPR (EagerClassify) {
+                    auto& sidecar = block->field_scalars;
+                    Packed::store(record - 4, static_cast<uint32_t>(sidecar.size()));
+                    for (size_t i = 0; i < width; ++i)
+                        sidecar.emplace_back(classify_field_scalar(Packed::field(record, width, i)));
+                }
+                CSVRow row(block, start, record, width, raw_end - start);
                 if (output_) csv_push_row(*output_, std::move(row));
             }
 
         private:
             Sink* output_ = nullptr;
-            RawCSVDataPtr data_;
-            ParsePolicy policy_;
+            PackedWriter arena_;
+            std::shared_ptr<void> owner_;
+            csv::string_view input_;
+            const ParseFlagMap* flags_ = nullptr;
+            const WhitespaceMap* trim_ = nullptr;
         };
 
         /** Shared byte scanner, with synchronous field and record hooks on its output policy.
@@ -477,21 +475,6 @@ namespace csv {
             }
 
         protected:
-            void set_col_names(const ColNamesPtr& col_names) {
-                this->col_names_ = col_names;
-            }
-
-            void set_whitespace_flags(const WhitespaceMap& ws_flags) {
-                this->ws_flags_ = ws_flags;
-                this->has_ws_trimming_ = std::any_of(ws_flags.begin(), ws_flags.end(), [](bool b) { return b; });
-            }
-
-            void set_parse_flags(const ParseFlagMap& parse_flags) {
-                this->parse_flags_ = parse_flags;
-                const char d = internals::infer_delimiter(parse_flags);
-                this->simd_sentinels_ = SentinelVecs(d, internals::infer_quote_char(parse_flags, d));
-            }
-
             void set_parse_flags(const ParseFlagMap& parse_flags, char delimiter, char quote_char) {
                 this->parse_flags_ = parse_flags;
                 this->simd_sentinels_ = SentinelVecs(delimiter, quote_char);
@@ -807,7 +790,7 @@ namespace csv {
             }
         };
 
-        template<typename Sink = RowCollection, bool EagerClassify = false, typename ParsePolicy = PermissiveParsePolicy>
-        using CSVParserCore = CSVScanner<CSVRowOutput<Sink, EagerClassify, ParsePolicy>>;
+        template<typename Sink = RowCollection, bool EagerClassify = false>
+        using CSVParserCore = CSVScanner<CSVRowOutput<Sink, EagerClassify>>;
     }
 }

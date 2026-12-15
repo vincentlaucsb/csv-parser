@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core.hpp"
+#include "../memory/quote_arena.hpp"
 
 namespace csv {
     namespace internals {
@@ -76,7 +77,7 @@ namespace csv {
                 struct Decoded {
                     Decoded(const std::shared_ptr<void>& input, size_t size) : source(input), quotes(size) {}
                     std::shared_ptr<void> source;
-                    RawCSVQuoteArena quotes;
+                    memory::RawCSVQuoteArena quotes;
                 };
 
                 char* decode_buffer(size_t length) {
@@ -85,7 +86,7 @@ namespace csv {
                         return unescaped_.data();
                     }
                     if (!decoded_) decoded_ = std::make_shared<Decoded>(source_, bytes_.size());
-                    return decoded_->quotes.allocate_contiguous(length).data;
+                    return decoded_->quotes.allocate_contiguous(length);
                 }
 
                 void begin_row() {

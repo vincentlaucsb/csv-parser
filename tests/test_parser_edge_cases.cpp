@@ -99,7 +99,7 @@ TEST_CASE("Ordinary field runs stop at the next separator or EOF",
         CSVRow row;
         REQUIRE(reader.read_row(row));
         CHECK(row.byte_offset() == 0);
-        CHECK(row.raw_str() == raw);
+        CHECK(row.raw_length() == raw.size());
         REQUIRE(row.size() == 4);
         CHECK(row[0].get_sv().size() == static_cast<size_t>(length));
         CHECK(row[0].get_sv() == first);
@@ -109,7 +109,7 @@ TEST_CASE("Ordinary field runs stop at the next separator or EOF",
         if (!short_input) {
             REQUIRE(reader.read_row(row));
             CHECK(row.byte_offset() == raw.size() + 2);
-            CHECK(row.raw_str() == last);
+            CHECK(row.raw_length() == last.size());
             REQUIRE(row.size() == 4);
             CHECK(row[0] == "c");
             CHECK(row[1] == (quoted ? "d~e\nf" : "\""));

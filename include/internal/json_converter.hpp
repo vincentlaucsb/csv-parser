@@ -5,7 +5,6 @@
 #pragma once
 
 #include <cstring>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -156,7 +155,6 @@ namespace csv {
 
         class JsonConverter {
         public:
-            JsonConverter() = default;
             explicit JsonConverter(const std::vector<std::string>& column_names)
                 : column_names_(column_names) {
                 escaped_object_keys_.reserve(column_names_.size());
@@ -193,26 +191,6 @@ namespace csv {
                 return subset.empty() ? row_to_json_array_all(field_count, field_at)
                     : row_to_json_array_subset(field_count, field_at, subset, error);
             }
-
-#if CSV_EXCEPTIONS_ENABLED
-            template<typename FieldAt>
-            std::string row_to_json(size_t field_count, FieldAt field_at,
-                const std::vector<std::string>& subset) const {
-                CSVError error;
-                auto out = try_row_to_json(field_count, field_at, subset, error);
-                throw_error(error);
-                return out;
-            }
-
-            template<typename FieldAt>
-            std::string row_to_json_array(size_t field_count, FieldAt field_at,
-                const std::vector<std::string>& subset) const {
-                CSVError error;
-                auto out = try_row_to_json_array(field_count, field_at, subset, error);
-                throw_error(error);
-                return out;
-            }
-#endif
 
         private:
             template<typename FieldAt>

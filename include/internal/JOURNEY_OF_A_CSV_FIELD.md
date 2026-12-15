@@ -9,18 +9,16 @@ have changed shape.
 
 ## The Short Version
 
-A CSV field is usually not copied while parsing.
+Ordinary rows own decoded bytes. Bound reads can skip unselected fields.
 
 1. A source adapter (`MmapParser` or `StreamParser`) provides a byte window.
 2. `CSVParseOrchestrator` strips a leading UTF-8 BOM from the first window
    (rejecting UTF-16/UTF-32), then chooses serial parsing or speculative
    parallel parsing.
-3. `CSVParserCore` walks bytes and records field boundaries in `RawCSVFieldList`.
-4. `CSVRow` stores a shared pointer to `RawCSVData`.
-5. `CSVRow` slices either the original bytes or parser-realized quoted-field
-   storage when the user asks for a field.
-6. `CSVField` performs scalar classification/conversion only when the user asks
-   for it.
+3. The scanner reports field boundaries to the row output policy.
+4. The writer copies trimmed values into the payload and decodes quote pairs.
+5. A `CSVRow` retains the block containing the completed record.
+6. Field access borrows a byte range. Classification is lazy by default.
 
 Speculative parsing changes how rows become safe to release. It does not change
 the public `CSVRow` / `CSVField` ownership model.
@@ -36,8 +34,7 @@ There are two source paths:
 - `MmapParser`
   - Used by the filename constructor on native builds.
   - Maps source windows and tracks file offsets.
-  - Keeps mmap ownership alive through `RawCSVData` so `CSVRow` field slices do
-    not dangle.
+  - Keeps a mapping available while scanning and diagnosing queued rows.
 
 - `StreamParser`
   - Used by `std::istream` constructors and by the filename constructor on
@@ -89,22 +86,11 @@ CSVReader
 - field boundary recording
 - row emission
 
-For each field, the parser records chunk-local metadata instead of building a
-general `std::string` per value:
-
-```text
-RawCSVField {
-  start,
-  length,
-  is_realized
-}
-```
-
-The `start` and `length` point into `RawCSVData::data`, which views the
-immutable backing source window. For fields that contain doubled quotes, the
-parser writes the unescaped bytes into `RawCSVData::quote_arena` and sets
-`is_realized`; for those fields, `start` and `length` refer to the arena instead.
-Fields without doubled quotes keep using the raw backing bytes.
+For example, the record `a,,"b""c"` has width three. Its offset table is
+`[0, 1, 1, 4]` and its payload is `ab"c`. Index one is empty. Index two
+covers three bytes starting at payload offset one. The scanner already
+knows the source span, so the row can report its original byte length
+even though decoding removed punctuation.
 
 ## Speculative Parallel Path
 
@@ -219,7 +205,7 @@ CSVReader consumer APIs
 Important ownership detail: each speculative chunk carries an `owner` shared
 pointer for the bytes it parsed. When the validator repairs by concatenating
 fragments, the repaired bytes receive their own owner. Either way, released
-`CSVRow` objects keep their backing bytes alive through `RawCSVData`.
+`CSVRow` objects retain only their decoded output blocks and shared metadata.
 
 ## Split Rows and Fragments
 
@@ -260,46 +246,21 @@ contract.
 
 ## From CSVRow to CSVField
 
-`CSVRow` is a lightweight view over shared `RawCSVData`.
-
-When the user asks for a field:
-
-```cpp
-auto field = row["name"];
-auto value = field.get<std::string>();
-```
-
-the row looks up the field metadata, slices either `RawCSVData::data` or
-`RawCSVData::quote_arena`, applies trim if configured, and returns a `CSVField`.
-
-`CSVRow` / `CSVField` split the remaining work this way:
-
-- Unquoted, untrimmed fields can remain a `string_view`.
-- Fields containing doubled quotes were already unescaped into
-  `RawCSVData::quote_arena` by `CSVParserCore`.
-- Trimmed fields apply trim behavior when `CSVRow` creates the field view.
-- Scalar classification and typed conversions happen in `CSVField::type()`,
-  `get<T>()`, and `try_get<T>()`.
-
-This keeps parser throughput focused on boundary detection instead of string
-construction.
+A `CSVRow` shares ownership of a block. The two offsets for a field
+locate its decoded text even when it contains NUL bytes. A `CSVField`
+borrows that text and caches its own conversions. A field iterator retains
+the block, so it still works after reassignment of the original row.
 
 ## Where Copies Happen
 
-Expected copies:
-
-- Stream sources copy bytes into owned windows.
-- `CSVField::get<std::string>()` returns an owning string.
-- Fields containing doubled quotes are copied once by the parser into
-  `RawCSVData::quote_arena`.
-- Some repair paths concatenate row fragments when speculation was wrong or a
-  row spans chunks.
-
-Expected non-copies:
-
-- Mmap source bytes are viewed, not copied, during normal parsing.
-- `CSVRow` copies are cheap shared ownership transfers.
-- Field metadata records offsets and lengths, not strings.
+- A stream fills an input buffer. The file path maps a window.
+- Both paths write ordinary fields into a packed payload. Only an unfinished
+  record may need relocation when its width or size exceeds an estimate.
+- Repair may concatenate split source fragments.
+- Copying a row shares a block. Getting a string view borrows its bytes.
+  Asking for `std::string` copies them.
+- Bound string views can borrow input directly or retain a separate buffer
+  for escaped fields. They have a different lifetime contract.
 
 ## Common Bug Sites
 
@@ -312,8 +273,8 @@ Check these first when field data looks wrong:
 - Wrong speculative initial quote state.
 - Validator repair path and fragment concatenation.
 - `RawCSVData` backing ownership lifetime.
-- Parser-realized doubled-quote storage in `RawCSVData::quote_arena`.
-- Trim behavior in `CSVRow`.
+- Quote compaction and payload offsets in the packed writer.
+- Trim behavior at field materialization.
 - Lazy scalar classification/conversion behavior in `CSVField`.
 - Runtime `CSVFormat::threading(false)` path, which should change scheduling
   only, not row contents.

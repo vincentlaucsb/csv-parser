@@ -1,5 +1,5 @@
 /** @file
- *  @brief Contiguous storage for decoded fields and synthesized rows.
+ *  @brief Contiguous storage for decoded bound-column views.
  */
 
 #pragma once
@@ -8,7 +8,6 @@
 #include <cassert>
 #include <memory>
 #include <new>
-#include <utility>
 
 #include "../common.hpp"
 
@@ -17,43 +16,20 @@ namespace csv {
         namespace memory {
             class RawCSVQuoteArena {
             public:
-                struct Allocation {
-                    size_t offset;
-                    char* data;
-                };
-
-                explicit RawCSVQuoteArena(size_t capacity = 0) : capacity_(capacity) {}
+                explicit RawCSVQuoteArena(size_t capacity) : capacity_(capacity) {}
 
                 size_t size() const noexcept { return used_; }
 
                 // A scanner consumes disjoint fields from one immutable slice.
                 // Even before compaction their lengths sum to at most its size.
                 // Allocate once on the first escape, before publishing its row.
-                CSV_FORCE_INLINE Allocation allocate_contiguous(size_t length) {
+                // Only the producer accesses used_. Readers retain the returned
+                // pointers into completed ranges until the arena is destroyed.
+                CSV_FORCE_INLINE char* allocate_contiguous(size_t length) {
                     assert(used_ <= capacity_ && length <= capacity_ - used_);
                     if (used_ + length > committed_) commit(used_ + length);
-                    const auto start = used_;
+                    char* start = bytes_.get() + used_;
                     used_ += length;
-                    return { start, bytes_.get() + start };
-                }
-
-                // Only the producer accesses used_. Published rows read the
-                // immutable base pointer and their own completed byte ranges.
-                CSV_FORCE_INLINE csv::string_view view(size_t start, size_t length) const noexcept {
-                    return length ? csv::string_view(bytes_.get() + start, length) : csv::string_view();
-                }
-
-                // Synthesized DataFrame rows hold offsets only until the builder
-                // returns. Never grow storage that a scanner or reader can see.
-                size_t append_unpublished(csv::string_view value) {
-                    const size_t start = used_;
-                    if (value.empty()) return start;
-                    if (value.size() > capacity_ - start) {
-                        RawCSVQuoteArena larger((std::max)(start + value.size(), capacity_ * 2));
-                        if (start) std::copy_n(bytes_.get(), start, larger.allocate_contiguous(start).data);
-                        *this = std::move(larger);
-                    }
-                    std::copy(value.begin(), value.end(), allocate_contiguous(value.size()).data);
                     return start;
                 }
 
