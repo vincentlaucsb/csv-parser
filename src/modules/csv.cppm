@@ -38,15 +38,24 @@ export namespace csv {
     using csv::try_parse;
     using csv::try_parse_unsafe;
 
+    #ifdef CSV_HAS_REFLECTION
+    using csv::Rename;
+    using csv::Transient;
+    using csv::Reflectable;
+    using csv::rename;
+    #endif
+
     #if CSV_EXCEPTIONS_ENABLED
     using csv::chunk_parallel_apply;
     using csv::csv_data_types;
+    using csv::deserialize;
     using csv::get_col_names;
     using csv::get_col_pos;
     using csv::get_file_info;
     using csv::parse;
     using csv::parse_no_header;
     using csv::parse_unsafe;
+    using csv::serialize;
 
     using csv::operator""_csv;
     using csv::operator""_csv_no_header;

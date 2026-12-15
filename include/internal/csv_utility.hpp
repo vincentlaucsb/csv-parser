@@ -86,6 +86,28 @@ namespace csv {
         return parse(in, format);
     }
 
+    /** Parse a CSV string and build a vector of `Record` in one call.
+     *
+     *  The counterpart to parse() for typed reads: it parses `in` and drains the
+     *  reader into `Record` values. `Record` may be mapped by a
+     *  csv::record_traits specialization, by reflection (with optional
+     *  [[=csv::Rename]] / [[=csv::Transient]] / [[=csv::Reflectable]]
+     *  annotations), or by a `static Record from_csv_row(const CSVRow&)` factory.
+     *
+     *  @par Example
+     *  @code
+     *  struct Trade { std::string symbol; int quantity; };
+     *  auto trades = csv::deserialize<Trade>("symbol,quantity\nGLD,12\n");
+     *  @endcode
+     */
+    template<class Record>
+    inline std::vector<Record> deserialize(
+        csv::string_view in, const CSVFormat& format = CSVFormat::guess_csv()
+    ) {
+        CSVReader reader = parse(in, format);
+        return static_cast<std::vector<Record>>(reader);
+    }
+
     /** Parse a RFC 4180 CSV string.
      *
      *  String literals have static storage duration, so the zero-copy path is
