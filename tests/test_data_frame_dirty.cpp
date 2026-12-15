@@ -740,3 +740,38 @@ TEST_CASE("Checked DataFrame operations validate retained short rows", "[explici
         validate(*reader);
     }
 }
+
+TEST_CASE("DataFrame JSON cache follows the visible schema after edits and moves",
+    "[explicit_errors][data_frame][json_cache]") {
+    CSVError error;
+    DataFrame<> frame;
+    REQUIRE(frame.try_append_column("id", error));
+    REQUIRE(frame.try_append_column("name", error));
+    REQUIRE(frame.try_insert_row(0, {"17", "Ada"}, error));
+
+    // Prime the converter before changing the schema. Every structural
+    // mutation invalidates row proxies as well as cached column names.
+    REQUIRE(frame.try_at(0, error).try_to_json({}, error) == R"({"id":17,"name":"Ada"})");
+
+    SECTION("Append and erase reinitialize the cache on successive reads") {
+        REQUIRE(frame.try_append_column("city", "Paris", error));
+        REQUIRE(frame.try_at(0, error).try_to_json_array({"city", "id"}, error) == R"(["Paris",17])");
+        REQUIRE(frame.try_column_view("id", error).try_erase(error));
+        REQUIRE(frame.try_at(0, error).try_to_json({}, error) == R"({"name":"Ada","city":"Paris"})");
+        CHECK(frame.try_at(0, error).try_to_json_array({"city", "name"}, error) == R"(["Paris","Ada"])");
+    }
+
+    SECTION("Move assignment replaces a primed destination") {
+        DataFrame<> source;
+        REQUIRE(source.try_append_column("code", error));
+        REQUIRE(source.try_insert_row(0, {"42"}, error));
+        if (GENERATE(false, true)) {
+            REQUIRE(source.try_at(0, error).try_to_json({}, error) == R"({"code":42})");
+        }
+        frame = std::move(source);
+        REQUIRE(frame.try_at(0, error).try_to_json({}, error) == R"({"code":42})");
+        REQUIRE(frame.try_append_column("count", "5", error));
+        CHECK(frame.try_at(0, error).try_to_json({}, error) == R"({"code":42,"count":5})");
+    }
+    CHECK_FALSE(error);
+}
