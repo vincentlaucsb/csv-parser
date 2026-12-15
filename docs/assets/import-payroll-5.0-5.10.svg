@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 530" width="1000" height="530" role="img" aria-labelledby="title desc"><title id="title">California payroll · CSV Parser 5.0.0 vs 5.10.0</title><desc id="desc">1 worker(s), 338.2 to 448.9 MB/s, paired gain 29.2%, peak working set 50.3 to 27.0 MiB. 4 worker(s), 627.5 to 817.0 MB/s, paired gain 31.1%, peak working set 132.0 to 92.0 MiB. 12 worker(s), 784.6 to 1061.5 MB/s, paired gain 39.4%, peak working set 171.3 to 163.4 MiB.</desc>
+<style>
+text {font-family:"Segoe UI",Arial,sans-serif; fill:#12263e; font-variant-numeric:tabular-nums}
+.bold {font-weight:700} .muted {fill:#49607a} .accent {fill:#006552;font-weight:700}
+.paper {fill:#fff} .rule {stroke:#dbe4ed} .old {fill:#8a9db2} .new {fill:#007b68}
+@media (prefers-color-scheme:dark) {
+  text {fill:#eff6ff} .muted {fill:#bdd0e2} .accent {fill:#66e3c2}
+  .paper {fill:#0f1b2a} .rule {stroke:#344559} .old {fill:#8396b0} .new {fill:#33c5a5}
+}
+</style>
+<rect class="paper" width="1000" height="530" rx="14"/>
+<text x="30" y="32" font-size="15" class="accent" text-anchor="start">CSV PARSER    /    IMPORT PROFILING</text>
+<text x="30" y="74" font-size="34" class="bold" text-anchor="start">California payroll</text>
+<text x="30" y="103" font-size="18" class="muted" text-anchor="start">246,497 rows  ·  28 columns  ·  73.6 MB  ·  2015 state payroll</text>
+<text x="970" y="60" font-size="42" class="accent" text-anchor="end">+39.4%</text>
+<text x="970" y="98" font-size="18" class="muted" text-anchor="end">throughput with 12 workers</text>
+<rect x="30" y="128" width="23.00" height="17" rx="3" class="old"/>
+<text x="62" y="143" font-size="18" class="bold" text-anchor="start">v5.0.0</text>
+<rect x="152" y="128" width="23.00" height="17" rx="3" class="new"/>
+<text x="184" y="143" font-size="18" class="bold" text-anchor="start">v5.10.0</text>
+<text x="970" y="143" font-size="17" class="bold" text-anchor="end">v5.10.0 won 24 of 24 paired runs</text>
+<path d="M30 164H970" class="rule"/>
+<path d="M30 284H970" class="rule"/>
+<path d="M30 367H970" class="rule"/>
+<path d="M30 450H970" class="rule"/>
+<text x="31" y="197" font-size="18" class="bold" text-anchor="start">Workers</text>
+<text x="140" y="197" font-size="19" class="bold" text-anchor="start">Throughput</text>
+<text x="259" y="197" font-size="16" class="muted" text-anchor="start">MB/s · higher is better</text>
+<text x="565" y="197" font-size="18" class="bold" text-anchor="end">Gain</text>
+<text x="613" y="197" font-size="19" class="bold" text-anchor="start">Peak working set</text>
+<text x="970" y="197" font-size="16" class="muted" text-anchor="end">MiB · lower is better</text>
+<path d="M589 182V435" class="rule"/>
+<text x="67" y="249" font-size="24" class="bold" text-anchor="middle">1</text>
+<text x="565" y="248" font-size="20" class="accent" text-anchor="end">+29.2%</text>
+<rect x="140" y="221" width="80.29" height="17" rx="3" class="old"/>
+<text x="230" y="235" font-size="17" class="muted" text-anchor="start">338.2</text>
+<rect x="140" y="247" width="106.58" height="17" rx="3" class="new"/>
+<text x="257" y="261" font-size="17" class="bold" text-anchor="start">448.9</text>
+<rect x="613" y="221" width="82.21" height="17" rx="3" class="old"/>
+<text x="705" y="235" font-size="17" class="muted" text-anchor="start">50.3</text>
+<rect x="613" y="247" width="44.14" height="17" rx="3" class="new"/>
+<text x="667" y="261" font-size="17" class="bold" text-anchor="start">27.0</text>
+<text x="67" y="332" font-size="24" class="bold" text-anchor="middle">4</text>
+<text x="565" y="331" font-size="20" class="accent" text-anchor="end">+31.1%</text>
+<rect x="140" y="304" width="148.97" height="17" rx="3" class="old"/>
+<text x="299" y="318" font-size="17" class="muted" text-anchor="start">627.5</text>
+<rect x="140" y="330" width="193.94" height="17" rx="3" class="new"/>
+<text x="344" y="344" font-size="17" class="bold" text-anchor="start">817.0</text>
+<rect x="613" y="304" width="215.78" height="17" rx="3" class="old"/>
+<text x="839" y="318" font-size="17" class="muted" text-anchor="start">132.0</text>
+<rect x="613" y="330" width="150.33" height="17" rx="3" class="new"/>
+<text x="773" y="344" font-size="17" class="bold" text-anchor="start">92.0</text>
+<text x="67" y="415" font-size="24" class="bold" text-anchor="middle">12</text>
+<text x="565" y="414" font-size="20" class="accent" text-anchor="end">+39.4%</text>
+<rect x="140" y="387" width="186.25" height="17" rx="3" class="old"/>
+<text x="336" y="401" font-size="17" class="muted" text-anchor="start">784.6</text>
+<rect x="140" y="413" width="252.00" height="17" rx="3" class="new"/>
+<text x="402" y="427" font-size="17" class="bold" text-anchor="start">1,061.5</text>
+<rect x="613" y="387" width="280.00" height="17" rx="3" class="old"/>
+<text x="903" y="401" font-size="17" class="muted" text-anchor="start">171.3</text>
+<rect x="613" y="413" width="267.15" height="17" rx="3" class="new"/>
+<text x="890" y="427" font-size="17" class="bold" text-anchor="start">163.4</text>
+<text x="30" y="481" font-size="16" class="muted" text-anchor="start">Medians of 8 runs per version and worker count. Gain is the median of paired throughput changes.</text>
+<text x="30" y="508" font-size="16" class="muted" text-anchor="start">Windows 11  ·  Core i5-12400  ·  MSVC 19.51  ·  C++23 Release  ·  AVX2  ·  mmap  ·  warm cache</text>
+</svg>
