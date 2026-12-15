@@ -964,3 +964,105 @@ TEST_CASE("Checked writers reject failed and borrowed close operations", "[expli
     }
 #endif
 }
+
+// ---- Typed record serialization: the inverse of csv::deserialize ----
+
+#if CSV_EXCEPTIONS_ENABLED
+namespace {
+    struct WriteTrade {
+        std::string symbol;
+        int quantity;
+    };
+
+    // Factory record: owns its field production and supplies a static header.
+    struct WriteWrapped {
+        std::string name;
+        int score;
+
+        std::vector<std::string> to_csv_fields() const {
+            return { name, csv::internals::to_string(score) };
+        }
+        static std::vector<std::string> csv_header() { return { "name", "score" }; }
+    };
+}
+
+template<>
+struct csv::record_traits<WriteTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("ticker", &WriteTrade::symbol),
+            csv::column("quantity", &WriteTrade::quantity));
+    }
+};
+
+TEST_CASE("serialize writes record_traits records with a header", "[serialize]") {
+    std::vector<WriteTrade> trades{ {"GLD", 12}, {"SLV", 30} };
+    //! [Serialize example]
+    const std::string csv = csv::serialize<WriteTrade>(trades);
+    //! [Serialize example]
+    REQUIRE(csv == "ticker,quantity\nGLD,12\nSLV,30\n");
+}
+
+TEST_CASE("serialize can omit the header row", "[serialize]") {
+    std::vector<WriteTrade> trades{ {"GLD", 12} };
+    REQUIRE(csv::serialize<WriteTrade>(trades, /*write_header=*/false) == "GLD,12\n");
+}
+
+TEST_CASE("serialize writes factory records via to_csv_fields and csv_header", "[serialize]") {
+    std::vector<WriteWrapped> rows{ {"alice", 1}, {"bob", 2} };
+    REQUIRE(csv::serialize<WriteWrapped>(rows) == "name,score\nalice,1\nbob,2\n");
+}
+
+TEST_CASE("serialize round-trips with deserialize", "[serialize][deserialize]") {
+    std::vector<WriteTrade> original{ {"GLD", 12}, {"SLV", 30}, {"GC", 7} };
+    const std::string document = csv::serialize<WriteTrade>(original);
+    auto restored = csv::deserialize<WriteTrade>(document);
+    REQUIRE(restored.size() == original.size());
+    for (size_t i = 0; i < original.size(); ++i) {
+        CHECK(restored[i].symbol == original[i].symbol);
+        CHECK(restored[i].quantity == original[i].quantity);
+    }
+}
+
+#ifdef CSV_HAS_REFLECTION
+namespace {
+    struct WriteReflected {
+        [[=csv::Rename("ticker")]] std::string symbol;
+        int quantity;
+        [[=csv::Transient]] std::string scratch = "ignored";
+    };
+}
+
+TEST_CASE("serialize honors Rename and Transient on reflected records", "[serialize][reflection]") {
+    std::vector<WriteReflected> rows{ {"GLD", 12, "x"}, {"SLV", 30, "y"} };
+    // symbol serializes under its renamed header; scratch is omitted entirely.
+    REQUIRE(csv::serialize<WriteReflected>(rows) == "ticker,quantity\nGLD,12\nSLV,30\n");
+}
+
+namespace {
+    // A record with a private field and no opt-in: must not be serialized by default.
+    class PrivateWrite {
+        std::string symbol_;
+        int quantity_ = 0;
+    public:
+        PrivateWrite() = default;
+        PrivateWrite(std::string symbol, int quantity)
+            : symbol_(std::move(symbol)), quantity_(quantity) {}
+    };
+}
+
+TEST_CASE("serialize writes public members only by default", "[serialize][reflection]") {
+    // Changing a private/internal field must not silently alter serialization.
+    static_assert(!csv::internals::supports_record_write<PrivateWrite>(),
+        "A private-field record must not be serializable by default.");
+    static_assert(csv::internals::supports_record_write<PrivateWrite, /*ForcePrivate=*/true>(),
+        "ForcePrivate=true opts a private-field record into serialization.");
+}
+
+TEST_CASE("serialize with ForcePrivate serializes private members", "[serialize][reflection]") {
+    std::vector<PrivateWrite> rows{ {"GLD", 12}, {"SLV", 30} };
+    const std::string out = csv::serialize<PrivateWrite, /*ForcePrivate=*/true>(rows);
+    REQUIRE(out == "symbol_,quantity_\nGLD,12\nSLV,30\n");
+}
+#endif
+#endif
