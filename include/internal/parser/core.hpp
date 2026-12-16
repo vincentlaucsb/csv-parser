@@ -271,6 +271,12 @@ namespace csv {
                 if (!out) return;
                 size_t n = value.size();
                 if (doubled) n = compact_doubled_quotes(value, out, *flags_);
+                else if (n <= 32 && arena_.room(out) >= 32
+                    && static_cast<size_t>(input_.data() + input_.size() - value.data()) >= 32) {
+                    // A fixed-size copy avoids a library call for short fields.
+                    // Both buffers hold 32 bytes here; only n bytes are committed.
+                    std::memcpy(out, value.data(), 32);
+                }
                 else if (n) std::memcpy(out, value.data(), n);
                 arena_.commit(column, n);
             }
