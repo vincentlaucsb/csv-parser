@@ -39,4 +39,4 @@ jobs:
         RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
       run: |
         gh release upload "$RELEASE_TAG" release-assets/csv.hpp \
-          release-assets/csv.hpp.sha256 release-assets/csv.hpp.stitching.json --clobber
+          release-assets/csv.hpp.sha256 --clobber
