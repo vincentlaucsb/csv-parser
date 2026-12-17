@@ -38,11 +38,20 @@ jobs:
       with:
         python-version: '3.x'
 
-    - name: Install Python documentation dependencies
+    - name: Install Sphinx documentation dependencies
       run: python -m pip install -r python/docs/requirements.txt
 
     - name: Build Python documentation
       run: python -m sphinx -b html python/docs docs/html/python
+
+    - name: Build JavaScript package for the playground
+      uses: ./javascript/ci
+
+    - name: Build JavaScript documentation
+      run: python -m sphinx -W -b html javascript/docs docs/html/javascript
+
+    - name: Test the generated playground in Chromium
+      run: node javascript/tests/docs.mjs
 
     - name: Generate single header
       # Drops csv.hpp into docs/html so it is served at the same Pages URL

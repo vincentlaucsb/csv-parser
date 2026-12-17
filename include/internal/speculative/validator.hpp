@@ -2,7 +2,7 @@
 
 #include "chunks.hpp"
 
-#if CSV_ENABLE_THREADS
+#if CSV_ENABLE_THREADS || defined(CSV_ENABLE_SPECULATIVE_SCAN)
 
 namespace csv {
     namespace internals {

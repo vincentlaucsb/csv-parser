@@ -1,0 +1,26 @@
+name: Build CSV WebAssembly
+description: Install the SDK, locked development tools and Chromium, then compile both targets
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 26
+        package-manager-cache: false
+    - name: Install Emscripten
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        git clone --quiet --depth 1 --branch 6.0.0 https://github.com/emscripten-core/emsdk.git
+        cd emsdk
+        test "$(git rev-parse HEAD)" = d223ae73c6998296e3ab27cf81dc2c2c9fd383de
+        ./emsdk install 6.0.0
+        ./emsdk activate 6.0.0
+        echo "$PWD/upstream/emscripten" >> "$GITHUB_PATH"
+    - name: Build package
+      shell: bash
+      working-directory: javascript
+      run: |
+        npm ci --ignore-scripts
+        npx playwright install --with-deps chromium --only-shell
+        npm run build

@@ -1,0 +1,72 @@
+{
+  "name": "quail-csv",
+  "version": "0.1.0",
+  "description": "Parse and write CSV in browsers and Node.js with WebAssembly, parallel file imports and TypeScript support",
+  "keywords": [
+    "csv",
+    "parser",
+    "tsv",
+    "webassembly",
+    "wasm",
+    "typescript",
+    "web-workers",
+    "nodejs"
+  ],
+  "author": "Vincent La",
+  "bugs": {
+    "url": "https://github.com/vincentlaucsb/csv-parser/issues"
+  },
+  "license": "MIT",
+  "homepage": "https://vincentlaucsb.github.io/csv-parser/javascript/",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vincentlaucsb/csv-parser.git",
+    "directory": "javascript"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./single": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/single.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs && tsc && node scripts/single.mjs",
+    "test": "npm run test:types && npm run test:node && npm run test:browser && node tests/single.mjs",
+    "test:types": "tsc -p tests",
+    "test:node": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:package": "node scripts/pack.mjs",
+    "benchmark": "node benchmarks/run.mjs",
+    "benchmark:typing": "node benchmarks/typing.mjs",
+    "benchmark:strings": "node benchmarks/typing.mjs --strings",
+    "benchmark:parallel": "node benchmarks/parallel.mjs parallel",
+    "benchmark:node": "node --expose-gc benchmarks/node.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "csv-parse": "7.0.3",
+    "esbuild": "0.28.2",
+    "fast-csv": "6.2.0",
+    "papaparse": "5.7.2",
+    "playwright": "1.66.0",
+    "semver": "7.8.6",
+    "svgplot-wasm": "1.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "webpack": "5.113.0",
+    "webpack-cli": "7.3.3"
+  }
+}

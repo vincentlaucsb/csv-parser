@@ -1,0 +1,28 @@
+name: JavaScript bindings
+
+on:
+  pull_request:
+    paths: &inputs
+      - 'javascript/**'
+      - 'include/**'
+      - 'third_party/fast_float/**'
+      - 'LICENSE'
+      - '.github/workflows/javascript-bindings.yml'
+  push:
+    branches: [master]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./javascript/ci
+      - run: npm test
+        working-directory: javascript

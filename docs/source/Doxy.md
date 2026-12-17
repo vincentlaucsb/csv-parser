@@ -1,9 +1,11 @@
 # Vince's CSV Library
 
-This is the detailed documentation for Vince's CSV library. 
-For quick examples, go to this project's [GitHub page](https://github.com/vincentlaucsb/csv-parser).
+[JavaScript documentation (Quail CSV)](javascript/index.html) ·
+[Python bindings (fastpycsv)](python/index.html) ·
+[JavaScript playground](javascript/playground.html)
 
-Python users should start with the [fastpycsv Python bindings](python/index.html).
+This guide covers the C++ library. For quick examples, see the
+[GitHub README](https://github.com/vincentlaucsb/csv-parser#features--examples).
 
 For exception-disabled builds and engine-owned resources, see
 [No-exceptions and Godot integration](@ref no_exceptions).

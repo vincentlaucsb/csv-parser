@@ -1,0 +1,261 @@
+body {
+    --wash: color-mix(in srgb, var(--color-brand-primary) 7%, var(--color-background-primary));
+    --rule: color-mix(in srgb, var(--color-foreground-primary) 17%, var(--color-background-primary));
+    --muted: var(--color-foreground-secondary);
+    --color-sidebar-background: var(--color-background-secondary);
+    --color-sidebar-link-text--top-level: var(--color-foreground-primary);
+}
+h1, h2, h3 { letter-spacing: -.035em; }
+h1 { font-size: clamp(2rem, 4vw, 2.65rem); }
+h2 { font-size: 1.55rem; margin-top: 2rem; }
+article p, article li { line-height: 1.65; }
+article div.highlight, article .table-wrapper { border-radius: 8px; }
+article div.highlight pre { padding: 1rem 1.2rem; line-height: 1.6; }
+.sidebar-brand.js-brand {
+    display: flex;
+    flex-direction: row;
+    gap: .75rem;
+    align-items: center;
+    padding: 1.5rem 1rem;
+    color: var(--color-foreground-primary);
+    font-size: 1.48rem;
+    font-weight: 750;
+    letter-spacing: -.025em;
+}
+.js-brand img { background: #ffe6ad; border-radius: 50%; padding: 3px; }
+.js-brand small {
+    display: block;
+    margin-top: .15rem;
+    font-size: .8rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--muted);
+}
+.sidebar-tree .caption { font-size: .74rem; letter-spacing: .08em; }
+.sidebar-tree a.current.reference {
+    background: var(--wash);
+    box-shadow: inset 3px 0 var(--color-brand-primary);
+}
+.js-intro, .js-actions, .js-primary, .lab-toolbar, .lab-bar, #formats, .lab-status, .lab-intro {
+    display: flex;
+    align-items: center;
+}
+#quail-csv > h1 {
+    margin: 1.6rem 0 .35rem;
+    font-size: clamp(3rem, 6vw, 4.4rem);
+    font-weight: 775;
+    line-height: 1.05;
+    letter-spacing: -.04em;
+}
+.js-intro {
+    gap: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--rule);
+}
+.js-intro p, .lab-intro p { margin: 0; font-size: 1.07rem; }
+.js-intro .tagline {
+    margin-bottom: 1rem;
+    font: bold italic clamp(1.55rem, 3.4vw, 2rem)/1.25 Georgia, serif;
+    color: var(--color-brand-content);
+    letter-spacing: -.035em;
+}
+.quail-art {
+    position: relative;
+    flex: 0 0 35%;
+    margin: -4rem .75rem 0 0;
+    isolation: isolate;
+}
+.quail-art img {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 0 1px #ffe4a2);
+}
+.quail-art::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 2% 0;
+    background: #ffe4a2;
+    border-radius: 50%;
+}
+.lab-intro { gap: 1.5rem; justify-content: space-between; }
+.lab-intro .quail-art { flex-basis: 6rem; margin-top: -2.5rem; }
+.js-actions { gap: 1.3rem; flex-wrap: wrap; margin: 1.3rem 0 .6rem; font-weight: 650; }
+.js-actions .js-primary {
+    background: #252b48;
+    color: white;
+    border: 1px solid #59617b;
+    border-radius: .5rem;
+    padding: .75rem 1rem;
+    gap: .55rem;
+    text-decoration: none;
+}
+.js-primary svg { color: #ffbe55; }
+.js-actions .js-primary:hover { background: #3c4768; }
+#csv-lab { margin-top: 1.45rem; font-size: .92rem; }
+#policy {
+    border: 1px solid var(--rule);
+    border-radius: .6rem;
+    margin: 0 0 1.2rem;
+    padding: 0 1rem 1rem;
+    background: var(--color-background-secondary);
+    min-width: 0;
+}
+#policy legend { padding: 0 .4rem; font-weight: 650; }
+#policy .lab-toolbar { margin: .6rem 0 0; }
+#policy label:has(:disabled) { opacity: .6; }
+#csv-lab :focus-visible, .js-actions a:focus-visible {
+    outline: 2px solid var(--color-brand-primary);
+    outline-offset: 2px;
+}
+.lab-toolbar {
+    align-items: end;
+    gap: .9rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.15rem;
+}
+.lab-toolbar label, .lab-bar { font-size: .83rem; font-weight: 600; }
+.lab-toolbar .check {
+    display: flex;
+    gap: .4rem;
+    align-items: center;
+    min-height: 2.25rem;
+    cursor: pointer;
+}
+.lab-toolbar input { width: 1rem; height: 1rem; margin: 0; accent-color: #b94b1b; }
+.lab-toolbar select, .lab-bar button {
+    font: inherit;
+    cursor: pointer;
+    color: var(--color-foreground-primary);
+    background: var(--color-background-primary);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: .35rem .55rem;
+}
+.lab-toolbar select { display: block; margin-top: .35rem; height: 2.25rem; font-weight: 450; }
+.lab-panel { border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+.lab-bar {
+    justify-content: space-between;
+    background: var(--color-background-secondary);
+    border-bottom: 1px solid var(--rule);
+    gap: .25rem;
+    padding: .5rem .75rem;
+    flex-wrap: wrap;
+}
+.lab-bar button { background: transparent; border-color: transparent; }
+.lab-bar button:hover, .lab-bar button[aria-pressed=true] {
+    background: var(--wash);
+    color: var(--color-brand-primary);
+    border-color: var(--rule);
+}
+.lab-bar button:disabled { cursor: default; opacity: .5; }
+#csv-lab #source, #csv-lab pre {
+    box-sizing: border-box;
+    width: 100%;
+    font: .91rem/1.6 var(--font-stack--monospace);
+    padding: .85rem 1rem;
+    margin: 0;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+}
+#csv-lab #source {
+    display: block;
+    resize: vertical;
+    color: #fff2d8;
+    background: #1c223e;
+    border: 0;
+    min-height: 6rem;
+    outline-offset: -3px;
+}
+.lab-status {
+    color: var(--color-brand-content);
+    font-size: .85rem;
+    font-weight: 600;
+    min-height: 1.45rem;
+    margin: .8rem 0;
+    gap: .5rem;
+}
+.lab-status::before {
+    content: "";
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+}
+.lab-status.error { color: var(--color-problematic); }
+.lab-result { max-height: 22rem; overflow: auto; }
+.lab-result table { width: 100%; text-align: left; border-collapse: collapse; }
+.lab-result th, .lab-result td {
+    padding: .6rem 1rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 4rem;
+    vertical-align: top;
+}
+.lab-result th {
+    position: sticky;
+    top: 0;
+    background: var(--wash);
+    font-weight: 650;
+}
+.lab-result td { border-top: 1px solid var(--rule); }
+.lab-result .typed { color: var(--color-brand-content); font-family: var(--font-stack--monospace); }
+.lab-result p { padding-inline: 1rem; }
+#limits { font-size: .8rem; color: var(--muted); }
+#csv-lab summary { cursor: pointer; font-weight: 600; color: var(--color-brand-content); }
+#csv-lab details pre { margin-top: .6rem; background: var(--color-background-secondary); }
+.comparison { overflow-x: auto; margin: 1rem 0 2rem; }
+.comparison > div > svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    --svgplot-text: var(--color-foreground-primary);
+    --svgplot-axis: var(--muted);
+    --svgplot-grid: var(--rule);
+    --svgplot-background: var(--color-background-primary);
+}
+.comparison table { width: 100%; font-size: .9rem; border-collapse: collapse; margin-top: .65rem; }
+.comparison th, .comparison td {
+    padding: .55rem .45rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    border-bottom: 1px solid var(--rule);
+}
+.comparison th:first-child { text-align: left; }
+.comparison tbody th::before {
+    content: "";
+    display: inline-block;
+    width: .75em;
+    height: .75em;
+    background: var(--series);
+    margin-right: .5em;
+    border-radius: 2px;
+}
+#environment { color: var(--muted); }
+@media (max-width: 38rem) {
+    .comparison table { font-size: .78rem; }
+    .comparison th, .comparison td { padding-inline: .18rem; }
+    #quail-csv { position: relative; }
+    #quail-csv > h1 { font-size: clamp(2rem, 9.5vw, 3rem); margin-top: 2.5rem; }
+    .js-intro .tagline { font-size: clamp(1.1rem, 5.2vw, 1.5rem); margin-bottom: 1.6rem; }
+    .js-intro .quail-art { position: absolute; width: 26%; right: 0; top: 0; margin: 0; }
+    #quail-csv-playground h1 { font-size: clamp(1.45rem, 6.4vw, 2rem); }
+    .lab-intro { gap: .8rem; }
+    .lab-intro .quail-art { flex-basis: 20%; margin: 0; }
+    .lab-intro p { font-size: 1rem; }
+    .js-actions { gap: 1rem; }
+    .lab-toolbar { gap: .65rem .55rem; }
+    .lab-bar { padding: .4rem; }
+    .lab-bar button { padding: .4rem; }
+    .lab-result th, .lab-result td {
+        padding: .55rem .5rem;
+        min-width: 2.5rem;
+        font-size: .85rem;
+        overflow-wrap: break-word;
+        max-width: 14rem;
+    }
+    .lab-toolbar select, #csv-lab #source { font-size: 1rem; }
+}

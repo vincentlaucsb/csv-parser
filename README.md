@@ -438,6 +438,14 @@ This library is available on the Bazel Central Registry. To use it:
 - Add `"@csv-parser"` to the `deps = []` section of your `cc_library` or `cc_binary` build rule.
 - Include the `csv.hpp` header in your project.
 
+### JavaScript Bindings
+
+[`quail-csv` on npm](https://www.npmjs.com/package/quail-csv) brings the C++
+parser and writer to browsers and Node.js as precompiled WebAssembly.
+Try the [playground](https://vincentlaucsb.github.io/csv-parser/javascript/playground.html)
+or see the [JavaScript documentation](https://vincentlaucsb.github.io/csv-parser/javascript/)
+for installation, the single-file browser import and worker support.
+
 ### Python Bindings
 Experimental Python bindings live under [`python/`](python/). See
 [`python/README.md`](python/README.md) for build instructions, API notes, and

@@ -1,0 +1,103 @@
+const panels = document.querySelectorAll('.comparison');
+const labels = { numeric: 'Numeric', mixed: 'Mixed', timestamps: 'Timestamps', text: 'Text' };
+
+function median(samples) {
+    const sorted = [...samples].sort((a, b) => a - b);
+    const middle = sorted.length >> 1;
+    return (sorted[middle] + sorted[sorted.length - 1 - middle]) / 2;
+}
+
+function populate(panel, report) {
+    const runtime = panel.dataset.runtime;
+    const series = panel.hasAttribute('data-memory') ? [
+        ['off', 'Quail off', '#f3b36e'],
+        ['papaText', 'Papa off', '#a3aed0'],
+        ['native', 'Native', '#cf581d'],
+        ['papaparse', 'Compat', '#14796f'],
+        ['papaTyped', 'Papa on', '#55658f'],
+    ] : panel.hasAttribute('data-typed') ? [
+        ['native1', 'Native 1', '#f3b36e'],
+        ['native4', 'Native 4', '#cf581d'],
+        ['papaparse1', 'Compat 1', '#73c7b9'],
+        ['papaparse4', 'Compat 4', '#14796f'],
+        ['papaTyped', 'Papa Parse', '#7986ab'],
+    ] : [
+        ['off1', 'Quail 1', '#f3b36e'],
+        ['off4', 'Quail 4', '#cf581d'],
+        ['papaText', 'Papa Parse', '#7986ab'],
+    ];
+    const data = report.results.map(file => ({
+        label: labels[file.name],
+        segments: series.map(([key, label, color]) => ({
+            label, color, value: median(file[runtime][key]),
+        })),
+    }));
+
+    const table = document.createElement('table');
+    const heading = table.createTHead().insertRow();
+    for (const name of ['Time (ms)', ...data.map(d => d.label)]) {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = name;
+        heading.append(th);
+    }
+    const body = table.createTBody();
+    series.forEach(([, label, color], index) => {
+        const row = body.insertRow();
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = label;
+        th.style.setProperty('--series', color);
+        row.append(th);
+        for (const { segments } of data) row.insertCell().textContent = segments[index].value.toFixed(1);
+    });
+    const plot = document.createElement('div');
+    plot.setAttribute('aria-hidden', 'true');
+    panel.append(plot, table);
+    return { data, plot };
+}
+
+async function start() {
+    const charts = [];
+    const environment = new Map();
+    for (const [memory, name] of [[true, 'strings'], [false, 'typing']]) {
+        const targets = Array.from(panels).filter(panel => panel.hasAttribute('data-memory') === memory);
+        try {
+            const response = await fetch(new URL('./' + name + '.json', import.meta.url));
+            const report = await response.json();
+            const details = `${report.rounds} measured runs after ${report.warmups} warmups. ` +
+                `Node.js ${report.node} · Chromium ${report.chromium} · Papa Parse ${report.papa} · ${report.cpu} · ${report.os}`;
+            environment.set(details, memory ? 'In-memory strings' : 'Files');
+            for (const panel of targets) charts.push(populate(panel, report));
+        } catch {
+            for (const panel of targets) panel.textContent = 'Could not load measurements. Try the data link above.';
+        }
+    }
+    for (const [details, label] of environment) {
+        const line = document.createElement('span');
+        line.textContent = environment.size > 1 ? label + ' — ' + details : details;
+        document.querySelector('#environment').append(line, document.createElement('br'));
+    }
+    const compact = matchMedia('(max-width: 38rem)');
+    let revision = 0;
+    async function render() {
+        const current = ++revision;
+        try {
+            const { barChart } = await import('./svgplot/charts.js');
+            for (const { data, plot } of charts) {
+                const svg = await barChart(document.createElement('div'), {
+                    mode: 'grouped', width: compact.matches ? 428 : 680, height: 330, data,
+                    yLabel: 'Time (ms)', legend: compact.matches ? false : { position: 'bottom' },
+                });
+                if (revision !== current) return;
+                plot.replaceChildren(svg);
+            }
+        } catch (error) {
+            // The tables remain available if WASM is disabled.
+            console.warn('Could not draw comparison', error);
+        }
+    }
+    compact.addEventListener('change', render);
+    await render();
+}
+start();

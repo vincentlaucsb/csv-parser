@@ -9,6 +9,7 @@ The package is named `fastpycsv`; it does not replace or shadow Python's standar
 library `csv` module.
 
 For the native C++ API, see the <a href="../index.html">Vince's CSV Parser documentation</a>.
+For browsers and Node.js, see <a href="../javascript/index.html">Quail CSV</a>.
 
 ## Main API
 

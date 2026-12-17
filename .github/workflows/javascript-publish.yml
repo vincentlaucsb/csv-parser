@@ -1,0 +1,91 @@
+name: Publish JavaScript package
+
+on:
+  push:
+    branches: [master]
+    paths: [javascript/package.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: javascript-publish
+  queue: max
+
+jobs:
+  build:
+    if: github.repository == 'vincentlaucsb/csv-parser' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      tag: ${{ steps.check.outputs.tag }}
+      digest: ${{ steps.digest.outputs.sha256 }}
+    env:
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Detect a package version change
+        working-directory: javascript
+        id: detect
+        run: node scripts/release.mjs --detect
+      - uses: ./javascript/ci
+        if: steps.detect.outputs.build == 'true'
+      - name: Test bindings and install exact distribution
+        if: steps.detect.outputs.build == 'true'
+        working-directory: javascript
+        run: |
+          npm test
+          npm run test:package
+      - id: digest
+        if: steps.detect.outputs.build == 'true'
+        working-directory: javascript
+        run: |
+          set -- *.tgz
+          test "$#" = 1
+          echo "sha256=$(sha256sum "$1" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        if: steps.detect.outputs.build == 'true'
+        with:
+          name: npm-package
+          path: javascript/*.tgz
+          if-no-files-found: error
+      - name: Check the tested version against the public registry
+        if: steps.detect.outputs.build == 'true'
+        working-directory: javascript
+        id: check
+        run: node scripts/release.mjs
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: npm-package
+      - name: Verify and publish the tested tarball with npm Trusted Publishing
+        env:
+          EXPECTED: ${{ needs.build.outputs.digest }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -- *.tgz
+          test "$#" = 1
+          echo "$EXPECTED  $1" | sha256sum --check -
+          test "$(printf '%s\n' 11.5.1 "$(npm --version)" | sort -V | head -1)" = 11.5.1
+          npm publish "$1" --tag "$TAG" --registry=https://registry.npmjs.org/ --access public --provenance --ignore-scripts
