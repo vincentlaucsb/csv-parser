@@ -6,9 +6,9 @@ file size divided by median elapsed time in decimal MB/s.
 
 | Reader | Threads or parser workers | Median seconds | MB/s |
 |---|---:|---:|---:|
-| csv-parser | 12 | 0.299 | 4836.7 |
-| csv-parser | 4 | 0.413 | 3504.6 |
-| csv-parser | 1 | 0.770 | 1881.1 |
+| csv-parser | 12 | 0.336 | 4309.1 |
+| csv-parser | 4 | 0.422 | 3428.1 |
+| csv-parser | 1 | 0.788 | 1837.6 |
 | Glaze | 1 | 1.117 | 1296.1 |
 | rust-csv | 1 | 1.404 | 1031.6 |
 | fast-cpp-csv-parser | 1 | 1.475 | 981.6 |
@@ -19,15 +19,17 @@ The file has **426,880 listings** and 26 columns. The minimum ID is
 7,207,408,119, the maximum is 7,317,101,084, and their sum is
 3,121,127,414,417,683. The runner checks all four aggregates against
 Python’s CSV reader after every pass. Each configuration gets one warmup
-and 16 timed passes, one process at a time. Each reader ran twice in each
-position across eight rotations and their reverses.
+and 16 timed passes, one process at a time. The csv-parser samples were
+refreshed at PR #368 head (`d96d9d4`) with balanced rotations of the 1/4/12
+worker cases; peer samples remain from the archived eight-reader rotation.
 Timing covers opening the input, parsing and aggregating IDs, and releasing
 the reader. [All 128 samples](results/vehicle-id-aggregation.csv)
 
 The Windows 11 host used an Intel Core i5-12400 and a WD40EZAZ SATA HDD.
 The C++20 collection driver linked the C++23 library at `cfb1911a` plus the
-[escaped-quote decoder](../analysis/compact/README.md#escaped-quote-decoder).
-The C++ adapters used
+[escaped-quote decoder](../analysis/compact/README.md#escaped-quote-decoder)
+for the archived peer run. The refreshed csv-parser samples use PR #368
+head (`d96d9d4`). The C++ adapters used
 MSVC 19.51 and C++23, and rust-csv 1.4.0 used rustc 1.95.0 in release mode.
 The 1,447,955,215-byte input has SHA-256
 `54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c`.

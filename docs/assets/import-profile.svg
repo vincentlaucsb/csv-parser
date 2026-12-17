@@ -42,11 +42,11 @@
 	</style>
 	<title>Profile every field before import</title>
 	<desc>5M quoted records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51 / rustc 1.95.0
-csv-parser (C++ · 12 workers): 821.1 MB/s
+csv-parser (C++ · 12 workers): 825.7 MB/s
 libzsv compat (C · 1 thread): 687.5 MB/s
-csv-parser (C++ · 4 workers): 620.2 MB/s
+csv-parser (C++ · 4 workers): 666.8 MB/s
 rust-csv (Rust · 1 thread): 594.2 MB/s
-csv-parser (C++ · 1 thread): 416.9 MB/s
+csv-parser (C++ · 1 thread): 446.2 MB/s
 Glaze (C++ · 1 thread): 129.5 MB/s
 rapidcsv (C++ · 1 thread): 104 MB/s
 </desc>
@@ -62,26 +62,26 @@ rapidcsv (C++ · 1 thread): 104 MB/s
 	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="514.2" y="387.0">750</text>
 	<line class="ranked-grid" x1="636.0" x2="636.0" y1="76.0" y2="370.0" />
 	<text class="ranked-tick ranked-muted" font-size="11" text-anchor="middle" x="636.0" y="387.0">1000</text>
-	<rect class="ranked-bar ranked-highlight" height="20.0" width="399.9" x="149.0" y="87.0" />
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="402.1" x="149.0" y="87.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="139.0" y="95.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="139.0" y="109.0">C++ · 12 workers</text>
-	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="558.9" y="101.0">821.1 MB/s</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="561.1" y="101.0">825.7 MB/s</text>
 	<rect class="ranked-bar" height="20.0" width="334.8" x="149.0" y="129.0" />
 	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="139.0" y="137.0">libzsv compat</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="139.0" y="151.0">C · 1 thread</text>
 	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="493.8" y="143.0">687.5 MB/s</text>
-	<rect class="ranked-bar ranked-highlight" height="20.0" width="302.0" x="149.0" y="171.0" />
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="324.7" x="149.0" y="171.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="139.0" y="179.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="139.0" y="193.0">C++ · 4 workers</text>
-	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="461.0" y="185.0">620.2 MB/s</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="483.7" y="185.0">666.8 MB/s</text>
 	<rect class="ranked-bar" height="20.0" width="289.4" x="149.0" y="213.0" />
 	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="139.0" y="221.0">rust-csv</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="139.0" y="235.0">Rust · 1 thread</text>
 	<text class="ranked-value ranked-muted" font-size="13" text-anchor="start" x="448.4" y="227.0">594.2 MB/s</text>
-	<rect class="ranked-bar ranked-highlight" height="20.0" width="203.0" x="149.0" y="255.0" />
+	<rect class="ranked-bar ranked-highlight" height="20.0" width="217.3" x="149.0" y="255.0" />
 	<text class="ranked-label" font-size="14" font-weight="700" text-anchor="end" x="139.0" y="263.0">csv-parser</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="139.0" y="277.0">C++ · 1 thread</text>
-	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="362.0" y="269.0">416.9 MB/s</text>
+	<text class="ranked-value" font-size="13" font-weight="700" text-anchor="start" x="376.3" y="269.0">446.2 MB/s</text>
 	<rect class="ranked-bar" height="20.0" width="63.1" x="149.0" y="297.0" />
 	<text class="ranked-label ranked-muted" font-size="14" text-anchor="end" x="139.0" y="305.0">Glaze</text>
 	<text class="ranked-sublabel ranked-muted" font-size="11" text-anchor="end" x="139.0" y="319.0">C++ · 1 thread</text>

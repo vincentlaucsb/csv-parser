@@ -34,7 +34,9 @@ and copies the decoded note into the destination vector.
 The chart run used `cfb1911a` plus the
 [escaped-quote decoder](../analysis/compact/README.md#escaped-quote-decoder)
 on an i5-12400 with the file on
-a WD40EZAZ HDD. The Glaze-enabled executable used MSVC 19.51 in x64
+a WD40EZAZ HDD. The csv-parser samples were refreshed at PR #368 head
+(`d96d9d4`) with the same fixture and build settings; peer samples remain
+from the archived run. The Glaze-enabled executable used MSVC 19.51 in x64
 Release mode with AVX2 and C++23. The peer versions were
 rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
 [`574a9fe`](https://github.com/ben-strasser/fast-cpp-csv-parser/tree/574a9fe4d323ba63416877a4a5fe59088d37aa34).
@@ -59,13 +61,13 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 2.676 | 0.817 | 0.687–0.953 | 13.2% |
-| csv-parser, 4 workers | 3.797 | 0.576 | 0.538–0.619 | 4.4% |
-| libzsv v1.4.4 compat, 1 thread | 5.951 | 0.367 | 0.320–0.384 | 6.7% |
-| rust-csv, 1 thread | 6.871 | 0.318 | 0.299–0.349 | 4.2% |
-| fast-cpp-csv-parser, 1 thread | 7.148 | 0.306 | 0.294–0.333 | 4.3% |
-| csv-parser, 1 thread | 7.313 | 0.299 | 0.286–0.339 | 6.1% |
-| Glaze, 1 thread | 8.082 | 0.271 | 0.260–0.285 | 3.0% |
+| csv-parser, 12 workers | 2.682 | 0.815 | 0.775–0.874 | 3.7% |
+| csv-parser, 4 workers | 3.528 | 0.620 | 0.569–0.639 | 4.0% |
+| libzsv v1.4.4 compat, 1 thread | 5.951 | 0.367 | 0.320-0.384 | 6.7% |
+| rust-csv, 1 thread | 6.871 | 0.318 | 0.299-0.349 | 4.2% |
+| fast-cpp-csv-parser, 1 thread | 7.148 | 0.306 | 0.294-0.333 | 4.3% |
+| csv-parser, 1 thread | 6.658 | 0.328 | 0.318–0.339 | 2.5% |
+| Glaze, 1 thread | 8.082 | 0.271 | 0.260-0.285 | 3.0% |
 
 The throughput CV is the sample standard deviation divided by the mean across
 the nine repetitions. Previous measurements used iterator collection.

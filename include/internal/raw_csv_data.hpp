@@ -79,6 +79,10 @@ namespace csv {
             }
             void expect(size_t width) noexcept { expected_ = width; }
             const RawCSVDataPtr& owner() const noexcept { return block_; }
+            /** Writable bytes from a pointer returned by prepare() to the block end. */
+            CSV_FORCE_INLINE size_t room(const char* at) const noexcept {
+                return static_cast<size_t>(end_ - at);
+            }
             CSV_FORCE_INLINE char* prepare(size_t i, size_t length) {
                 if (i == 0) return start(length);
                 if (i >= reserved_ || static_cast<size_t>(end_ - next_) < length)

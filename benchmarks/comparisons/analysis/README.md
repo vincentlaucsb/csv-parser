@@ -12,9 +12,9 @@ The completed profile or two maps remain live when the timer stops.
 
 | Reader | Quoted profile | Payroll profile | Quoted frequencies | Payroll frequencies |
 |---|---:|---:|---:|---:|
-| csv-parser, 1 worker | 416.9 | 455.2 | 409.5 | 516.3 |
-| csv-parser, 4 workers | 620.2 | 735.4 | 630.6 | 783.7 |
-| csv-parser, 12 workers | 821.1 | 931.4 | 716.4 | 925.7 |
+| csv-parser, 1 worker | 446.2 | 494.8 | 384.1 | 457.8 |
+| csv-parser, 4 workers | 666.8 | 832.1 | 605.1 | 712.7 |
+| csv-parser, 12 workers | 825.7 | 1120.7 | 643.5 | 877.0 |
 | rust-csv | 594.2 | 623.8 | 431.9 | 550.1 |
 | libzsv compat | 687.5 | 632.1 | 511.6 | 575.1 |
 | fast-cpp-csv-parser | — | — | 416.6 | 458.3 |
@@ -26,6 +26,13 @@ libzsv on payroll and trailed on the quoted file. rust-csv beat the
 single-worker csv-parser runs in all four comparisons. All aggregation
 ran on one consumer thread. See the [paired storage comparison](compact/README.md)
 for master results, memory use and the cost of retaining and revisiting rows.
+
+The csv-parser samples in all four columns were refreshed for PR #368,
+which copies short fields with one fixed 32-byte store. Both result archives
+record the head revision under `csv_parser_update`; peer samples remain from
+the archived runs. A paired base/head desktop A/B supported the profile
+improvement. Some frequency values differ from the earlier archive because
+the refresh session had run-to-run variation on those workloads.
 
 - [Quoted results](results/quoted.json) cover 5,000,000 records, eight columns
   and 431,812,901 bytes. The longest decoded record was 85 bytes. There were

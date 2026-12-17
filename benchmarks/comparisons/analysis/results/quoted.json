@@ -65,7 +65,7 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 1.0477216,
+      "seconds": 1.0270171,
       "chunks": 0
     },
     {
@@ -79,7 +79,7 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.6810063,
+      "seconds": 0.6927847,
       "chunks": 87
     },
     {
@@ -93,7 +93,7 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.566637,
+      "seconds": 0.5540916,
       "chunks": 87
     },
     {
@@ -114,7 +114,7 @@
       "task": "profile",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 1.0452456,
+      "seconds": 0.9658464,
       "chunks": 0
     },
     {
@@ -128,7 +128,7 @@
       "task": "profile",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.6937279,
+      "seconds": 0.6476838,
       "chunks": 87
     },
     {
@@ -142,7 +142,7 @@
       "task": "profile",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.6022876,
+      "seconds": 0.5253465,
       "chunks": 87
     },
     {
@@ -177,7 +177,7 @@
       "task": "profile",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.5018425,
+      "seconds": 0.5436487,
       "chunks": 87
     },
     {
@@ -191,7 +191,7 @@
       "task": "profile",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.7162355,
+      "seconds": 0.7130109,
       "chunks": 87
     },
     {
@@ -205,7 +205,7 @@
       "task": "profile",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 1.0253377,
+      "seconds": 0.9697958,
       "chunks": 0
     },
     {
@@ -219,7 +219,7 @@
       "task": "profile",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.5499598,
+      "seconds": 0.5206473,
       "chunks": 87
     },
     {
@@ -240,7 +240,7 @@
       "task": "profile",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 1.0333558,
+      "seconds": 0.9462308,
       "chunks": 0
     },
     {
@@ -254,14 +254,14 @@
       "task": "profile",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.6960012,
+      "seconds": 0.6475213,
       "chunks": 87
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.6965295,
+      "seconds": 0.6455784,
       "chunks": 87
     },
     {
@@ -275,7 +275,7 @@
       "task": "profile",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 1.0383861,
+      "seconds": 1.0843393,
       "chunks": 0
     },
     {
@@ -296,7 +296,7 @@
       "task": "profile",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.497649,
+      "seconds": 0.5086007,
       "chunks": 87
     },
     {
@@ -310,7 +310,7 @@
       "task": "quoted",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 1.1957477,
+      "seconds": 1.1382145,
       "chunks": 0
     },
     {
@@ -324,7 +324,7 @@
       "task": "quoted",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.6807745,
+      "seconds": 0.7854286,
       "chunks": 44
     },
     {
@@ -338,7 +338,7 @@
       "task": "quoted",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.5998765,
+      "seconds": 0.6732431,
       "chunks": 44
     },
     {
@@ -366,7 +366,7 @@
       "task": "quoted",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 1.070284,
+      "seconds": 1.1236062,
       "chunks": 0
     },
     {
@@ -380,7 +380,7 @@
       "task": "quoted",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.6927594,
+      "seconds": 0.6825116,
       "chunks": 44
     },
     {
@@ -394,7 +394,7 @@
       "task": "quoted",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.6706813,
+      "seconds": 0.6726886,
       "chunks": 44
     },
     {
@@ -443,7 +443,7 @@
       "task": "quoted",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.6030729,
+      "seconds": 0.6694838,
       "chunks": 44
     },
     {
@@ -457,7 +457,7 @@
       "task": "quoted",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.6726812,
+      "seconds": 0.7253572,
       "chunks": 44
     },
     {
@@ -471,14 +471,14 @@
       "task": "quoted",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 1.0501029,
+      "seconds": 1.1191793,
       "chunks": 0
     },
     {
       "task": "quoted",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.6024018,
+      "seconds": 0.6852185,
       "chunks": 44
     },
     {
@@ -506,7 +506,7 @@
       "task": "quoted",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 1.058616,
+      "seconds": 1.1272098,
       "chunks": 0
     },
     {
@@ -520,7 +520,7 @@
       "task": "quoted",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.6767156,
+      "seconds": 0.701811,
       "chunks": 44
     },
     {
@@ -541,7 +541,7 @@
       "task": "quoted",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.6981998,
+      "seconds": 0.7369757,
       "chunks": 44
     },
     {
@@ -555,7 +555,7 @@
       "task": "quoted",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 1.033534,
+      "seconds": 1.1246318,
       "chunks": 0
     },
     {
@@ -583,10 +583,14 @@
       "task": "quoted",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.5938447,
+      "seconds": 0.63927,
       "chunks": 44
     }
   ],
   "profile_sha256": "5f7db89c743c48b3347ea18e607c6409f2ae787f68266bd4fdea7969d73ea076",
-  "quoted_sha256": "536bdf13125dad97a797c2f33b3b3b2dd1007aa38fe1846f2368fd6c843f4726"
+  "quoted_sha256": "536bdf13125dad97a797c2f33b3b3b2dd1007aa38fe1846f2368fd6c843f4726",
+  "csv_parser_update": {
+    "head": "d96d9d4de69e98da151dc982218c16f50d265972",
+    "note": "csv-parser samples re-measured for PR 368; peer samples retained."
+  }
 }
