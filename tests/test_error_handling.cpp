@@ -590,3 +590,60 @@ TEST_CASE("Read scheduler recovers from publication and task exceptions", "[thre
 }
 #endif
 #endif
+
+TEST_CASE("Short field copies respect packed block and input boundaries",
+    "[csv_row][packed][arena_boundary]") {
+    using namespace csv_test::explicit_errors;
+    static csv_test::GeneratedFile file("tests/data/fake_data/short_field_boundary.csv");
+    // Leave 32 bytes in the packed block. 'x' commits one byte and the
+    // next field fills the block. Even the empty field must avoid a store
+    // here. After relocation, only the input bound protects the short tail.
+    const std::string padding(256 * 1024 - internals::Packed::header(6) - 32, 'p');
+    const std::string fill(31, 'y');
+    // Make the first row a full input window above the 500 KiB minimum.
+    const std::string relocated(250 * 1024, 'r');
+    const std::string values[] = { std::string(33, 'a'), std::string(32, 'b') };
+    const std::string first = padding + ",x," + fill + ",," + relocated + ",tail\n";
+    const auto& path = file.path([&](std::ostream& out) {
+        out << first;
+        for (size_t i = 1; i < large_row_count; ++i) {
+            out << i << ",x," << fill << ",," << values[i % 2] << ",tail";
+            if (i + 1 < large_row_count) out << '\n';
+        }
+    });
+
+    CSVFormat format;
+    format.column_names({"id", "marker", "fill", "empty", "value", "end"}).threading(false);
+    CSVError error;
+    REQUIRE(format.try_chunk_size(first.size(), error));
+    auto validate = [&](CSVReader& reader) {
+        CSVRow row;
+        size_t count = 0;
+        while (reader.try_read_row(row, error)) {
+            if (row.size() != 6) FAIL("Wrong field count at row " << count);
+            const auto fields = row.begin();
+            size_t id = 0;
+            if (count == 0) CHECK(fields[0].get_sv() == csv::string_view(padding));
+            else if (!fields[0].try_get(id) || id != count) FAIL("Wrong id at row " << count);
+            const auto& expected = count == 0 ? relocated : values[count % 2];
+            if (fields[1].get_sv() != "x" || fields[2].get_sv() != csv::string_view(fill) ||
+                !fields[3].get_sv().empty() || fields[4].get_sv() != csv::string_view(expected) ||
+                fields[5].get_sv() != "tail")
+                FAIL("Corrupt packed fields at row " << count);
+            ++count;
+        }
+        REQUIRE_FALSE(error);
+        REQUIRE(count == large_row_count);
+    };
+    SECTION("Mapped file") {
+        auto reader = CSVReader::try_open(path, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+    SECTION("Stream") {
+        std::ifstream input(path, std::ios::binary);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+}

@@ -14,6 +14,9 @@ __pycache__/
 *.pyc
 *.pyd
 
+# Codex
+.codex-attachments/
+
 # Doxygen
 docs/html
 python/docs/_build/

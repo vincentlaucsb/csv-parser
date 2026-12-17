@@ -185,7 +185,7 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 0.15648,
+      "seconds": 0.1434106,
       "chunks": 0
     },
     {
@@ -199,7 +199,7 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.0958629,
+      "seconds": 0.1057455,
       "chunks": 15
     },
     {
@@ -213,7 +213,7 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.0683966,
+      "seconds": 0.0743896,
       "chunks": 8
     },
     {
@@ -234,7 +234,7 @@
       "task": "profile",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 0.1743003,
+      "seconds": 0.1506985,
       "chunks": 0
     },
     {
@@ -248,7 +248,7 @@
       "task": "profile",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.0966329,
+      "seconds": 0.0891036,
       "chunks": 15
     },
     {
@@ -262,7 +262,7 @@
       "task": "profile",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.0810222,
+      "seconds": 0.0695785,
       "chunks": 8
     },
     {
@@ -297,7 +297,7 @@
       "task": "profile",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.0695554,
+      "seconds": 0.0644118,
       "chunks": 8
     },
     {
@@ -311,7 +311,7 @@
       "task": "profile",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.1107001,
+      "seconds": 0.0936916,
       "chunks": 15
     },
     {
@@ -325,7 +325,7 @@
       "task": "profile",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 0.1581532,
+      "seconds": 0.146679,
       "chunks": 0
     },
     {
@@ -339,7 +339,7 @@
       "task": "profile",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.0832053,
+      "seconds": 0.0650498,
       "chunks": 8
     },
     {
@@ -360,7 +360,7 @@
       "task": "profile",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 0.1650924,
+      "seconds": 0.1388624,
       "chunks": 0
     },
     {
@@ -374,14 +374,14 @@
       "task": "profile",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.1031245,
+      "seconds": 0.0839636,
       "chunks": 15
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.0969384,
+      "seconds": 0.0877093,
       "chunks": 15
     },
     {
@@ -395,7 +395,7 @@
       "task": "profile",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 0.1561614,
+      "seconds": 0.1683854,
       "chunks": 0
     },
     {
@@ -416,7 +416,7 @@
       "task": "profile",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.0769384,
+      "seconds": 0.0662347,
       "chunks": 8
     },
     {
@@ -430,7 +430,7 @@
       "task": "payroll",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 0.15977,
+      "seconds": 0.1503232,
       "chunks": 0
     },
     {
@@ -444,7 +444,7 @@
       "task": "payroll",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.0860171,
+      "seconds": 0.094044,
       "chunks": 8
     },
     {
@@ -458,7 +458,7 @@
       "task": "payroll",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.0881772,
+      "seconds": 0.0863106,
       "chunks": 8
     },
     {
@@ -486,7 +486,7 @@
       "task": "payroll",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 0.1426794,
+      "seconds": 0.1507658,
       "chunks": 0
     },
     {
@@ -500,7 +500,7 @@
       "task": "payroll",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.0908294,
+      "seconds": 0.0968951,
       "chunks": 8
     },
     {
@@ -514,7 +514,7 @@
       "task": "payroll",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.0876719,
+      "seconds": 0.0788439,
       "chunks": 8
     },
     {
@@ -563,7 +563,7 @@
       "task": "payroll",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.0761766,
+      "seconds": 0.0889211,
       "chunks": 8
     },
     {
@@ -577,7 +577,7 @@
       "task": "payroll",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.0941385,
+      "seconds": 0.1142911,
       "chunks": 8
     },
     {
@@ -591,14 +591,14 @@
       "task": "payroll",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 0.1422948,
+      "seconds": 0.1706346,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.0765712,
+      "seconds": 0.0968799,
       "chunks": 8
     },
     {
@@ -626,7 +626,7 @@
       "task": "payroll",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 0.1555427,
+      "seconds": 0.194324,
       "chunks": 0
     },
     {
@@ -640,7 +640,7 @@
       "task": "payroll",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.0949812,
+      "seconds": 0.1023595,
       "chunks": 8
     },
     {
@@ -661,7 +661,7 @@
       "task": "payroll",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.0936028,
+      "seconds": 0.1040697,
       "chunks": 8
     },
     {
@@ -675,7 +675,7 @@
       "task": "payroll",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 0.136678,
+      "seconds": 0.1487176,
       "chunks": 0
     },
     {
@@ -703,10 +703,14 @@
       "task": "payroll",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.0823725,
+      "seconds": 0.0772768,
       "chunks": 8
     }
   ],
   "profile_sha256": "92b318c38bd9e900424b9fe14164f81584bb1dedbce3ae6ef4d0cb407e44648d",
-  "payroll_sha256": "602c0dab9fae802469615352dfa5b87ca7266dd0ef7214aff772fc5a1ab89d79"
+  "payroll_sha256": "602c0dab9fae802469615352dfa5b87ca7266dd0ef7214aff772fc5a1ab89d79",
+  "csv_parser_update": {
+    "head": "d96d9d4de69e98da151dc982218c16f50d265972",
+    "note": "csv-parser samples re-measured for PR 368; peer samples retained."
+  }
 }
