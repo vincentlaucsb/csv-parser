@@ -1,6 +1,6 @@
 {
   "name": "quail-csv",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Parse and write CSV in browsers and Node.js with WebAssembly, parallel file imports and TypeScript support",
   "keywords": [
     "csv",

@@ -30,7 +30,7 @@ In your application's directory, install the resulting tarball. Adjust the
 path to match the location printed by `npm pack`.
 
 ```sh
-npm install ../csv-parser/javascript/quail-csv-0.1.0.tgz
+npm install ../csv-parser/javascript/quail-csv-0.1.1.tgz
 ```
 
 The tarball includes both WASM binaries. Your application does not need a
