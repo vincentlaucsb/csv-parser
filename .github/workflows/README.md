@@ -75,7 +75,11 @@ and stream readers and compiles a multi-translation-unit consumer that requires
 reflection support in the generated header and exercises `std::vector` and
 `std::deque` construction.
 
-Release publication checks out the requested tag, generates once, writes a
-SHA-256 checksum, and uploads the header, checksum and stitching report.
+The release workflow checks out the requested tag and publishes only
+`csv.hpp` and its SHA-256 checksum, `csv.hpp.sha256`. The generator still
+writes `csv.hpp.stitching.json` alongside the header locally and in CI.
+The [optimized single-header workflow](optimized-single-header.yml) includes
+the report in the `optimized-csv-header` artifact.
+
 Documentation uses the same action. The Python package and publishing workflow
 are maintained separately.
