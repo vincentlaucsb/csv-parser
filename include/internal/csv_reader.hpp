@@ -973,8 +973,8 @@ namespace csv {
             return ok;
         }
 
-        template<class Row, class Publish, class... T>
-        bool try_read_binding_chunk(CSVBinding<T...>& binding, std::vector<Row>& out, size_t max_rows,
+        template<class Binding, class Row, class Publish>
+        bool try_read_binding_chunk(Binding& binding, std::vector<Row>& out, size_t max_rows,
             CSVError& error, const Publish& publish) {
             if (active_plan_.get() != binding.plan_.get()) {
                 while (out.size() < max_rows && read_buffered_binding(binding, publish)) {}
@@ -988,17 +988,7 @@ namespace csv {
             } else
 #endif
             {
-                if (binding.plan_->ordered && n_cols == sizeof...(T)) {
-                    parser->read_ordered<sizeof...(T)>(max_rows - out.size(),
-                        [&binding](const csv::string_view* fields) { binding.template stage_ordered<0>(fields); },
-                        [&]() {
-                            ++physical_record_;
-                            return commit_read_binding(binding, binding.staged_, publish);
-                        });
-                }
-                if (!error_) {
-                    while (out.size() < max_rows && read_serial_binding(binding, publish)) {}
-                }
+                while (out.size() < max_rows && read_serial_binding(binding, publish)) {}
             }
             error = error_;
             return !error && !out.empty();
@@ -1036,6 +1026,11 @@ namespace csv {
 
         template<class Binding, class Publish>
         bool read_serial_binding(Binding& binding, const Publish& publish) {
+            if (binding.plan_->columns.size() == n_cols &&
+                parser->next_ordered(*binding.plan_, binding.staged_)) {
+                ++physical_record_;
+                return commit_read_binding(binding, binding.staged_, publish);
+            }
             auto sink = binding.serial_sink();
             while (parser->next_bound(_chunk_size, sink)) {
                 ++physical_record_;

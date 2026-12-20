@@ -175,6 +175,65 @@ namespace csv {
             return CSVConversionError::None;
         }
 
+        // Parse into staging storage. A prefix becomes a field only once
+        // the caller has checked its delimiter or record terminator.
+        struct BoundCursor {
+            const char* pos;
+            const char* end;
+            const SentinelVecs& sentinels;
+
+            template<class T>
+            CSV_FORCE_INLINE typename std::enable_if<std::is_integral<T>::value, bool>::type
+            read(T& value) {
+                std::int64_t parsed;
+                return classify_scalar::parse_integer_prefix(pos, end, parsed) &&
+                    assign_scalar(parsed, value) == CSVConversionError::None;
+            }
+
+            CSV_FORCE_INLINE bool read(bool& value) {
+                return classify_scalar::parse_bool_prefix(pos, end, value);
+            }
+
+            template<class T>
+            CSV_FORCE_INLINE typename std::enable_if<std::is_floating_point<T>::value, bool>::type
+            read(T& value) {
+                const char* start = pos;
+                double parsed;
+                if (!classify_scalar::parse_float_prefix(pos, end, parsed)) return false;
+                // Whole integers use int64 conversion, including positive
+                // zero for "-0". Preserve exact rounding and bigint errors.
+                if ((pos - start > 15 || (parsed == 0 && *start == '-')) &&
+                    csv::string_view(start, pos - start).find_first_of(".eE") == csv::string_view::npos)
+                    return false;
+                value = static_cast<T>(parsed);
+                return true;
+            }
+
+            template<class T>
+            CSV_FORCE_INLINE typename std::enable_if<is_bound_timestamp<T>::value, bool>::type
+            read(T& value) {
+                std::uint64_t parsed;
+                return classify_scalar::parse_timestamp_prefix(pos, end, parsed) &&
+                    assign_scalar(parsed, value) == CSVConversionError::None;
+            }
+
+            CSV_FORCE_INLINE bool read(csv::string_view& value) {
+                const char* start = pos;
+                pos += find_next_non_special(csv::string_view(pos, end - pos), 0, sentinels);
+                while (pos != end && *pos != sentinels.v_delim[0] && *pos != sentinels.v_quote[0] &&
+                    *pos != '\r' && *pos != '\n') ++pos;
+                value = csv::string_view(start, pos - start);
+                return true;
+            }
+
+            CSV_FORCE_INLINE bool read(std::string& value) {
+                csv::string_view text;
+                read(text);
+                stage_bound_value(text, value);
+                return true;
+            }
+        };
+
         template<class T>
         void commit_bound_value(T& destination, T& value) {
             destination = value;
@@ -295,6 +354,40 @@ namespace csv {
                 }
             }
 
+            template<size_t I>
+            static CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T), bool>::type
+            read_fields(internals::BoundCursor&, Record&) { return true; }
+
+            template<size_t I>
+            static CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T), bool>::type
+            read_fields(internals::BoundCursor& cursor, Record& row) {
+                IF_CONSTEXPR (I != 0) {
+                    if (cursor.pos == cursor.end || *cursor.pos++ != cursor.sentinels.v_delim[0]) return false;
+                }
+                return cursor.read(std::get<I>(row.values)) && read_fields<I + 1>(cursor, row);
+            }
+
+            // A zero length leaves the entire record to the CSV scanner,
+            // including quotes, short windows and conversion diagnostics.
+            static CSV_FORCE_INLINE size_t read_ordered(csv::string_view bytes,
+                const internals::SentinelVecs& sentinels, const std::shared_ptr<void>& owner, Record& row) {
+                internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), sentinels};
+                if (!read_fields<0>(cursor, row) || cursor.pos == cursor.end || cursor.pos == bytes.data())
+                    return 0;
+                const size_t length = static_cast<size_t>(cursor.pos - bytes.data());
+                if (*cursor.pos == '\r') ++cursor.pos;
+                if (cursor.pos == cursor.end || *cursor.pos != '\n') return 0;
+
+                IF_CONSTEXPR (view_count != 0) *row.backing() = owner;
+                row.failed = row.width = sizeof...(T);
+#if CSV_ENABLE_THREADS
+                row.raw_length = length;
+#else
+                (void)length;
+#endif
+                return static_cast<size_t>(cursor.pos - bytes.data()) + 1;
+            }
+
             void configure(const std::array<size_t, sizeof...(T)>& indices) {
                 columns.assign(indices.begin(), indices.end());
                 std::sort(columns.begin(), columns.end());
@@ -311,21 +404,6 @@ namespace csv {
                 }
             }
         };
-
-        template<size_t I>
-        CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T)>::type
-        stage_ordered(const csv::string_view*) {}
-
-        template<size_t I>
-        CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T)>::type
-        stage_ordered(const csv::string_view* fields) {
-            IF_CONSTEXPR (I == 0) {
-                plan_->begin(staged_);
-                staged_.width = sizeof...(T);
-            }
-            Plan::template stage_value<I>(staged_, fields[I]);
-            if (staged_.failed == sizeof...(T)) stage_ordered<I + 1>(fields);
-        }
 
         bool matches(const internals::ColNamesPtr& schema) const noexcept {
             return schema_ && schema_ == schema;

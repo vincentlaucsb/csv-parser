@@ -267,26 +267,18 @@ namespace csv {
             size_t record_capacity_hint(size_t record_size) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
 
-            template<size_t N, class Stage, class Commit>
-            void read_ordered(size_t limit, const Stage& stage, const Commit& commit) {
-                // Reuse the complete preview after header processing. Leave
-                // BOM handling, split CRLFs and trimming to the normal path.
-                if (limit < 2 || !window_.exhausted || refill_window_ || window_.offset == 0 ||
-                    resident_offset_ != 0 || !format.format.trim_chars.empty() || eof_ || error_) return;
-
-                std::array<csv::string_view, N> fields;
-                OrderedOutput::Sink sink{fields.data(), N};
-                CSVScanner<OrderedOutput> scanner(parse_flags_, whitespace_flags());
-                auto result = scanner.parse_prefix(window_.bytes, {}, sink, {}, 1, true);
-                while (result.complete_prefix_length && scanner.output_policy().simple()) {
-                    // As in next_bound, only advance after conversion returns.
-                    // A throwing record constructor consumes the staged row.
-                    stage(fields.data());
-                    consume_window(result.complete_prefix_length, false);
-                    if (!commit() || --limit == 0 || eof_) return;
-                    result = scanner.resume_prefix(sink, true);
-                }
+            template<class Plan, class Record>
+            CSV_FORCE_INLINE bool next_ordered(const Plan& plan, Record& row) {
+                // Leave BOM processing and window refills to next_bound.
+                if (!plan.ordered || refill_window_ || window_.offset == 0 || eof_ || error_) return false;
+                const auto* sentinels = this->ordered_sentinels();
+                if (!sentinels) return false;
+                const size_t consumed = plan.read_ordered(window_.bytes, *sentinels, window_.owner, row);
+                if (!consumed) return false;
+                consume_window(consumed, false);
+                return true;
             }
+
             csv::string_view resident_text(size_t offset) const noexcept;
 #if CSV_ENABLE_THREADS
             void resume_at_record(size_t offset);

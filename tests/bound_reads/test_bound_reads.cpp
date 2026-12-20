@@ -2,6 +2,7 @@
 #include "internal/parser/mmap.hpp"
 #include "internal/parser/stream.hpp"
 
+#include <cmath>
 #include <limits>
 
 using namespace csv;
@@ -82,6 +83,44 @@ namespace {
         CHECK_FALSE(moved_reader.try_read_row(ordinary, error));
         CHECK(error.code == CSVErrorCode::ConversionFailed);
     }
+}
+
+TEST_CASE("Ordered bindings validate scalar boundaries before publishing", "[bound_reads][ordered]") {
+    const auto bad = GENERATE(as<std::string>{}, "42x,1.5,true,1970-01-02", "42,1e+,true,1970-01-02",
+        "42,1.5,falsex,1970-01-02", "42,1.5,true,1970-01-02x", "-1,1.5,true,1970-01-02");
+    CSVFormat format;
+    format.header_row(0).threading(false);
+    for_bound_sources("label,id,rate,flag,day\r\n"
+        "first,12,1.25e2,TrUe,1970-01-02\r\n"
+        "\"second, item\",13,-0,false,1970-01-03\n"
+        "third,14,-0.0,true,1970-01-04\n"
+        "invalid," + bad + "\n", format, [](CSVReader& reader, CSVError& error) {
+            csv::string_view label;
+            unsigned id = 0;
+            double rate = 0;
+            bool flag = false;
+            std::chrono::hours day{};
+            auto binding = reader.try_bind_columns(error, label, id, rate, flag, day);
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label == "first");
+            CHECK(id == 12);
+            CHECK(rate == 125);
+            CHECK(flag);
+            CHECK(day.count() == 24);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label == "second, item");
+            CHECK_FALSE(std::signbit(rate));
+            CHECK_FALSE(flag);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(label == "third");
+            CHECK(id == 14);
+            CHECK(std::signbit(rate));
+            CHECK(flag);
+            CHECK(day.count() == 72);
+        });
 }
 
 TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bound_reads]") {

@@ -21,7 +21,30 @@ namespace csv {
                 output_ = &output;
                 auto sink = row_sink();
                 ResetSink reset{scanner_.output_policy()};
-                return scanner_.parse_chunk(bytes, sink.views ? owner : std::shared_ptr<void>{}, sink, options);
+                const auto source = sink.views ? owner : std::shared_ptr<void>{};
+                const auto* sentinels = scanner_.ordered_sentinels();
+                if (!plan_->ordered || !sentinels)
+                    return scanner_.parse_chunk(bytes, source, sink, options);
+
+                // A speculative slice may start inside a field. Establish
+                // the first record boundary and keep it for validation.
+                auto result = scanner_.parse_prefix(bytes, source, sink, options, 1, false);
+                size_t offset = result.complete_prefix_length;
+                if (!offset || offset == bytes.size()) return result;
+                while (offset < bytes.size()) {
+                    const size_t consumed = plan_->read_ordered(bytes.substr(offset), *sentinels, source, row_);
+                    if (!consumed) break;
+                    row_.source_offset = options.source_start + offset;
+                    output.push_back(std::move(row_));
+                    offset += consumed;
+                }
+                // Prepare even an empty tail so end_feed never sees a stale
+                // chunk. Validation uses offsets relative to the full slice.
+                const auto tail = scanner_.parse_chunk(bytes.substr(offset), source, sink,
+                    ParserChunkOptions({}, options.source_start + offset));
+                result.complete_prefix_length = offset + tail.complete_prefix_length;
+                result.ending_state = tail.ending_state;
+                return result;
             }
 
             void release_chunk() noexcept {}

@@ -110,39 +110,6 @@ namespace csv {
 
             using BoundScanner = CSVScanner<BoundOutput>;
 
-            // Store one complete row for conversion in binding order. Stop at
-            // the first row that needs the general decoder or width policy.
-            class OrderedOutput {
-            public:
-                struct Sink {
-                    csv::string_view* fields;
-                    size_t count;
-                };
-
-                void set_output(Sink& sink) noexcept { sink_ = &sink; }
-                bool simple() const noexcept { return simple_; }
-
-                void begin_chunk(csv::string_view bytes, std::shared_ptr<void>, size_t,
-                    const ParseFlagMap&, const WhitespaceMap&, bool, const ColNamesPtr&) {
-                    bytes_ = bytes;
-                }
-
-                CSV_FORCE_INLINE void push_field(size_t base, size_t column,
-                    size_t start, size_t length, bool doubled) {
-                    if (column < sink_->count) sink_->fields[column] = bytes_.substr(base + start, length);
-                    if (doubled) simple_ = false;
-                }
-
-                CSV_FORCE_INLINE void end_row(size_t, size_t, size_t width) {
-                    if (width != sink_->count) simple_ = false;
-                }
-
-            private:
-                csv::string_view bytes_;
-                Sink* sink_ = nullptr;
-                bool simple_ = true;
-            };
-
             struct RecordSample {
                 size_t bytes = 0;
                 size_t rows = 0;
