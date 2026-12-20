@@ -1,0 +1,32 @@
+diff --git a/include/internal/thread_safe_deque.hpp b/include/internal/thread_safe_deque.hpp
+index a44f521..04a90b5 100644
+--- a/include/internal/thread_safe_deque.hpp
++++ b/include/internal/thread_safe_deque.hpp
+@@ -67,9 +67,15 @@ namespace csv {
+
+             void push_back(T&& item) {
+                 std::lock_guard<std::mutex> lock{ this->_lock };
+-                std::vector<T> batch;
+-                batch.push_back(std::move(item));
+-                this->batches_.push_back(std::move(batch));
++                if (this->batches_.empty() || this->batches_.back().size() >= 64) {
++                    std::vector<T> batch;
++                    batch.reserve(64);
++                    batch.push_back(std::move(item));
++                    this->batches_.push_back(std::move(batch));
++                }
++                else {
++                    this->batches_.back().push_back(std::move(item));
++                }
+                 this->size_++;
+                 this->_is_empty.store(false, std::memory_order_release);
+
+@@ -242,7 +248,7 @@ namespace csv {
+
+             size_t leading_singletons_locked(size_t limit) const noexcept {
+                 const size_t available = std::min(this->size_, limit);
+-                // The serial parser produces only singleton batches.
++                // All remaining batches contain one unread item.
+                 if (this->size_ == this->batches_.size()) return available;
+                 size_t count = 1;
+                 for (auto next = std::next(this->batches_.begin());
