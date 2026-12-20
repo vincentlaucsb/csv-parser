@@ -152,6 +152,11 @@ add_csv_parser_test_target(csv_test
     test_stream_sources.cpp
 )
 
+if(MSVC)
+    # AddressSanitizer can push the binding tests past the COFF section limit.
+    target_compile_options(csv_test PRIVATE /bigobj)
+endif()
+
 if(CSV_ENABLE_EXCEPTIONS)
 target_sources(csv_test PRIVATE
     test_col_names.cpp
