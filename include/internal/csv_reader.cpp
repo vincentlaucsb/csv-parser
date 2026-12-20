@@ -23,7 +23,7 @@ namespace csv {
     std::unique_ptr<CSVReader> CSVReader::try_open(
         csv::string_view filename, CSVError& error, const CSVFormat& format) {
         error.clear();
-        std::unique_ptr<CSVReader> reader(new CSVReader(format, initialize_tag{}));
+        std::unique_ptr<CSVReader> reader(new CSVReader());
         reader->open_file(filename, format);
         error = reader->error_;
         return error ? nullptr : std::move(reader);
@@ -36,7 +36,7 @@ namespace csv {
             internals::fail_static(error, CSVErrorCode::InvalidArgument, internals::ERROR_READER_NULL_STREAM);
             return nullptr;
         }
-        std::unique_ptr<CSVReader> reader(new CSVReader(format, initialize_tag{}));
+        std::unique_ptr<CSVReader> reader(new CSVReader());
         reader->owned_stream = std::move(source);
         reader->init_from_stream(*reader->owned_stream, format);
         error = reader->error_;

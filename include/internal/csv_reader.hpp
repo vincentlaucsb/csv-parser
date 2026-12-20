@@ -191,7 +191,7 @@ namespace csv {
             TStream& source, CSVError& error,
             const CSVFormat& format = CSVFormat::guess_csv()) {
             error.clear();
-            std::unique_ptr<CSVReader> reader(new CSVReader(format, initialize_tag{}));
+            std::unique_ptr<CSVReader> reader(new CSVReader());
             reader->init_from_stream(source, format);
             error = reader->error_;
             return error ? nullptr : std::move(reader);
@@ -213,8 +213,7 @@ namespace csv {
 #endif
 
 #if CSV_EXCEPTIONS_ENABLED
-        CSVReader(csv::string_view filename, const CSVFormat& format = CSVFormat::guess_csv())
-            : CSVReader(format, initialize_tag{}) {
+        CSVReader(csv::string_view filename, const CSVFormat& format = CSVFormat::guess_csv()) {
             open_file(filename, format);
             internals::throw_error(error_);
         }
@@ -233,8 +232,7 @@ namespace csv {
          */
         template<typename TStream,
             csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
-        CSVReader(TStream& source, const CSVFormat& format = CSVFormat::guess_csv())
-            : CSVReader(format, initialize_tag{}) {
+        CSVReader(TStream& source, const CSVFormat& format = CSVFormat::guess_csv()) {
             init_from_stream(source, format);
             internals::throw_error(error_);
         }
@@ -245,8 +243,7 @@ namespace csv {
          *  CSVReader takes ownership and guarantees the stream outlives parsing.
          */
         CSVReader(std::unique_ptr<std::istream> source,
-            const CSVFormat& format = CSVFormat::guess_csv())
-            : CSVReader(format, initialize_tag{}) {
+            const CSVFormat& format = CSVFormat::guess_csv()) {
             owned_stream = std::move(source);
             if (!owned_stream)
                 throw std::invalid_argument(internals::ERROR_READER_NULL_STREAM);
@@ -798,9 +795,7 @@ namespace csv {
         /**@}*/
 
     private:
-        struct initialize_tag {};
-        CSVReader(const CSVFormat& format, initialize_tag)
-            : _format(format) {}
+        CSVReader() = default;
         CSVError error_;
         // A binding determines T at runtime. Only a change of read mode needs
         // type erasure; producing and consuming records both use ReaderQueue<T>.
