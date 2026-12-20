@@ -383,17 +383,21 @@ https://vincentlaucsb.github.io/csv-parser/csv.hpp
 Please see the [single_header](https://github.com/vincentlaucsb/single_header) project if you are interested in using the same C++ amalgamator this library uses. It is a Clang-backed executable that supports stitching (collapsing a method's declaration and implementation), namespace collapsing, `#include` hoisting/deduplication and other optimizations.
 
 ### CMake Instructions
-If you're including this in another CMake project, you can simply clone this repo into your project directory,
-and add the following to your CMakeLists.txt:
+For an existing checkout, link the `csv` target. An ordinary clone skips the
+`tests/data` submodule. Embedded builds leave tests, programs and benchmarks
+out of the default build, even when the parent application builds its own tests.
 
-```
+```cmake
 add_subdirectory(csv-parser)
+target_link_libraries(my_app PRIVATE csv)
+```
 
-# ...
+To skip downloading the benchmark files too, use a sparse clone for the core library.
 
-add_executable(<your program> ...)
-target_link_libraries(<your program> csv)
-
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/vincentlaucsb/csv-parser.git
+git -C csv-parser sparse-checkout init --cone
+git -C csv-parser sparse-checkout set cmake include third_party
 ```
 
 CMake builds use fast_float for floating-point conversion. They reuse a compatible
@@ -424,8 +428,36 @@ set(CSV_CXX_STANDARD 11)
 add_subdirectory(csv-parser)
 ```
 
-#### Avoid cloning with FetchContent
-Don't want to clone? No problem. There's also [a simple example documenting how to use CMake's FetchContent module to integrate this library](https://github.com/vincentlaucsb/csv-parser/wiki/Example:-Using-csv%E2%80%90parser-with-CMake-and-FetchContent).
+#### FetchContent
+
+Git source archives omit the benchmark tree and test data. Set
+`CSV_PARSER_REVISION` to the commit you want to use.
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(csv_parser
+    URL "https://github.com/vincentlaucsb/csv-parser/archive/${CSV_PARSER_REVISION}.tar.gz")
+FetchContent_MakeAvailable(csv_parser)
+target_link_libraries(my_app PRIVATE csv)
+```
+
+If you use `GIT_REPOSITORY` instead, add `GIT_SUBMODULES ""` to
+`FetchContent_Declare` (CMake 3.16+) to skip test data. Git still checks
+out tracked benchmarks. CMake build options take effect after the download.
+
+#### Developing the library
+
+For a standalone build, initialize the fixtures before configuring a fresh
+build directory to enable developer settings, tests and programs by default.
+
+```sh
+git submodule update --init --recursive tests/data
+cmake -S . -B build/dev
+```
+
+Use `-DCSV_DEVELOPER=OFF` for a fresh library-only build with fixtures present.
+`CSV_BUILD_TESTS` and `CSV_BUILD_PROGRAMS` can be set separately. Use a full
+checkout for [benchmark development](benchmarks/README.md).
 
 ### Bazel Instructions
 

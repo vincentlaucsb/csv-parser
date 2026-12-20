@@ -66,7 +66,7 @@ target_include_directories(csv INTERFACE ../)
 
 # Scalar-only variant of the library: same sources, CSV_NO_SIMD defined.
 # Used by csv_bench_no_simd to provide a fair apples-to-apples benchmark.
-add_library(csv_no_simd STATIC "")
+add_library(csv_no_simd STATIC EXCLUDE_FROM_ALL "")
 get_target_property(_csv_sources csv SOURCES)
 target_sources(csv_no_simd PRIVATE ${_csv_sources})
 set_target_properties(csv_no_simd PROPERTIES LINKER_LANGUAGE CXX)
