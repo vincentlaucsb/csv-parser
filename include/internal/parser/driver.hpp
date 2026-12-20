@@ -268,12 +268,12 @@ namespace csv {
             bool next_bound(size_t bytes, BoundRowSink& sink);
 
             template<class Plan, class Record>
-            CSV_FORCE_INLINE bool next_ordered(const Plan& plan, Record& row) {
+            CSV_FORCE_INLINE bool next_typed(const Plan& plan, Record& row) {
                 // Leave BOM processing and window refills to next_bound.
-                if (!plan.ordered || refill_window_ || window_.offset == 0 || eof_ || error_) return false;
-                const auto* sentinels = this->ordered_sentinels();
+                if (!plan.dense || refill_window_ || window_.offset == 0 || eof_ || error_) return false;
+                const auto* sentinels = this->scalar_sentinels();
                 if (!sentinels) return false;
-                const size_t consumed = plan.read_ordered(window_.bytes, *sentinels, window_.owner, row);
+                const size_t consumed = plan.read_record(window_.bytes, *sentinels, window_.owner, row);
                 if (!consumed) return false;
                 consume_window(consumed, false);
                 return true;

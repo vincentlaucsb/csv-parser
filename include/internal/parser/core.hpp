@@ -376,7 +376,7 @@ namespace csv {
 
             // Scalar tokens cannot contain these delimiters or quotes.
             // Other dialects need the scanner to locate field boundaries.
-            const SentinelVecs* ordered_sentinels() const noexcept {
+            const SentinelVecs* scalar_sentinels() const noexcept {
                 const char d = simd_sentinels_.v_delim[0], q = simd_sentinels_.v_quote[0];
                 return !has_ws_trimming_ && (q == '"' || q == d) &&
                     (d == ',' || d == ';' || d == '|' || d == '\t') ? &simd_sentinels_ : nullptr;

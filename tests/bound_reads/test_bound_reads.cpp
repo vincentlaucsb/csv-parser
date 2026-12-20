@@ -123,6 +123,29 @@ TEST_CASE("Ordered bindings validate scalar boundaries before publishing", "[bou
         });
 }
 
+TEST_CASE("Permuted scalar reads report errors in binding order", "[bound_reads][ordered]") {
+    // On the last row the first invalid field on disk is the last
+    // destination. Retrying that row must preserve both error precedence
+    // and the view from the previous successful publication.
+    for_bound_sources("score,enabled,name\n1.5,true,one\n2.75,false,two\nwrong,trueX,three\n",
+        CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            csv::string_view name;
+            bool enabled = false;
+            double score = 0;
+            auto binding = reader.try_bind_columns(error, column("name", name),
+                column("enabled", enabled), column("score", score));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message().find("Record 3, column 1") != std::string::npos);
+            CHECK(name == "two");
+            CHECK_FALSE(enabled);
+            CHECK(score == 2.75);
+        });
+}
+
 TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bound_reads]") {
     auto format = CSVFormat::guess_csv();
     format.column_names_policy(ColumnNamePolicy::CASE_INSENSITIVE);

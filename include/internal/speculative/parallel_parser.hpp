@@ -22,8 +22,8 @@ namespace csv {
                 auto sink = row_sink();
                 ResetSink reset{scanner_.output_policy()};
                 const auto source = sink.views ? owner : std::shared_ptr<void>{};
-                const auto* sentinels = scanner_.ordered_sentinels();
-                if (!plan_->ordered || !sentinels)
+                const auto* sentinels = scanner_.scalar_sentinels();
+                if (!plan_->dense || !sentinels)
                     return scanner_.parse_chunk(bytes, source, sink, options);
 
                 // A speculative slice may start inside a field. Establish
@@ -32,7 +32,7 @@ namespace csv {
                 size_t offset = result.complete_prefix_length;
                 if (!offset || offset == bytes.size()) return result;
                 while (offset < bytes.size()) {
-                    const size_t consumed = plan_->read_ordered(bytes.substr(offset), *sentinels, source, row_);
+                    const size_t consumed = plan_->read_record(bytes.substr(offset), *sentinels, source, row_);
                     if (!consumed) break;
                     row_.source_offset = options.source_start + offset;
                     output.push_back(std::move(row_));

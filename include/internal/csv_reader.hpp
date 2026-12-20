@@ -1027,7 +1027,7 @@ namespace csv {
         template<class Binding, class Publish>
         bool read_serial_binding(Binding& binding, const Publish& publish) {
             if (binding.plan_->columns.size() == n_cols &&
-                parser->next_ordered(*binding.plan_, binding.staged_)) {
+                parser->next_typed(*binding.plan_, binding.staged_)) {
                 ++physical_record_;
                 return commit_read_binding(binding, binding.staged_, publish);
             }

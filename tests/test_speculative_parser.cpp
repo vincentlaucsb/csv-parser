@@ -765,8 +765,8 @@ namespace {
     struct TypedTestPlan {
         std::vector<size_t> columns;
 
-        static constexpr bool ordered = false;
-        static size_t read_ordered(csv::string_view, const SentinelVecs&,
+        static constexpr bool dense = false;
+        static size_t read_record(csv::string_view, const SentinelVecs&,
             const std::shared_ptr<void>&, TypedTestRecord&) { return 0; }
 
         void begin(TypedTestRecord& row) const { row = TypedTestRecord(); }

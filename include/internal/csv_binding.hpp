@@ -182,6 +182,10 @@ namespace csv {
             const char* end;
             const SentinelVecs& sentinels;
 
+            CSV_FORCE_INLINE bool delimiter() {
+                return pos != end && *pos++ == sentinels.v_delim[0];
+            }
+
             template<class T>
             CSV_FORCE_INLINE typename std::enable_if<std::is_integral<T>::value, bool>::type
             read(T& value) {
@@ -333,6 +337,9 @@ namespace csv {
             std::array<size_t, sizeof...(T)> heads;
             std::array<size_t, sizeof...(T)> next;
             std::array<Stage, sizeof...(T)> stages;
+            using Read = bool (*)(internals::BoundCursor&, Record&);
+            std::array<Read, sizeof...(T)> readers;
+            bool dense = false;
             bool ordered = true;
 
             void begin(Record& row) const noexcept {
@@ -355,6 +362,21 @@ namespace csv {
             }
 
             template<size_t I>
+            static CSV_FORCE_INLINE bool read_value(internals::BoundCursor& cursor, Record& row) {
+                return cursor.read(std::get<I>(row.values));
+            }
+
+            // A one-to-one permutation can still consume the input in
+            // physical order. Identity mappings inline each conversion.
+            CSV_FORCE_INLINE bool read_permuted(internals::BoundCursor& cursor, Record& row) const {
+                for (size_t i = 0; i < sizeof...(T); ++i) {
+                    if (i && !cursor.delimiter()) return false;
+                    if (!readers[heads[i]](cursor, row)) return false;
+                }
+                return true;
+            }
+
+            template<size_t I>
             static CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T), bool>::type
             read_fields(internals::BoundCursor&, Record&) { return true; }
 
@@ -362,18 +384,18 @@ namespace csv {
             static CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T), bool>::type
             read_fields(internals::BoundCursor& cursor, Record& row) {
                 IF_CONSTEXPR (I != 0) {
-                    if (cursor.pos == cursor.end || *cursor.pos++ != cursor.sentinels.v_delim[0]) return false;
+                    if (!cursor.delimiter()) return false;
                 }
-                return cursor.read(std::get<I>(row.values)) && read_fields<I + 1>(cursor, row);
+                return read_value<I>(cursor, row) && read_fields<I + 1>(cursor, row);
             }
 
             // A zero length leaves the entire record to the CSV scanner,
             // including quotes, short windows and conversion diagnostics.
-            static CSV_FORCE_INLINE size_t read_ordered(csv::string_view bytes,
-                const internals::SentinelVecs& sentinels, const std::shared_ptr<void>& owner, Record& row) {
+            CSV_FORCE_INLINE size_t read_record(csv::string_view bytes,
+                const internals::SentinelVecs& sentinels, const std::shared_ptr<void>& owner, Record& row) const {
                 internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), sentinels};
-                if (!read_fields<0>(cursor, row) || cursor.pos == cursor.end || cursor.pos == bytes.data())
-                    return 0;
+                const bool parsed = ordered ? read_fields<0>(cursor, row) : read_permuted(cursor, row);
+                if (!parsed || cursor.pos == cursor.end || cursor.pos == bytes.data()) return 0;
                 const size_t length = static_cast<size_t>(cursor.pos - bytes.data());
                 if (*cursor.pos == '\r') ++cursor.pos;
                 if (cursor.pos == cursor.end || *cursor.pos != '\n') return 0;
@@ -392,6 +414,7 @@ namespace csv {
                 columns.assign(indices.begin(), indices.end());
                 std::sort(columns.begin(), columns.end());
                 columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+                dense = !columns.empty() && columns.size() == sizeof...(T) && columns.back() == sizeof...(T) - 1;
                 heads.fill(sizeof...(T));
                 // Each physical slot links its destinations in binding argument order.
                 for (size_t i = indices.size(); i != 0;) {
@@ -436,6 +459,7 @@ namespace csv {
         bool resolve(const internals::ColNames& schema, CSVError& error, Plan& plan,
             Arg&& arg, Args&&... args) {
             plan.stages[I] = &Plan::template stage_value<I>;
+            plan.readers[I] = &Plan::template read_value<I>;
             return resolve_column(schema, error, I, indices_[I], std::get<I>(destinations_),
                 std::forward<Arg>(arg)) &&
                 resolve<I + 1>(schema, error, plan, std::forward<Args>(args)...);
