@@ -1187,7 +1187,9 @@ namespace internals {
      *  Pass `ForcePrivate = true` to serialize a record whose fields are private and
      *  which you cannot annotate [[=csv::Reflectable]].
      */
-    template<class Record, bool ForcePrivate = false, class Records>
+    template<class Record, bool ForcePrivate = false, class Records,
+        csv::enable_if_t<std::is_same<Record, typename std::decay<
+            decltype(*std::begin(std::declval<const Records&>()))>::type>::value, int> = 0>
     std::string serialize(const Records& records, bool write_header = true) {
         std::ostringstream out;
         serialize<ForcePrivate>(out, records, write_header);

@@ -1003,6 +1003,24 @@ TEST_CASE("serialize writes record_traits records with a header", "[serialize]")
     REQUIRE(csv == "ticker,quantity\nGLD,12\nSLV,30\n");
 }
 
+namespace {
+    template<class Record, class Rows, class = void>
+    struct accepts_explicit_serialize_record : std::false_type {};
+
+    template<class Record, class Rows>
+    struct accepts_explicit_serialize_record<Record, Rows, csv::void_t<
+        decltype(csv::serialize<Record>(std::declval<const Rows&>()))>> : std::true_type {};
+}
+
+TEST_CASE("serialize requires the explicit record type to match the range", "[serialize]") {
+    using Rows = std::vector<WriteWrapped>;
+    static_assert(accepts_explicit_serialize_record<WriteWrapped, Rows>::value,
+        "A matching explicit record type must be accepted.");
+    static_assert(!accepts_explicit_serialize_record<WriteTrade, Rows>::value,
+        "An unrelated explicit record type must be rejected.");
+    REQUIRE(csv::serialize<WriteWrapped>(Rows{{"alice", 1}}) == "name,score\nalice,1\n");
+}
+
 TEST_CASE("serialize can omit the header row", "[serialize]") {
     std::vector<WriteTrade> trades{ {"GLD", 12} };
     REQUIRE(csv::serialize<WriteTrade>(trades, /*write_header=*/false) == "GLD,12\n");
