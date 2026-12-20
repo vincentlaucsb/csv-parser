@@ -41,6 +41,11 @@ TEST_CASE("Numeric Converter Tsts", "[test_convert_number]") {
 
         set_decimal_places(2);
         REQUIRE(csv::internals::to_string(1.234) == "1.23");
+        // At -O2 GCC could reuse pow10 for different positions in both
+        // digit loops, producing non-digits such as "1.G3".
+        REQUIRE(csv::internals::to_string(1.23456) == "1.23");
+        REQUIRE(csv::internals::to_string(12.3456) == "12.35");
+        REQUIRE(csv::internals::to_string(123.45) == "123.45");
 
         // Expose precision/truncation bug for non-binary-exact decimal inputs.
         // With one decimal place, these should remain .3/.8 respectively.

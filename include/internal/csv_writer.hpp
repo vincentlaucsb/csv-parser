@@ -29,9 +29,11 @@ namespace internals {
     CSV_INLINE_VARIABLE int DECIMAL_PLACES = 5;
 
         /** Compute 10 to the power of an integral exponent. */
+        // CSV_CONST permits caching results by argument value. A reference
+        // would key on the address of a changing digit counter under GCC.
         template<typename T>
         CSV_CONST CONSTEXPR_14
-        long double pow10(const T& n) noexcept {
+        long double pow10(T n) noexcept {
             static_assert(std::is_integral<T>::value, "pow10 only supports integral exponents");
 
             long double multiplicand = n > 0 ? 10 : 0.1,
@@ -47,7 +49,7 @@ namespace internals {
 
         template<>
         CSV_CONST CONSTEXPR_14
-        long double pow10(const unsigned& n) noexcept {
+        long double pow10(unsigned n) noexcept {
             long double multiplicand = n > 0 ? 10 : 0.1,
                 ret = 1;
 
