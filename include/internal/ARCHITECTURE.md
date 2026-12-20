@@ -127,6 +127,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - ReaderQueue<CSVRow>
   - Owns a SingleThreadDeque for local rows and detached batches. Only a
     background coordinator needs a ThreadSafeDeque for producer handoff.
+  - The driver chooses background handoff once when it resolves the
+    format. A complete preview with one worker uses synchronous ordinary
+    and bound reads. The queue preserves that choice across reader moves.
+    The public format retains the caller's threading preference.
   - Synchronization protocol is documented in THREADSAFE_DEQUE_DESIGN.md.
 
 ### Relationship diagrams
@@ -339,11 +343,13 @@ speculative chunks carry no BOM state. Format guessing separately checks and
 strips the leading BOM once per `guess_format()` call, before scoring delimiter
 candidates.
 
-Both adapters use the pre-read preview of up to 500KB to check for a BOM and
-parse the header. The stream adapter keeps any unread preview bytes for the
-first full data window. It reads beyond the preview during construction if
-the selected header is incomplete. A preview too short to classify a BOM
-occurs only at end of input.
+Each adapter returns a preview of up to 500,000 bytes as the driver's first
+`CSVSourceWindow`. Files compare the byte count with the file size. Streams
+require EOF during the preview read. The window's `exhausted` flag means all
+source bytes are available. Unconsumed records still need decoding before
+the driver can signal EOF. A partial stream preview joins the first full
+data window. Header parsing can request more input if the selected header
+is incomplete. A preview too short to classify a BOM occurs only at EOF.
 
 Source adapters advance in original source bytes while parsers receive
 `chunk.substr(skip)` at `base_offset + skip`:

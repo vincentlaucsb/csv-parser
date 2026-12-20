@@ -169,8 +169,9 @@ namespace csv {
         /** Enable or disable parser threading at runtime.
          *
          *  Threading is enabled by default when the library is compiled with
-         *  `CSV_ENABLE_THREADS=1`. Disable it for workloads with many small CSVs
-         *  where a background parser thread costs more than it helps.
+         *  `CSV_ENABLE_THREADS=1`. When the initial preview holds the whole
+         *  input and only one parser worker is selected, both ordinary
+         *  and bound reads run on the caller thread.
          *
          *  When disabled, CSVReader parses synchronously on the caller thread and
          *  speculative parallel parsing is also disabled.

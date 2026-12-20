@@ -360,9 +360,10 @@ namespace {
     };
 }
 
-TEST_CASE("The reader chooses its row queue by coordinator mode, not worker count",
+TEST_CASE("Complete single-worker previews keep ordinary and bound reads local",
     "[reader_queue][stream_sources]") {
-    // Zero requests synchronous reads. One still has a background producer.
+    // A partial preview still needs background handoff with one worker.
+    const bool complete = GENERATE(false, true);
     const int mode = GENERATE(0, 1, 2);
     CSVError error;
     CSVFormat format;
@@ -371,15 +372,25 @@ TEST_CASE("The reader chooses its row queue by coordinator mode, not worker coun
         .speculative_parallel_threads(mode == 2 ? 2 : 1).speculative_parallel_min_bytes(0);
     REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_FLOOR, error));
 
+    const size_t row_count = complete ? 100 : 500001;
     std::string data = "id,value\n";
-    for (size_t i = 0; i < 500000; ++i)
+    for (size_t i = 0; i + 1 < row_count; ++i)
         data += std::to_string(i) + ",long-ordinary-field\n";
-    data += "500000,last";
+    data += std::to_string(row_count - 1) + ",last";
 
     auto validate = [&](CSVReader& initial) {
         SourceBudgetReader reader(std::move(initial));
-        CHECK(reader.has_background_queue() == (CSV_ENABLE_THREADS && mode != 0));
+        const bool background = format.is_threading_enabled() && (!complete || mode == 2);
+        CHECK(reader.has_background_queue() == background);
+        CHECK(reader.get_format().is_threading_enabled() == format.is_threading_enabled());
         CHECK(reader.parse_worker_count() == (CSV_ENABLE_THREADS && mode == 2 ? 2u : 1u));
+        // Start with a binding before any ordinary row can be buffered.
+        // Switching to lookahead must resume at the next record.
+        int first = -1;
+        auto first_binding = reader.try_bind_columns(error, column(0, first));
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(first_binding, error));
+        CHECK(first == 0);
         REQUIRE(reader.try_has_next_row(error));
         REQUIRE(reader.try_has_next_row(error));
         CSVRow retained;
@@ -389,10 +400,10 @@ TEST_CASE("The reader chooses its row queue by coordinator mode, not worker coun
         auto binding = reader.try_bind_columns(error, id, value);
         REQUIRE_FALSE(error);
         REQUIRE(reader.try_read_row(binding, error));
-        CHECK(id == 1);
+        CHECK(id == 2);
         CHECK(value == "long-ordinary-field");
         std::vector<CSVRow> rows;
-        size_t next = 2;
+        size_t next = 3;
         while (reader.try_read_chunk(rows, 4093, error)) {
             for (const auto& row : rows) {
                 size_t actual = 0;
@@ -404,11 +415,11 @@ TEST_CASE("The reader chooses its row queue by coordinator mode, not worker coun
             }
         }
         REQUIRE_FALSE(error);
-        CHECK(next == 500001);
-        CHECK(retained.try_field(0, error).get_sv() == "0");
+        CHECK(next == row_count);
+        CHECK(retained.try_field(0, error).get_sv() == "1");
         CHECK_FALSE(reader.try_has_next_row(error));
         CHECK_FALSE(error);
-        CHECK((reader.speculative_diagnostics().chunks > 0) == (CSV_ENABLE_THREADS && mode == 2));
+        CHECK((reader.speculative_diagnostics().chunks > 0) == (CSV_ENABLE_THREADS && mode == 2 && !complete));
     };
 #if !defined(__EMSCRIPTEN__)
     SECTION("Memory-mapped file") {

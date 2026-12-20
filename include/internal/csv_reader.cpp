@@ -76,7 +76,7 @@ namespace csv {
             error_ = parser_impl->error();
             return;
         }
-        auto resolved = parser_impl->get_resolved_format();
+        const auto& resolved = parser_impl->get_resolved_format();
         this->_format = resolved.format;
         this->_chunk_size = this->_format.get_chunk_size();
         this->n_cols = resolved.n_cols;
@@ -86,6 +86,8 @@ namespace csv {
         }
 
         this->parser = std::move(parser_impl);
+        records.reset(new internals::ReaderQueue<CSVRow>(resolved.background));
+        read_scheduler_.set_threading_enabled(resolved.background);
         this->parser->set_output(*records);
         this->initial_read();
     }

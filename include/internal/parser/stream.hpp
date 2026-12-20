@@ -16,10 +16,9 @@ namespace csv {
          *  reading more bytes. Retaining it preserves incomplete records.
          *
          *  @par Format resolution
-         *  The constructor reads a head buffer from the stream via get_csv_head()
-         *  and passes it to resolve_format_from_head(), which infers the delimiter
-         *  and header row when not explicitly set. The first data window
-         *  carries forward any unread bytes from the preview.
+         *  The driver infers the delimiter and header row from the preview
+         *  when not explicitly set. The first data window carries forward
+         *  any unread bytes from the preview.
          */
         template<typename TStream>
         class StreamParser : public CSVParserDriverBase {
@@ -30,18 +29,7 @@ namespace csv {
                 const ColNamesPtr& col_names = nullptr
             ) : CSVParserDriverBase(format, col_names),
                 source_(source) {
-                this->resolve_format_from_head(format);
-                if (this->error_) return;
-                this->parse_orchestrator_ = make_csv_parse_orchestrator(
-                    this->parse_flags_,
-                    this->whitespace_flags(),
-                    this->format.format,
-                    head_.bytes.size(),
-                    col_names,
-                    true,
-                    head_.exhausted
-                );
-                this->resolve_source_budget();
+                this->resolve_format_from_head(format, read_preview(format.get_chunk_size()));
             }
 
             StreamParser(
@@ -59,18 +47,6 @@ namespace csv {
                     false,
                     false
                 );
-            }
-
-            ~StreamParser() {}
-
-            csv::string_view get_csv_head(size_t budget) override {
-                head_.capacity = std::min(budget, CSV_HEAD_PREVIEW_SIZE);
-                head_.owner = allocate_input_buffer(head_.capacity);
-                auto* bytes = static_cast<char*>(head_.owner.get());
-                const size_t size = read_stream_bytes(source_, bytes, head_.capacity, this->error_);
-                head_.bytes = csv::string_view(bytes, size);
-                head_.exhausted = source_.eof();
-                return head_.bytes;
             }
 
             void reset_with_initial_state(ParserDFAState state) noexcept {
@@ -93,11 +69,17 @@ namespace csv {
             }
 
         private:
-            bool load_header_preview(CSVSourceWindow& window) override {
-                if (head_.bytes.empty()) return false;
-                window = std::move(head_);
-                head_ = {};
-                return true;
+            CSVSourceWindow read_preview(size_t budget) {
+                CSVSourceWindow window;
+                window.capacity = std::min(budget, CSV_HEAD_PREVIEW_SIZE);
+                window.owner = allocate_input_buffer(window.capacity);
+                auto* bytes = static_cast<char*>(window.owner.get());
+                const size_t size = read_stream_bytes(source_, bytes, window.capacity, this->error_);
+                window.bytes = csv::string_view(bytes, size);
+                window.exhausted = source_.eof();
+                window.preview = CSVSourceWindow::Preview::Stream;
+                if (window.exhausted) this->source_size_ = size;
+                return window;
             }
 
             size_t stream_window_size(size_t budget, size_t offset, size_t tail_size) const noexcept {
@@ -115,10 +97,6 @@ namespace csv {
             }
 
             CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) override {
-                if (head_.owner) {
-                    remainder = std::move(head_);
-                    head_ = {};
-                }
                 if (source_.eof()) {
                     if (source_.bad()) {
                         fail_static(this->error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
@@ -195,7 +173,6 @@ namespace csv {
                 return std::shared_ptr<void>(new char[size], std::default_delete<char[]>());
             }
 
-            CSVSourceWindow head_;
             TStream& source_;
         };
         }

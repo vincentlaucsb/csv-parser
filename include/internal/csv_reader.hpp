@@ -267,8 +267,7 @@ namespace csv {
          * Any active read scheduler on the source is joined before moving parser state to
          * avoid a thread continuing to run against the source object's address.
          */
-        CSVReader(CSVReader&& other) noexcept :
-            read_scheduler_(other._format.is_threading_enabled()) {
+        CSVReader(CSVReader&& other) noexcept {
             other.read_scheduler_.shutdown();
             this->move_state_from(other);
         }
@@ -801,8 +800,7 @@ namespace csv {
     private:
         struct initialize_tag {};
         CSVReader(const CSVFormat& format, initialize_tag)
-            : _format(format), records(new internals::ReaderQueue<CSVRow>(format.is_threading_enabled())),
-              read_scheduler_(format.is_threading_enabled()) {}
+            : _format(format) {}
         CSVError error_;
         // A binding determines T at runtime. Only a change of read mode needs
         // type erasure; producing and consuming records both use ReaderQueue<T>.
@@ -1009,7 +1007,7 @@ namespace csv {
         template<class Binding>
         void activate_binding(const Binding& binding) {
 #if CSV_ENABLE_THREADS
-            if (_format.is_threading_enabled()) {
+            if (records->shared()) {
                 using Queue = BoundQueue<Binding>;
                 active_queue_ = std::make_shared<Queue>();
                 next_offset_ = [](void* ptr, size_t& offset) {
@@ -1171,7 +1169,7 @@ namespace csv {
             this->n_cols = other.n_cols;
             this->_n_rows = other._n_rows;
             this->_chunk_size = other._chunk_size;
-            this->read_scheduler_.set_threading_enabled(this->_format.is_threading_enabled());
+            this->read_scheduler_.set_threading_enabled(records && records->shared());
             this->read_scheduler_.adopt_exception(other.read_scheduler_.take_exception());
             other.reset_after_move();
         }

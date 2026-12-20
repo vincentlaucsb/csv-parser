@@ -39,9 +39,8 @@ There are two source paths:
 - `StreamParser`
   - Used by `std::istream` constructors and by the filename constructor on
     Emscripten.
-  - Reads bytes into owned `std::string` windows.
-  - Carries incomplete trailing rows in `leftover_` and prepends them to the
-    next window.
+  - Reads bytes into owned buffers, carrying incomplete trailing records
+    into the next window.
 
 Both paths feed byte windows into the same orchestrator/parser core. Bugs may
 still exist in only one path because source ownership, window construction, and
@@ -52,8 +51,10 @@ remainder handling are different.
 `CSVReader` does not parse bytes directly. It asks `CSVReadScheduler` to run a
 read cycle.
 
-- With runtime threading enabled, the scheduler launches the read work on a
-  worker thread and transfers exceptions back to the consumer thread.
+- A complete preview with one parser worker keeps both ordinary and
+  bound reads on the caller. The driver still decodes unread records.
+- Other threaded reads use a background coordinator that transfers
+  exceptions back to the consumer thread.
 - With `CSVFormat::threading(false)`, the scheduler runs the same read work
   synchronously on the caller thread.
 - With `CSV_ENABLE_THREADS=0`, the scheduler is always synchronous.

@@ -14,10 +14,16 @@ It is useful when:
 
 ## Threading and input budgets
 
-When threading is available, a background thread feeds the reader while the
-caller consumes rows. On large files and streams, the parser also uses a pool
-of workers. The default threshold is 50 MiB. For streams of unknown size,
-parallel parsing can begin after that many bytes have been read.
+With threading enabled, a background thread normally feeds the reader while
+the caller consumes rows. If the initial preview (up to 500,000 bytes) holds
+the entire input and only one parser worker is selected, ordinary and bound
+reads run on the caller. A stream must signal EOF during the preview read to
+qualify. The reader still decodes records on demand, so opening a small file
+doesn't force all its records into memory as rows.
+
+On large files and streams, the parser also uses a pool of workers. The default
+threshold is 50 MiB. For streams of unknown size, parallel parsing can begin
+after that many bytes have been read.
 
 To choose a worker count, threshold, or total input budget for a reader:
 
@@ -115,5 +121,6 @@ Using every hardware thread is not always best for medium-sized files; fewer
 workers may reduce scheduling overhead and leave more CPU for downstream ETL
 work.
 
-For tiny CSVs, use `threading(false)` or set a higher threshold. For bulk ETL on
-large files, lower thresholds and explicit worker counts may be worth testing.
+For small inputs, `threading(false)` keeps all reads on the caller. Raising
+the threshold only affects speculative parsing. For bulk ETL on large files,
+lower thresholds and explicit worker counts may be worth testing.
