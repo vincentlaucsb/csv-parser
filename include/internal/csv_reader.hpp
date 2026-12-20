@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "common.hpp"
+
 #include <algorithm>
 #include <deque>
 #include <exception>
@@ -13,12 +15,14 @@
 #include <limits>
 #include <memory>
 #include <new>
+#ifdef CSV_HAS_CXX17
+#include <optional>
+#endif
 #include <sstream>
 #include <string>
 #include <type_traits>
 #include <vector>
 
-#include "common.hpp"
 #include "csv_exceptions.hpp"
 #include "csv_binding.hpp"
 #include "reader_queue.hpp"
@@ -362,20 +366,82 @@ namespace csv {
 #endif
 
 #ifdef CSV_HAS_REFLECTION
-        /** Bind public data members by name, applying any member-specific header overrides. */
-        template<class Record, class... Renames>
+        /** Bind public data members by name, applying any member-specific header overrides.
+         *
+         *  Pass `ForcePrivate = true` to bind non-public members of a record the
+         *  caller does not own and cannot annotate `[[=csv::Reflectable]]`. This is
+         *  the per-call equivalent of the `CSV_ALLOW_PRIVATE` build macro, scoped to
+         *  one binding instead of the whole translation unit. Use it only for types
+         *  whose representation you understand; it bypasses the record's access control.
+         */
+        template<bool ForcePrivate = false, class Record, class... Renames>
         auto try_bind_record(CSVError& error, Record& record, const Renames&... renames) const {
-            return internals::bind_reflected_columns(*this, error, record, renames...);
+            return internals::bind_reflected_columns<ForcePrivate>(*this, error, record, renames...);
         }
 #if CSV_EXCEPTIONS_ENABLED
-        template<class Record, class... Renames>
+        template<bool ForcePrivate = false, class Record, class... Renames>
         auto bind_record(Record& record, const Renames&... renames) const {
             CSVError error;
-            auto result = try_bind_record(error, record, renames...);
+            auto result = try_bind_record<ForcePrivate>(error, record, renames...);
             internals::throw_error(error);
             return result;
         }
 #endif
+
+        /** Consume the next row into `record`, forcing access to non-public members.
+         *
+         *  The per-call override for reading a reflected record whose fields are
+         *  private and which you cannot annotate (for example a third-party type).
+         *  Equivalent to try_read_row() otherwise. Fails to compile if `Record` is
+         *  not a reflected record (a record_traits or factory type ignores this).
+         */
+        template<class Record>
+        bool try_read_row_forced(Record& record, CSVError& error) {
+            static_assert(internals::supports_record_read<Record, true>(),
+                "try_read_row_forced requires a reflected record (no record_traits or factory).");
+            auto* binding = record_binding_for<Record, false, true>(error);
+            return binding && binding->read(*this, std::addressof(record), error);
+        }
+
+#if CSV_EXCEPTIONS_ENABLED
+        /** Consume the next row into `record`, forcing access to non-public members. */
+        template<class Record>
+        bool read_row_forced(Record& record) {
+            CSVError error;
+            const bool read = try_read_row_forced(record, error);
+            internals::throw_error(error);
+            return read;
+        }
+
+        /** Read a batch of reflected records, forcing access to non-public members. */
+        template<class Record>
+        bool read_chunk_forced(std::vector<Record>& out, size_t max_rows) {
+            CSVError error;
+            const bool read = try_read_chunk_forced(out, max_rows, error);
+            internals::throw_error(error);
+            return read;
+        }
+
+        /** Drain remaining reflected records, forcing access to non-public members. */
+        template<class Record>
+        std::vector<Record> deserialize_forced() {
+            std::vector<Record> out;
+            read_chunk_forced(out, (std::numeric_limits<size_t>::max)());
+            return out;
+        }
+#endif
+
+        /** Read a batch of reflected records, forcing access to non-public members. */
+        template<class Record>
+        bool try_read_chunk_forced(std::vector<Record>& out, size_t max_rows, CSVError& error) {
+            static_assert(internals::supports_record_read<Record, true>(),
+                "try_read_chunk_forced requires a reflected record (no record_traits or factory).");
+            out.clear();
+            if (!validate_chunk_size(max_rows, error)) return false;
+            if (error_) { error = error_; return false; }
+            auto* binding = record_binding_for<Record, true, true>(error);
+            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
+        }
 #endif
 
         /** Consume one record. A CSV conversion or width error preserves all destinations.
@@ -426,6 +492,109 @@ namespace csv {
             return binding && binding->read(*this, std::addressof(record), error);
         }
 
+        /** Consume the next row and assign `record` from its static factory.
+         *
+         *  Selected when `Record` declares `static Record from_csv_row(const CSVRow&)`
+         *  and is move- or copy-assignable. For immutable records (e.g. with const
+         *  members) use try_read_record() or the batch APIs, which construct in place.
+         *  Failure and EOF preserve `record`.
+         */
+        template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>() &&
+            (std::is_move_assignable<Record>::value || std::is_copy_assignable<Record>::value),
+            int> = 0>
+        bool try_read_row(Record& record, CSVError& error) {
+            CSVRow row;
+            if (!try_read_row(row, error)) return false;
+            record = Record::from_csv_row(row);
+            return true;
+        }
+
+#if CSV_EXCEPTIONS_ENABLED
+        /** Consume the next row and assign `record` from its static factory. */
+        template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>() &&
+            (std::is_move_assignable<Record>::value || std::is_copy_assignable<Record>::value),
+            int> = 0>
+        bool read_row(Record& record) {
+            CSVError error;
+            const bool read = try_read_row(record, error);
+            internals::throw_error(error);
+            return read;
+        }
+#endif
+
+#ifdef CSV_HAS_CXX17
+        /** Consume one row and construct a factory record, or std::nullopt at EOF.
+         *
+         *  Works for immutable factory records (const members, no default ctor)
+         *  because it constructs rather than assigns, and never invokes the factory
+         *  on an unread row. Returns std::nullopt at ordinary EOF and on failure;
+         *  inspect `error` to distinguish the two.
+         *
+         *  @note Requires C++17 or later.
+         */
+        template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
+        std::optional<Record> try_read_record(CSVError& error) {
+            CSVRow row;
+            if (!try_read_row(row, error)) return std::nullopt;
+            return Record::from_csv_row(row);
+        }
+
+#if CSV_EXCEPTIONS_ENABLED
+        /** Consume one row and construct a factory record, or std::nullopt at EOF.
+         *  Throws on a CSV error; returns std::nullopt only at ordinary EOF.
+         */
+        template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
+        std::optional<Record> read_record() {
+            CSVError error;
+            auto record = try_read_record<Record>(error);
+            internals::throw_error(error);
+            return record;
+        }
+#endif
+#endif
+
+        /** Clear `out` and build a batch of records with their static factory. */
+        template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
+        bool try_read_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
+            out.clear();
+            if (!validate_chunk_size(max_rows, error)) return false;
+            if (error_) { error = error_; return false; }
+            std::vector<CSVRow> rows;
+            bool produced = false;
+            while (out.size() < max_rows) {
+                const size_t want = max_rows - out.size();
+                if (!try_read_chunk(rows, want, error)) break;
+                produced = true;
+                for (CSVRow& row : rows) out.push_back(Record::from_csv_row(row));
+            }
+            return produced && !error;
+        }
+
+#if CSV_EXCEPTIONS_ENABLED
+        /** Build a batch of factory records. Throws on a CSV error, keeping the accepted prefix. */
+        template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
+        bool read_chunk(std::vector<Record>& out, size_t max_rows) {
+            if (max_rows == 0) { out.clear(); return false; }
+            CSVError error;
+            const bool read = try_read_chunk(out, max_rows, error);
+            internals::throw_error(error);
+            return read;
+        }
+
+        /** Read every remaining row into a vector of `Record`, choosing the applicable path.
+         *
+         *  Works for reflected/record_traits records and for factory records alike.
+         *  Equivalent to draining the reader; see the std::vector conversion operator.
+         */
+        template<class Record, csv::enable_if_t<internals::supports_record_read<Record>() ||
+            internals::uses_record_factory<Record>(), int> = 0>
+        std::vector<Record> deserialize() {
+            std::vector<Record> out;
+            read_chunk(out, (std::numeric_limits<size_t>::max)());
+            return out;
+        }
+#endif
+
         /** Read up to `max_rows` rows into a caller-owned batch buffer.
          *
          * This is the easiest way to process a CSV in bounded batches without
@@ -464,7 +633,8 @@ namespace csv {
          *  reader. At EOF the result is empty.
          */
         template<class Record, csv::enable_if_t<std::is_same<Record, CSVRow>::value ||
-            internals::supports_record_read<Record>(), int> = 0,
+            internals::supports_record_read<Record>() ||
+            internals::uses_record_factory<Record>(), int> = 0,
             csv::enable_if_t<CanCollectRecord<Record>::value, int> = 0>
         explicit operator std::vector<Record>() {
             std::vector<Record> out;
@@ -668,11 +838,11 @@ namespace csv {
             return &identity;
         }
 
-        template<class Record, bool Batch = false>
+        template<class Record, bool Batch = false, bool ForcePrivate = false>
         CSV_FORCE_INLINE RecordBinding* record_binding_for(CSVError& error) {
             if ((!record_binding_ || record_binding_->type != record_type<Record>() ||
                 (Batch && !record_binding_->read_chunk)) &&
-                !configure_record_binding<Record, Batch>(error)) return nullptr;
+                !configure_record_binding<Record, Batch, ForcePrivate>(error)) return nullptr;
             return record_binding_.get();
         }
 
@@ -760,12 +930,13 @@ namespace csv {
             }
         };
 
-        template<class Row, bool Batch>
+        template<class Row, bool Batch, bool ForcePrivate = false>
         bool configure_record_binding(CSVError& error) {
             error.clear();
             if (error_) { error = error_; return false; }
             std::unique_ptr<RecordBinding> candidate;
-            internals::bind_record_columns<Row>(RecordBinder<Row, Batch>{col_names, candidate, error});
+            internals::bind_record_columns<Row, ForcePrivate>(
+                RecordBinder<Row, Batch>{col_names, candidate, error});
             if (error) return false;
             if (!candidate)
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,

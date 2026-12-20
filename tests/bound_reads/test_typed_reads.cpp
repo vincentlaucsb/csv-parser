@@ -41,11 +41,74 @@ namespace {
         std::vector<std::unique_ptr<int>> notes;
     };
 
+    // A record that owns its construction with a static factory. The const member
+    // makes it non-assignable, so only the construction-based paths apply.
+    // The factory uses the checked field API so it compiles in both exception modes.
+    struct FactoryTrade {
+        const std::string symbol;
+        int quantity;
+
+        static FactoryTrade from_csv_row(const CSVRow& row) {
+            CSVError error;
+            std::string symbol;
+            int quantity = 0;
+            row.try_field("ticker", error).try_get(symbol);
+            row.try_field("quantity", error).try_get(quantity);
+            return FactoryTrade{ symbol, quantity };
+        }
+    };
+
+    // A factory record that is assignable, so the in-place read_row applies too.
+    struct AssignableFactoryTrade {
+        std::string symbol;
+        int quantity = -1;
+
+        static AssignableFactoryTrade from_csv_row(const CSVRow& row) {
+            CSVError error;
+            AssignableFactoryTrade trade{};
+            row.try_field("ticker", error).try_get(trade.symbol);
+            row.try_field("quantity", error).try_get(trade.quantity);
+            return trade;
+        }
+    };
+
 #ifdef CSV_HAS_REFLECTION
     struct ReflectedTypedTrade {
         std::string symbol;
         int quantity;
         double price;
+    };
+
+    // [[=csv::Rename]] maps a differently named header; [[=csv::Transient]] omits a member.
+    struct AnnotatedTrade {
+        [[=csv::Rename("ticker")]] std::string symbol;
+        int quantity;
+        double price;
+        [[=csv::Transient]] std::string scratch = "untouched";
+    };
+
+    // [[=csv::Reflectable]] exposes non-public members to reflected reads.
+    // Renames also work on private members, mapping underscored fields to headers.
+    class [[=csv::Reflectable]] PrivateTrade {
+        [[=csv::Rename("ticker")]] std::string symbol_;
+        [[=csv::Rename("quantity")]] int quantity_ = -1;
+        [[=csv::Rename("price")]] double price_ = -1;
+    public:
+        const std::string& symbol() const { return symbol_; }
+        int quantity() const { return quantity_; }
+        double price() const { return price_; }
+    };
+
+    // Stands in for a third-party type: private fields, no [[=csv::Reflectable]].
+    // The caller cannot annotate it, so it is read only with ForcePrivate=true.
+    class UnownedTrade {
+        [[=csv::Rename("ticker")]] std::string symbol_;
+        [[=csv::Rename("quantity")]] int quantity_ = -1;
+        [[=csv::Rename("price")]] double price_ = -1;
+    public:
+        const std::string& symbol() const { return symbol_; }
+        int quantity() const { return quantity_; }
+        double price() const { return price_; }
     };
 #endif
 }
@@ -181,6 +244,87 @@ TEST_CASE("Typed traits read owning values from reordered columns", "[typed_read
     check_owning_typed_reads<TypedTrade>("explicit \"first\" symbol", "explicit second symbol");
 }
 
+TEST_CASE("A factory record is detected and routed to the CSVRow path", "[typed_reads][factory]") {
+    static_assert(internals::uses_record_factory<FactoryTrade>(),
+        "A record with from_csv_row is factory-constructed.");
+    static_assert(!internals::supports_record_read<FactoryTrade>(),
+        "A factory record reads through the CSVRow path, not the binding engine.");
+}
+
+#ifdef CSV_HAS_CXX17
+TEST_CASE("try_read_record constructs immutable records from rows", "[typed_reads][factory]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        auto first = reader.try_read_record<FactoryTrade>(error);
+        REQUIRE(first.has_value());
+        REQUIRE_FALSE(error);
+        CHECK(first->symbol == "explicit \"first\" symbol");
+        CHECK(first->quantity == 12);
+
+        auto second = reader.try_read_record<FactoryTrade>(error);
+        REQUIRE(second.has_value());
+        CHECK(second->symbol == "explicit second symbol");
+        CHECK(second->quantity == 30);
+
+        auto past_end = reader.try_read_record<FactoryTrade>(error);
+        CHECK_FALSE(past_end.has_value());
+        CHECK_FALSE(error);
+    });
+}
+#endif
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("read_chunk builds a batch of factory records", "[typed_reads][factory]") {
+    std::vector<FactoryTrade> trades;
+    for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
+        REQUIRE(reader.try_read_chunk(trades, 10, error));
+        REQUIRE_FALSE(error);
+    });
+    REQUIRE(trades.size() == 2);
+    CHECK(trades[0].symbol == "explicit \"first\" symbol");
+    CHECK(trades[0].quantity == 12);
+    CHECK(trades[1].symbol == "explicit second symbol");
+    CHECK(trades[1].quantity == 30);
+}
+
+TEST_CASE("An assignable factory record supports in-place read_row", "[typed_reads][factory]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        AssignableFactoryTrade trade{};
+        REQUIRE(reader.try_read_row(trade, error));
+        REQUIRE_FALSE(error);
+        CHECK(trade.symbol == "explicit \"first\" symbol");
+        CHECK(trade.quantity == 12);
+    });
+}
+
+TEST_CASE("csv::deserialize builds a vector in one call", "[typed_reads][deserialize]") {
+    //! [Deserialize example]
+    const char input[] = "ticker,quantity\nGLD,12\nSLV,30\n";
+    auto trades = csv::deserialize<FactoryTrade>(input);
+    //! [Deserialize example]
+    REQUIRE(trades.size() == 2);
+    CHECK(trades[0].symbol == "GLD");
+    CHECK(trades[0].quantity == 12);
+    CHECK(trades[1].symbol == "SLV");
+    CHECK(trades[1].quantity == 30);
+}
+
+TEST_CASE("csv::deserialize also serves record_traits records", "[typed_reads][deserialize]") {
+    auto trades = csv::deserialize<TypedTrade>(typed_trade_input);
+    REQUIRE(trades.size() == 2);
+    check_trade(trades[0], "explicit \"first\" symbol", 12, 8.75);
+    check_trade(trades[1], "explicit second symbol", 30, 16.25);
+}
+
+TEST_CASE("reader.deserialize drains remaining records", "[typed_reads][deserialize]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError&) {
+        auto trades = reader.deserialize<TypedTrade>();
+        REQUIRE(trades.size() == 2);
+        check_trade(trades[0], "explicit \"first\" symbol", 12, 8.75);
+        check_trade(trades[1], "explicit second symbol", 30, 16.25);
+    });
+}
+#endif
+
 #if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("Typed traits support single-pass container construction", "[typed_reads]") {
     check_typed_ranges<TypedTrade>("explicit \"first\" symbol", "explicit second symbol");
@@ -315,6 +459,103 @@ TEST_CASE("Reflected typed reads support single-pass container construction", "[
     check_typed_ranges<ReflectedTypedTrade>("reflected first symbol", "reflected second symbol");
 }
 #endif
+
+TEST_CASE("Rename and Transient annotations map reflected members", "[typed_reads][reflection]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        AnnotatedTrade first{};
+        REQUIRE(reader.try_read_row(first, error));
+        REQUIRE_FALSE(error);
+        // "ticker" resolves the renamed symbol member; quantity and price map by name.
+        CHECK(first.symbol == "explicit \"first\" symbol");
+        CHECK(first.quantity == 12);
+        CHECK(first.price == 8.75);
+        // The transient member is never bound and keeps its initializer.
+        CHECK(first.scratch == "untouched");
+
+        AnnotatedTrade second{};
+        REQUIRE(reader.try_read_row(second, error));
+        REQUIRE_FALSE(error);
+        CHECK(second.symbol == "explicit second symbol");
+        CHECK(second.quantity == 30);
+        CHECK(second.price == 16.25);
+        CHECK(second.scratch == "untouched");
+    });
+}
+
+TEST_CASE("Reflectable annotation exposes private members to reflected reads",
+    "[typed_reads][reflection]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        PrivateTrade trade{};
+        REQUIRE(reader.try_read_row(trade, error));
+        REQUIRE_FALSE(error);
+        CHECK(trade.symbol() == "explicit \"first\" symbol");
+        CHECK(trade.quantity() == 12);
+        CHECK(trade.price() == 8.75);
+    });
+}
+
+TEST_CASE("ForcePrivate reads private members of an unannotated record",
+    "[typed_reads][reflection]") {
+    // Without the annotation the type is not a reflected record by default, but
+    // the forced read path grants access for this unowned type.
+    static_assert(!internals::supports_record_read<UnownedTrade>(),
+        "An unannotated private record is not mapped by default.");
+    static_assert(internals::supports_record_read<UnownedTrade, /*ForcePrivate=*/true>(),
+        "ForcePrivate=true makes the private record mappable.");
+
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        UnownedTrade trade{};
+        REQUIRE(reader.try_read_row_forced(trade, error));
+        REQUIRE_FALSE(error);
+        CHECK(trade.symbol() == "explicit \"first\" symbol");
+        CHECK(trade.quantity() == 12);
+        CHECK(trade.price() == 8.75);
+    });
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("ForcePrivate works through the explicit binding and batch paths",
+    "[typed_reads][reflection]") {
+    SECTION("Explicit bind_record with ForcePrivate") {
+        for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            UnownedTrade trade{};
+            auto binding = reader.try_bind_record</*ForcePrivate=*/true>(error, trade);
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(trade.symbol() == "explicit \"first\" symbol");
+            CHECK(trade.quantity() == 12);
+        });
+    }
+    SECTION("Forced batch deserialize") {
+        std::vector<UnownedTrade> trades;
+        for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
+            REQUIRE(reader.try_read_chunk_forced(trades, 10, error));
+            REQUIRE_FALSE(error);
+        });
+        REQUIRE(trades.size() == 2);
+        CHECK(trades[0].symbol() == "explicit \"first\" symbol");
+        CHECK(trades[0].quantity() == 12);
+        CHECK(trades[1].symbol() == "explicit second symbol");
+        CHECK(trades[1].quantity() == 30);
+    }
+}
+#endif
+
+TEST_CASE("A call-site rename overrides the Rename annotation", "[typed_reads][reflection]") {
+    for_bound_sources("Unit Price,quantity,price\nGLD,12,8.75\n", CSVFormat(),
+        [](CSVReader& reader, CSVError& error) {
+            AnnotatedTrade trade{};
+            // The annotation would bind "ticker"; the call-site rename wins and binds "Unit Price".
+            auto binding = reader.try_bind_record(error, trade,
+                csv::rename<^^AnnotatedTrade::symbol>("Unit Price"));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE_FALSE(error);
+            CHECK(trade.symbol == "GLD");
+            CHECK(trade.quantity == 12);
+            CHECK(trade.price == 8.75);
+        });
+}
 #endif
 
 TEST_CASE("Typed and ordinary reads share the reader cursor", "[typed_reads]") {
