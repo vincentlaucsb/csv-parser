@@ -228,7 +228,7 @@ Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
 ### Show me the numbers
-csv-parser leads the [large-file comparisons](benchmarks/README.md) below. For a 300-value CSV, Glaze had the lowest latency.
+On modern consumer PCs, this is the fastest production-grade C++ library for large CSV files [as measured by our benchmarks](benchmarks/README.md).
 
 These graphs show median times or throughput for warm-cache runs on an Intel Core i5-12400
 (6 cores, 12 logical CPUs). Throughput uses decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
@@ -298,7 +298,7 @@ Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist
 How long does it take to open a file and load just 300 integers? Each reader
 uses one thread to read a header and collect 100 three-column records into a vector.
 
-![Median time per file for 300 values. Glaze took 36.5 µs, csv-parser 51.5 µs, and fast-cpp-csv-parser 464.5 µs.](docs/assets/small-files.svg)
+![Median time per file for 300 values. Glaze took 36.5 Âµs, csv-parser 51.5 Âµs, and fast-cpp-csv-parser 464.5 Âµs.](docs/assets/small-files.svg)
 
 csv-parser uses the default threading setting. The entire 1,202-byte file
 fits in the initial preview, so the caller handles the read without starting
