@@ -245,6 +245,33 @@ Rankings checksum_rankings(const fs::path& path) {
     return ranks;
 }
 
+Rankings small_file_rankings(const fs::path& path) {
+    std::map<std::string, Samples> samples;
+    std::ifstream input(path, std::ios::binary);
+    require(input.is_open(), "Cannot open " + path_text(path));
+    csv::CSVReader csv_reader(input, csv::CSVFormat().variable_columns(csv::VariableColumnPolicy::THROW));
+    for (const auto& row : csv_reader) {
+        const auto round = row["round"].get<std::int64_t>();
+        const auto reads = row["reads"].get<int>();
+        const auto ns = row["ns"].get<double>();
+        require(reads > 0 && positive(ns) &&
+                samples[row["reader"].get<std::string>()].emplace(round, ns / reads).second,
+                "Invalid small-file timing or duplicate round");
+    }
+    require(samples.size() == 3, "Expected three small-file readers");
+    Rankings ranks;
+    for (const auto& reader : {parser_readers[0], strasser, glaze}) {
+        const auto& runs = samples.at(reader.id);
+        require(runs.size() % 6 == 0, "Incomplete small-file rotation");
+        const auto ns = sample_median(runs, 0, static_cast<std::int64_t>(samples.at("csv_parser").size()),
+                                      "Missing small-file measurements");
+        std::ostringstream latency;
+        latency << std::fixed << std::setprecision(1) << ns / 1000;
+        ranks.push_back(reader.row(1202.0 / ns, latency.str()));
+    }
+    return ranks;
+}
+
 Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
     constexpr std::int64_t bytes = 1447955215;
     using Engine = std::pair<std::string, int>;
@@ -434,7 +461,7 @@ Rankings analysis_rankings(const fs::path& path, const std::string& dataset, boo
 
 
 constexpr std::string_view usage =
-    "Usage: render_benchmark_charts [--chart structs|checksum|vehicles|dataframe|import-profile|payroll-frequency|quoted-frequency]\n"
+    "Usage: render_benchmark_charts [--chart structs|checksum|vehicles|small-files|dataframe|import-profile|payroll-frequency|quoted-frequency]\n"
     "       [--results FILE] [--zsv-results FILE] [--output FILE] [--subtitle TEXT]\n"
     "Run from the repository root. The default generates the README charts.\n"
     "Overrides require --chart. --zsv-results applies only to structs.\n";
@@ -463,7 +490,7 @@ Arguments parse_arguments(int argc, fs::path::value_type** argv) {
         else throw std::runtime_error("Unknown option " + option);
     }
     require(args.chart.empty() || args.chart == "structs" || args.chart == "checksum" || args.chart == "vehicles" ||
-            args.chart == "dataframe" || args.chart == "import-profile" ||
+            args.chart == "dataframe" || args.chart == "import-profile" || args.chart == "small-files" ||
             args.chart == "payroll-frequency" || args.chart == "quoted-frequency",
             "Unknown chart " + args.chart);
     require(!args.chart.empty() ||
@@ -577,6 +604,12 @@ int main(int argc, char** argv) try {
         auto ranks = vehicle_rankings(archived ? comparisons / "vehicle_ids/results/vehicle-id-aggregation.csv" : args.results, archived);
         write_chart(std::move(ranks), "Aggregate vehicle listing IDs", chart_subtitle(args, vehicle_subtitle),
                     args.output.empty() ? assets / "vehicle-id-aggregation.svg" : args.output);
+    }
+    if (args.chart.empty() || args.chart == "small-files") {
+        const auto path = args.results.empty() ? comparisons / "small_files/results/100x3.csv" : args.results;
+        const auto subtitle = std::string("100 rows, 3 integers each, 1,202 bytes") + desktop;
+        write_chart(small_file_rankings(path), "Load 300 integers into a vector", chart_subtitle(args, subtitle.c_str()),
+                    args.output.empty() ? assets / "small-files.svg" : args.output, "\xC2\xB5s / file");
     }
     return 0;
 } catch (const std::exception& error) {

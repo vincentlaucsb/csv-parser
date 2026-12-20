@@ -228,10 +228,10 @@ Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
 ### Show me the numbers
-On modern consumer PCs, this is the fastest production-grade C++ library [as measured by our benchmarks](benchmarks/README.md).
+csv-parser leads the [large-file comparisons](benchmarks/README.md) below. For a 300-value CSV, Glaze had the lowest latency.
 
-These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
-(6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
+These graphs show median times or throughput for warm-cache runs on an Intel Core i5-12400
+(6 cores, 12 logical CPUs). Throughput uses decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
 Each chart includes libraries that support the workload and pass output verification.
 With a **dynamic schema**, readers discover the columns at runtime. With a
@@ -292,6 +292,17 @@ numeric conversion, including rust-csv through FFI.
 
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
 **0.34 seconds (4.31 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+
+#### Load a small CSV (Fixed schema)
+
+How long does it take to open a file and load just 300 integers? Each reader
+uses one thread to read a header and collect 100 three-column records into a vector.
+
+![Median time per file for 300 values. Glaze took 36.5 µs, csv-parser 51.5 µs, and fast-cpp-csv-parser 464.5 µs.](docs/assets/small-files.svg)
+
+csv-parser uses the default threading setting. The entire 1,202-byte file
+fits in the initial preview, so the caller handles the read without starting
+a background thread. [Small-file measurements and reproduction steps](benchmarks/comparisons/small_files/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.
