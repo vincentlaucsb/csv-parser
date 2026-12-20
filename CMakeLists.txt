@@ -23,6 +23,7 @@ option(ENABLE_CODE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(CSV_ENABLE_THREADS "Enable multi-threaded CSV parsing" ON)
 option(CSV_ENABLE_EXCEPTIONS "Allow exception-based CSV APIs when compiler exceptions are enabled" ON)
 option(CSV_ENABLE_MODULE "Enable C++20 module" OFF)
+option(CSV_ENABLE_READER_MODULE "Enable the reader-only C++20 module csv.reader" OFF)
 if(CSV_ENABLE_EXCEPTIONS)
   # Respect host compiler flags, including downstream -fno-exceptions and
   # /EHs-c-. The headers make the same decision without requiring CMake.
@@ -149,10 +150,15 @@ include_directories(${CSV_INCLUDE_DIR})
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/FloatBackend.cmake)
 
-## Load developer specific CMake settings
-if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    SET(CSV_DEVELOPER TRUE)
+# A recursive checkout opts standalone builds into development by default.
+# Git can create an empty tests/data directory for an uninitialized submodule.
+set(_csv_developer_default OFF)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND
+   IS_DIRECTORY "${CSV_TEST_DIR}/data/real_data")
+  set(_csv_developer_default ON)
 endif()
+option(CSV_DEVELOPER "Enable CSV developer settings and default to tests and programs" ${_csv_developer_default})
+unset(_csv_developer_default)
 
 ## Main Library
 add_subdirectory(${CSV_SOURCE_DIR})
@@ -219,7 +225,7 @@ else()
 endif()
 
 ## Executables
-option(CSV_BUILD_PROGRAMS "Allow to disable building of programs" ON)
+option(CSV_BUILD_PROGRAMS "Build CSV command-line programs" ${CSV_DEVELOPER})
 if(CSV_BUILD_PROGRAMS AND NOT CSV_ENABLE_EXCEPTIONS)
     message(STATUS "Skipping command-line programs: they use exception-based CSV APIs")
 elseif(CSV_BUILD_PROGRAMS)
@@ -228,16 +234,16 @@ endif()
 
 option(CSV_BUILD_BENCHMARK_CHARTS "Build the README benchmark chart generator" OFF)
 if(CSV_BUILD_BENCHMARK_CHARTS)
+    if(NOT EXISTS "${CSV_ROOT_DIR}/benchmarks/charts/CMakeLists.txt")
+        message(FATAL_ERROR "Benchmark charts require a checkout with the benchmarks directory.")
+    endif()
     add_subdirectory(benchmarks/charts)
 endif()
 
 # C++ modules
-if(CSV_ENABLE_MODULE)
+if(CSV_ENABLE_MODULE OR CSV_ENABLE_READER_MODULE)
   add_subdirectory(src/modules)
 endif()
-
-## Tests
-option(CSV_BUILD_TESTS "Allow to disable building of tests" ON)
 
 ## Developer settings
 if (CSV_DEVELOPER)
@@ -255,7 +261,10 @@ if (CSV_DEVELOPER)
         -Wwrite-strings -Wpointer-arith -Winit-self \
         -Wconversion -Wno-sign-conversion -Werror")
     endif()
+endif()
 
+# Distribution builds also generate headers from checkouts without test data.
+if(CSV_DEVELOPER OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     # Generate a single header library
     set(CSV_SINGLE_HEADER_EXECUTABLE "" CACHE FILEPATH "Path to the single_header executable")
     set(CSV_SINGLE_HEADER_EXTRA_ARGS "" CACHE STRING "Additional single_header CLI arguments (CMake list)")
@@ -339,8 +348,8 @@ if (CSV_DEVELOPER)
       message(WARNING "Doxygen not found, skipping target 'doxygen'.")
     endif()
 
-    ## Tests
-    if (CSV_BUILD_TESTS)
+    option(CSV_BUILD_TESTS "Build CSV tests" ${CSV_DEVELOPER})
+    if(CSV_BUILD_TESTS)
       enable_testing()
       add_subdirectory("tests")
     endif()
