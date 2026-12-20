@@ -1,6 +1,7 @@
 # Small CSV reads on Windows
 
-See the [current preview design](preview.md) and the
+See the [ordered vector comparison](ordered.md),
+the [current preview design](preview.md) and the
 [first coordinator optimization](coordinator.md). The study below
 records the earlier experiments against the unmodified library.
 

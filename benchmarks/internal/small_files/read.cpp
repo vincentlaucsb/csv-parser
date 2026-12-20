@@ -1,10 +1,12 @@
-#include "csv.hpp"
+#include "small_file_record.hpp"
 
 #include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 struct Counts {
     size_t rows = 0, fields = 0, workers = 0, chunks = 0;
@@ -48,15 +50,54 @@ Counts consume(csv::CSVReader& reader, bool bound) {
     return result;
 }
 
-template<bool Verify>
-Counts read_file(const std::string& path, const csv::CSVFormat& format, bool stream, bool bound) {
+template<class Consume>
+auto read_file(const std::string& path, const csv::CSVFormat& format, bool stream, Consume consume_rows) {
     if (stream) {
         std::ifstream source(path, std::ios::binary);
         csv::CSVReader reader(source, format);
-        return consume<Verify>(reader, bound);
+        return consume_rows(reader);
     }
     csv::CSVReader reader(path, format);
-    return consume<Verify>(reader, bound);
+    return consume_rows(reader);
+}
+
+using Clock = std::chrono::steady_clock;
+
+void measure_vector(const std::string& path, const csv::CSVFormat& format, bool stream, size_t repeats) {
+    Counts counts;
+    auto collect = [&](csv::CSVReader& reader) {
+        std::vector<Record> rows(reader);
+        if (!repeats) {
+            counts.workers = reader.parse_worker_count();
+            counts.chunks = reader.speculative_diagnostics().chunks;
+        }
+        return rows;
+    };
+
+    Clock::duration elapsed{};
+    for (size_t i = 0; i < (repeats ? repeats : 1); ++i) {
+        const auto start = Clock::now();
+        const auto rows = read_file(path, format, stream, collect);
+        elapsed += Clock::now() - start;
+        int expected = 1;
+        for (const auto& row : rows) {
+            if (row.c0 != expected || row.c1 != expected + 1 || row.c2 != expected + 2)
+                throw std::runtime_error("Unexpected value in typed vector");
+            expected += 3;
+            if (!repeats) {
+                counts.add(std::to_string(row.c0));
+                counts.add(std::to_string(row.c1));
+                counts.add(std::to_string(row.c2));
+            }
+        }
+        counts.rows += rows.size();
+    }
+    if (repeats)
+        std::cout << std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() << ' ';
+    std::cout << counts.rows << ' ' << counts.rows * 3;
+    if (!repeats)
+        std::cout << ' ' << counts.hash << ' ' << counts.workers << ' ' << counts.chunks;
+    std::cout << std::endl;
 }
 
 int main() {
@@ -69,18 +110,23 @@ int main() {
         if (mode == "four")
             format.speculative_parallel_threads(4).speculative_parallel_min_bytes(0).chunk_size(512000);
         const bool stream = input == "stream";
+        if (input == "vector" || input == "vector_stream") {
+            measure_vector(path, format, input == "vector_stream", repeats);
+            continue;
+        }
         const bool bound = mode == "bound";
         if (!repeats) {
-            const auto c = read_file<true>(path, format, stream, bound);
+            const auto c = read_file(path, format, stream,
+                [bound](csv::CSVReader& reader) { return consume<true>(reader, bound); });
             std::cout << c.rows << ' ' << c.fields << ' ' << c.hash << ' '
                       << c.workers << ' ' << c.chunks << std::endl;
             continue;
         }
         size_t rows = 0, fields = 0;
-        using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
         for (size_t i = 0; i < repeats; ++i) {
-            const auto c = read_file<false>(path, format, stream, bound);
+            const auto c = read_file(path, format, stream,
+                [bound](csv::CSVReader& reader) { return consume<false>(reader, bound); });
             rows += c.rows;
             fields += c.fields;
         }

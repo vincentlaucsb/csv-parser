@@ -15,16 +15,28 @@ DATA = BUILD / "data"
 RESULTS = Path(__file__).parent / "results"
 
 
-def fixtures():
+def numeric_fixture(rows, cols, reverse=False):
+    path = DATA / f"{rows}x{cols}{'_reversed' if reverse else ''}.csv"
+    order = list(range(cols))
+    if reverse:
+        order.reverse()
+    with path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow([f"c{i}" for i in order])
+        for start in range(1, cols * rows, cols):
+            writer.writerow([start + i for i in order])
+    return path
+
+
+def fixtures(vector):
     DATA.mkdir(parents=True, exist_ok=True)
-    for rows, cols in [(100, 3), (10, 30)]:
-        path = DATA / f"{rows}x{cols}.csv"
-        with path.open("w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow([f"c{i}" for i in range(cols)])
-            for i in range(rows):
-                writer.writerow(range(i * cols + 1, (i + 1) * cols + 1))
-        yield path
+    yield numeric_fixture(100, 3)
+    if vector:
+        for rows in (1000, 20000, 40000):
+            yield numeric_fixture(rows, 3)
+        yield numeric_fixture(20000, 3, reverse=True)
+        return
+    yield numeric_fixture(10, 30)
     for profile, rows in [("quoted", 750), ("multiline", 3000), ("clean", 8400), ("quoted", 10800)]:
         path = DATA / f"{profile}{rows}.csv"
         subprocess.run([sys.executable, "benchmarks/scripts/generate_8col_dataset.py",
@@ -32,14 +44,19 @@ def fixtures():
         yield path
 
 
-def reference(path, bound):
+def reference(path, bound, vector):
     raw = path.read_bytes()
     h = 14695981039346656037
     with path.open(newline="") as f:
         reader = csv.reader(f)
-        cols = len(next(reader))
+        header = next(reader)
+        cols = len(header)
+        if vector:
+            order = [header.index(f"c{i}") for i in range(3)]
         for rows, row in enumerate(reader, 1):
             assert len(row) == cols
+            if vector:
+                row = [row[i] for i in order]
             for field in row[:3] if bound else row:
                 for byte in field.encode() + b"\xff":
                     h = (h ^ byte) * 1099511628211 & ((1 << 64) - 1)
@@ -56,15 +73,16 @@ def request(proc, path, case, repeats):
 
 
 def run(args, processes):
-    paths = {p.stem: p for p in (args.input or fixtures())}
-    files = {name: reference(p, args.bound) for name, p in paths.items()}
+    paths = {p.stem: p for p in (args.input or fixtures(args.vector))}
+    files = {name: reference(p, args.bound, args.vector) for name, p in paths.items()}
     if not args.input:
         assert all(f["bytes"] < 1_000_000 for f in files.values())
     rng = random.Random(args.seed)
     modes = ["sync", "default"] if args.input else ["sync", "default", "four"]
     if args.bound:
         modes = ["bound"]
-    cases = list(itertools.product(files, ["file", "stream"], ["known", "guess"], modes))
+    inputs = ["vector", "vector_stream"] if args.vector else ["file", "stream"]
+    cases = list(itertools.product(files, inputs, ["known", "guess"], modes))
     samples = {}
     for case in cases:
         f = files[case[0]]
@@ -108,7 +126,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("name")
     parser.add_argument("--baseline", default="base")
-    parser.add_argument("--bound", action="store_true", help="Bind the first three fields as string views")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--bound", action="store_true", help="Bind the first three fields as string views")
+    output.add_argument("--vector", action="store_true", help="Collect named integer triples into a vector")
     parser.add_argument("candidates", nargs="*")
     parser.add_argument("--input", type=Path, nargs="+", help="Large files for default and synchronous reads")
     parser.add_argument("--rounds", type=int, default=10)

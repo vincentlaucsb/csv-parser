@@ -120,6 +120,7 @@ $data = 'build/benchmarks/data'
 git worktree add --detach build/preview-ref 3842813f6a1969945d4b896262c92c830e230e6d
 git -C build/preview-ref apply (Resolve-Path "$case/coordinator.patch").Path
 Copy-Item benchmarks/CMakeLists.txt build/preview-ref/benchmarks/
+Copy-Item benchmarks/shared/small_file_record.hpp build/preview-ref/benchmarks/shared/
 New-Item -ItemType Directory "build/preview-ref/$case"
 Copy-Item "$case/read.cpp" "build/preview-ref/$case/"
 New-Item -ItemType Directory -Force build/small

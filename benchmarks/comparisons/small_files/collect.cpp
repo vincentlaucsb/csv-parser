@@ -1,7 +1,7 @@
 #include "glaze_csv_bench_common.hpp"
 
 #include <csv.h>
-#include <csv.hpp>
+#include "small_file_record.hpp"
 
 #include <array>
 #include <chrono>
@@ -9,18 +9,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-struct Record {
-    int c0, c1, c2;
-};
-
-template<>
-struct csv::record_traits<Record> {
-    template<class Bind>
-    static void columns(Bind bind) {
-        bind(csv::column("c0", &Record::c0), csv::column("c1", &Record::c1), csv::column("c2", &Record::c2));
-    }
-};
 
 namespace {
     using Rows = std::vector<Record>;

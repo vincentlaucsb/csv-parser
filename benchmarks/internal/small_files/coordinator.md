@@ -133,6 +133,7 @@ Use other output labels to avoid overwriting the archived samples.
 $case = 'benchmarks/internal/small_files'
 git worktree add --detach build/ref 3842813f6a1969945d4b896262c92c830e230e6d
 Copy-Item benchmarks/CMakeLists.txt build/ref/benchmarks/
+Copy-Item benchmarks/shared/small_file_record.hpp build/ref/benchmarks/shared/
 New-Item -ItemType Directory -Path "build/ref/$case"
 Copy-Item "$case/read.cpp" "build/ref/$case/"
 New-Item -ItemType Directory -Force -Path build/small
