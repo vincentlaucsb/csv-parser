@@ -62,6 +62,24 @@ complete vector with the same explicit format.
 These results apply to dense typed reads. Ordinary CSVRow reads
 still discover field boundaries before the caller requests a type.
 
+## Ordinary-row regression checks
+
+We also compared the full PR against its base (`3842813f`) with
+[the standard eight-column inputs](coordinator.md#method-and-reproduction).
+The [first run](results/cursor_regression.json) and
+[repeat](results/cursor_regression_repeat.json) each used six pairs
+after warmup for 1, 4 and 12 workers. Counts matched at 500,000 and
+5 million rows. Ordered checksums matched at 500,000 rows. The
+parallel counts used speculative chunks on all three profiles.
+
+Three of the 27 throughput changes held across both runs and orders.
+The clean 500K count gained 2.1% synchronously, the quoted 500K
+checksum gained 2.7% at four workers and the multiline 5M count
+gained 2.1% at twelve. No slowdown held across both orders and runs.
+The largest negative median was −4.0% for the 500K quoted count at
+twelve workers. These checks use the ordinary reader and cannot
+attribute changes to typed conversion.
+
 ## Samples
 
 | Case | Matching order only | With permutations |
@@ -106,4 +124,15 @@ foreach ($seed in 376,1220) {
     python "$case/run.py" "mapped_large$suffix" mapped --baseline ordered --mixed --large --rounds 6 --seed $seed
 }
 python "$case/summarize.py" mapped_vector mapped_mixed mapped_large
+```
+
+For the ordinary-row checks, use the standard fixtures and the
+[internal benchmark builds](preview.md#reproduction). Build
+`3842813f` as `build/reg-base` and `2b1716e7` as `build/reg-head`.
+
+```powershell
+$data = 'build/benchmarks/data'
+python "$case/regression.py" cursor_regression $data 1220 base head
+python "$case/regression.py" cursor_regression_repeat $data 376 base head
+python "$case/regression.py" cursor_regression cursor_regression_repeat
 ```
