@@ -840,6 +840,32 @@ TEST_CASE("An ordered batch leaves the next row available to ordinary reads", "[
         });
 }
 
+TEST_CASE("Typed batches stop at an unterminated last record", "[typed_reads][typed_chunks]") {
+    // Only an exact header can use the ordered preview here. Binding the
+    // first two of three columns must still ignore the trailing field.
+    CSVFormat format;
+    std::string data = "quantity,id\n21,11\n23,13";
+    const std::string layout = GENERATE("exact", "prefix", "headerless");
+    if (layout == "prefix") data = "quantity,id,note\n21,11,a\n23,13,b";
+    if (layout == "headerless") {
+        format.column_names({"quantity", "id"});
+        data = "21,11\n23,13";
+    }
+    for_bound_sources(data, format, [](CSVReader& reader, CSVError& error) {
+        std::vector<ChunkIdentity> rows;
+        REQUIRE(reader.try_read_chunk(rows, 5, error));
+        REQUIRE(rows.size() == 2);
+        CHECK(rows[0].quantity == 21);
+        CHECK(rows[0].id == 11);
+        CHECK(rows[1].quantity == 23);
+        CHECK(rows[1].id == 13);
+        CHECK_FALSE(reader.try_read_chunk(rows, 5, error));
+        CHECK_FALSE(error);
+        CHECK(rows.empty());
+        CHECK(reader.n_rows() == 2);
+    });
+}
+
 TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_reads][typed_chunks]") {
     const auto policy = GENERATE(VariableColumnPolicy::IGNORE_ROW, VariableColumnPolicy::THROW);
     CSVFormat format;
