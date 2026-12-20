@@ -274,6 +274,7 @@ namespace csv {
             std::array<size_t, sizeof...(T)> heads;
             std::array<size_t, sizeof...(T)> next;
             std::array<Stage, sizeof...(T)> stages;
+            bool ordered = true;
 
             void begin(Record& row) const noexcept {
                 row.failed = sizeof...(T);
@@ -302,6 +303,7 @@ namespace csv {
                 // Each physical slot links its destinations in binding argument order.
                 for (size_t i = indices.size(); i != 0;) {
                     --i;
+                    if (indices[i] != i) ordered = false;
                     const size_t slot = static_cast<size_t>(
                         std::lower_bound(columns.begin(), columns.end(), indices[i]) - columns.begin());
                     next[i] = heads[slot];
@@ -309,6 +311,21 @@ namespace csv {
                 }
             }
         };
+
+        template<size_t I>
+        CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T)>::type
+        stage_ordered(const csv::string_view*) {}
+
+        template<size_t I>
+        CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T)>::type
+        stage_ordered(const csv::string_view* fields) {
+            IF_CONSTEXPR (I == 0) {
+                plan_->begin(staged_);
+                staged_.width = sizeof...(T);
+            }
+            Plan::template stage_value<I>(staged_, fields[I]);
+            if (staged_.failed == sizeof...(T)) stage_ordered<I + 1>(fields);
+        }
 
         bool matches(const internals::ColNamesPtr& schema) const noexcept {
             return schema_ && schema_ == schema;

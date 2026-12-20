@@ -973,8 +973,8 @@ namespace csv {
             return ok;
         }
 
-        template<class Binding, class Row, class Publish>
-        bool try_read_binding_chunk(Binding& binding, std::vector<Row>& out, size_t max_rows,
+        template<class Row, class Publish, class... T>
+        bool try_read_binding_chunk(CSVBinding<T...>& binding, std::vector<Row>& out, size_t max_rows,
             CSVError& error, const Publish& publish) {
             if (active_plan_.get() != binding.plan_.get()) {
                 while (out.size() < max_rows && read_buffered_binding(binding, publish)) {}
@@ -988,7 +988,17 @@ namespace csv {
             } else
 #endif
             {
-                while (out.size() < max_rows && read_serial_binding(binding, publish)) {}
+                if (binding.plan_->ordered && n_cols == sizeof...(T)) {
+                    parser->read_ordered<sizeof...(T)>(max_rows - out.size(),
+                        [&binding](const csv::string_view* fields) { binding.template stage_ordered<0>(fields); },
+                        [&]() {
+                            ++physical_record_;
+                            return commit_read_binding(binding, binding.staged_, publish);
+                        });
+                }
+                if (!error_) {
+                    while (out.size() < max_rows && read_serial_binding(binding, publish)) {}
+                }
             }
             error = error_;
             return !error && !out.empty();

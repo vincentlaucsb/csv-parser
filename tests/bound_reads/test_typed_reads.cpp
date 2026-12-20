@@ -798,6 +798,48 @@ TEST_CASE("Typed chunks share the cursor and construct fresh records", "[typed_r
         });
 }
 
+TEST_CASE("Ordered typed chunks resume at the first row needing unescaping", "[typed_reads][typed_chunks]") {
+    // A bounded batch must leave the cursor on the next record. Switching
+    // back to general decoding must neither skip nor replay a staged row.
+    for_bound_sources("\xef\xbb\xbfticker,price,quantity\r\n"
+        "first,1.25,12\r\n\"two,\nlines\",2.5,23\r\n"
+        "third,3.75,34\r\n\"fourth \"\"symbol\"\"\",4.5,45\r\nlast,5.25,56",
+        CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            std::vector<TypedTrade> rows;
+            REQUIRE(reader.try_read_chunk(rows, 2, error));
+            REQUIRE(rows.size() == 2);
+            check_trade(rows[0], "first", 12, 1.25);
+            check_trade(rows[1], "two,\nlines", 23, 2.5);
+            REQUIRE(reader.try_read_chunk(rows, 3, error));
+            REQUIRE(rows.size() == 3);
+            check_trade(rows[0], "third", 34, 3.75);
+            check_trade(rows[1], "fourth \"symbol\"", 45, 4.5);
+            check_trade(rows[2], "last", 56, 5.25);
+            CHECK(reader.n_rows() == 5);
+            CHECK_FALSE(reader.try_read_chunk(rows, 2, error));
+            CHECK_FALSE(error);
+        });
+}
+
+TEST_CASE("An ordered batch leaves the next row available to ordinary reads", "[typed_reads][typed_chunks]") {
+    CSVFormat format;
+    CSVError setup;
+    const bool trim = GENERATE(false, true);
+    if (trim) REQUIRE(format.try_trim({' '}, setup));
+    for_bound_sources("ticker,price,quantity\nfirst ,1.25,12\nsecond ,2.5,23\nthird,3.75,34",
+        format, [&](CSVReader& reader, CSVError& error) {
+            std::vector<TypedTrade> rows;
+            REQUIRE(reader.try_read_chunk(rows, 2, error));
+            REQUIRE(rows.size() == 2);
+            check_trade(rows[0], trim ? "first" : "first ", 12, 1.25);
+            check_trade(rows[1], trim ? "second" : "second ", 23, 2.5);
+            CSVRow next;
+            REQUIRE(reader.try_read_row(next, error));
+            CHECK(next.try_field(0, error).get_sv() == "third");
+            CHECK(reader.n_rows() == 3);
+        });
+}
+
 TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_reads][typed_chunks]") {
     const auto policy = GENERATE(VariableColumnPolicy::IGNORE_ROW, VariableColumnPolicy::THROW);
     CSVFormat format;
@@ -805,7 +847,9 @@ TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_
 #if CSV_ENABLE_THREADS
     format.threading(GENERATE(false, true)).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
 #endif
-    for_bound_sources("id,quantity\n11,21\n12,22,extra\n13,23\n", format,
+    const auto input = GENERATE("id,quantity\n11,21\n12,22,extra\n13,23\n",
+        "quantity,id\n21,11\n22,12,extra\n23,13\n", "quantity,id\n21,11\n22\n23,13\n");
+    for_bound_sources(input, format,
         [&](CSVReader& reader, CSVError& error) {
             std::vector<ChunkIdentity> rows;
             const bool ok = reader.try_read_chunk(rows, 3, error);
@@ -853,8 +897,10 @@ TEST_CASE("Typed chunks preserve the accepted prefix and the first error",
     "[typed_reads][typed_chunks][explicit_errors]") {
     CSVFormat format;
     format.variable_columns(VariableColumnPolicy::THROW);
-    for_bound_sources("price,ticker,quantity\n8.75,committed,12\n16.25,invalid,wrong\nshort\n",
-        format, [](CSVReader& reader, CSVError& error) {
+    const auto input = GENERATE("price,ticker,quantity\n8.75,committed,12\n16.25,invalid,wrong\nshort\n",
+        "ticker,price,quantity\ncommitted,8.75,12\ninvalid,16.25,wrong\nshort\n");
+    for_bound_sources(input, format,
+        [](CSVReader& reader, CSVError& error) {
             std::vector<TypedTrade> rows;
 #if CSV_EXCEPTIONS_ENABLED
             REQUIRE_THROWS_AS(reader.read_chunk(rows, 4), std::runtime_error);
