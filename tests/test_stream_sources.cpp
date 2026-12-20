@@ -441,6 +441,58 @@ TEST_CASE("Complete single-worker previews keep ordinary and bound reads local",
     }
 }
 
+TEST_CASE("A preview exactly at the byte limit preserves the unterminated final row",
+    "[stream_sources][preview]") {
+    const std::string prefix = "id,note\n17,first\n23,";
+    const std::string tail(internals::CSV_HEAD_PREVIEW_SIZE - prefix.size(), 'x');
+    const std::string content = prefix + tail;
+    CSVError error;
+    CSVFormat format;
+    REQUIRE(format.try_delimiter(',', error));
+    format.header_row(0).speculative_parallel_threads(1);
+
+    auto validate = [&](CSVReader& initial, bool complete) {
+        SourceBudgetReader reader(std::move(initial));
+        CHECK(reader.has_background_queue() == (format.is_threading_enabled() && !complete));
+        int id = 0;
+        csv::string_view note;
+        auto binding = reader.try_bind_columns(error, id, note);
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(id == 17);
+        CHECK(note == "first");
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(id == 23);
+        CHECK(note == csv::string_view(tail));
+        CHECK_FALSE(reader.try_read_row(binding, error));
+        CHECK_FALSE(error);
+    };
+
+#if !defined(__EMSCRIPTEN__)
+    SECTION("Filename size establishes EOF at open") {
+        FileGuard file("tests/data/fake_data/exact_preview.csv");
+        {
+            std::ofstream out(file.filename, std::ios::binary);
+            REQUIRE(out << content);
+        }
+        auto reader = CSVReader::try_open(file.filename, error, format);
+        REQUIRE(reader);
+        validate(*reader, true);
+    }
+#endif
+    SECTION("A borrowed stream can signal EOF between preview and refill") {
+        const bool peek = GENERATE(false, true);
+        NonSeekableStream input(content);
+        auto reader = CSVReader::try_open(input, error, format);
+        REQUIRE(reader);
+        // Filling the preview exactly must not probe a potentially live source.
+        REQUIRE_FALSE(input.eof());
+        if (peek) REQUIRE(input.peek() == std::char_traits<char>::eof());
+        validate(*reader, false);
+        CHECK(input.eof());
+    }
+}
+
 TEST_CASE("Stream startup reuses the preview and preserves its unread rows", "[stream_sources][preview]") {
     const bool has_header = GENERATE(false, true);
     const bool threaded = GENERATE(false, true);

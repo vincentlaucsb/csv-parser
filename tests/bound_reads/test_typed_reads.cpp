@@ -25,6 +25,8 @@ namespace {
     };
 
     struct UnmappedTrade { int id; };
+    struct SplitMapping { int id, quantity; };
+    struct NullMapping { int id; };
 
     struct NonmovableTrade {
         explicit NonmovableTrade(int quantity) : quantity(quantity) {}
@@ -141,6 +143,24 @@ template<>
 struct csv::record_traits<UnmappedTrade> {
     template<class Bind>
     static void columns(Bind) {}
+};
+
+template<>
+struct csv::record_traits<SplitMapping> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("id", &SplitMapping::id));
+        bind(csv::column("quantity", &SplitMapping::quantity));
+    }
+};
+
+template<>
+struct csv::record_traits<NullMapping> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        int NullMapping::*member = nullptr;
+        bind(csv::column("id", member));
+    }
 };
 
 template<>
@@ -782,6 +802,9 @@ TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_
     const auto policy = GENERATE(VariableColumnPolicy::IGNORE_ROW, VariableColumnPolicy::THROW);
     CSVFormat format;
     format.variable_columns(policy);
+#if CSV_ENABLE_THREADS
+    format.threading(GENERATE(false, true)).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+#endif
     for_bound_sources("id,quantity\n11,21\n12,22,extra\n13,23\n", format,
         [&](CSVReader& reader, CSVError& error) {
             std::vector<ChunkIdentity> rows;
@@ -852,8 +875,19 @@ TEST_CASE("Typed chunks preserve the accepted prefix and the first error",
         });
 }
 
-TEST_CASE("An empty record mapping leaves the first record available", "[typed_reads][explicit_errors]") {
+TEST_CASE("Rejected bindings leave the first record available", "[typed_reads][explicit_errors]") {
     for_bound_sources("id,quantity\n17,23\n", CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        reader.try_bind_columns(error);
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+        SplitMapping split{41, 42};
+        REQUIRE_FALSE(reader.try_read_row(split, error));
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+        CHECK(split.id == 41);
+        CHECK(split.quantity == 42);
+        NullMapping missing{43};
+        REQUIRE_FALSE(reader.try_read_row(missing, error));
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+        CHECK(missing.id == 43);
         UnmappedTrade unmapped{42};
         REQUIRE_FALSE(reader.try_read_row(unmapped, error));
         REQUIRE(error.code == CSVErrorCode::InvalidArgument);

@@ -278,7 +278,8 @@ TEST_CASE("Unpublished fields cannot overwrite earlier bound views", "[bound_rea
 TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_reads]") {
     CSVFormat format;
 #if CSV_ENABLE_THREADS
-    format.threading(GENERATE(false, true));
+    // A complete preview normally runs locally. Force a shared queue too.
+    format.threading(GENERATE(false, true)).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
 #endif
     const std::string input = "id,note,price\n1,first,5\n2,short\n3,long,7,extra\n4,last,9";
     int id = -1;
@@ -310,6 +311,28 @@ TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_read
             CHECK(error.code == CSVErrorCode::RowLengthMismatch);
             CHECK(id == 1);
             CHECK(price == 5);
+        });
+    }
+
+    SECTION("Switching to a binding checks the width of already buffered rows") {
+        const auto policy = GENERATE(VariableColumnPolicy::IGNORE_ROW, VariableColumnPolicy::THROW);
+        format.variable_columns(policy);
+        for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+            CSVRow first;
+            REQUIRE(reader.try_read_row(first, error));
+            auto binding = reader.try_bind_columns(error, column(0, id), column(2, price));
+            REQUIRE_FALSE(error);
+            const bool read = reader.try_read_row(binding, error);
+            if (policy == VariableColumnPolicy::IGNORE_ROW) {
+                REQUIRE(read);
+                CHECK(id == 4);
+                CHECK(price == 9);
+            } else {
+                CHECK_FALSE(read);
+                CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+                CHECK(id == -1);
+                CHECK(price == -1);
+            }
         });
     }
 
