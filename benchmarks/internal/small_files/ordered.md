@@ -1,5 +1,8 @@
 # Ordered typed batches on Windows
 
+This study measures the first ordered batch implementation. The
+[later cursor study](cursor.md) covers the current conversion path.
+
 The binding plan now records whether its destinations are in physical
 column order. For matching widths, a serial batch can collect the fields
 of one row from a complete preview and convert them in binding order.

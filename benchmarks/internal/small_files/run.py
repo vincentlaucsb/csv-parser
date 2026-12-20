@@ -28,8 +28,20 @@ def numeric_fixture(rows, cols, reverse=False):
     return path
 
 
-def fixtures(vector):
+def fixtures(vector, mixed, large):
     DATA.mkdir(parents=True, exist_ok=True)
+    if mixed:
+        for rows in ((500000,) if large else (30, 3000, 9000)):
+            path = DATA / f"mixed{rows}.csv"
+            with path.open("w", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow("id units rate price total active at day note balance".split())
+                for i in range(1, rows + 1):
+                    writer.writerow([i, i + 10, f"{i}.25", f"-{i}.125", f"{i}e2",
+                                     "true" if i % 2 else "false", f"1970-01-01T00:00:{i % 60:02}.123Z",
+                                     f"1970-01-{i % 28 + 1:02}", f"row{i}", -i])
+            yield path
+        return
     yield numeric_fixture(100, 3)
     if vector:
         for rows in (1000, 20000, 40000):
@@ -73,15 +85,20 @@ def request(proc, path, case, repeats):
 
 
 def run(args, processes):
-    paths = {p.stem: p for p in (args.input or fixtures(args.vector))}
+    paths = {p.stem: p for p in (args.input or fixtures(args.vector, args.mixed, args.large))}
     files = {name: reference(p, args.bound, args.vector) for name, p in paths.items()}
-    if not args.input:
+    large = args.input or args.large
+    if not large:
         assert all(f["bytes"] < 1_000_000 for f in files.values())
     rng = random.Random(args.seed)
     modes = ["sync", "default"] if args.input else ["sync", "default", "four"]
     if args.bound:
         modes = ["bound"]
     inputs = ["vector", "vector_stream"] if args.vector else ["file", "stream"]
+    if args.mixed:
+        inputs = ["mixed", "mixed_stream"]
+    if args.large:
+        modes = ["sync", "four_large"]
     cases = list(itertools.product(files, inputs, ["known", "guess"], modes))
     samples = {}
     for case in cases:
@@ -98,7 +115,7 @@ def run(args, processes):
         for case in cases:
             f = files[case[0]]
             record = samples[case]
-            n = record["repeats"] or (1 if args.input else 12 if f["bytes"] < 10000 else 3)
+            n = record["repeats"] or (1 if large else 12 if f["bytes"] < 10000 else 3)
             times = {}
             labels = list(processes)
             if (order[case] + i) % 2:
@@ -108,7 +125,7 @@ def run(args, processes):
                 assert (rows, fields) == (n * f["rows"], n * f["fields"]), case
                 times[label] = ns
             if i == 0:
-                record["repeats"] = 1 if args.input else max(
+                record["repeats"] = 1 if large else max(
                     2, min(500, round(args.ms * 1e6 * n / max(times.values()))))
             else:
                 record["ns"].append(times)
@@ -129,12 +146,16 @@ if __name__ == "__main__":
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--bound", action="store_true", help="Bind the first three fields as string views")
     output.add_argument("--vector", action="store_true", help="Collect named integer triples into a vector")
+    output.add_argument("--mixed", action="store_true", help="Collect records covering all scalar types")
+    parser.add_argument("--large", action="store_true", help="Run the 500K-row mixed regression")
     parser.add_argument("candidates", nargs="*")
     parser.add_argument("--input", type=Path, nargs="+", help="Large files for default and synchronous reads")
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--ms", type=float, default=8)
     parser.add_argument("--seed", type=int, default=376)
     args = parser.parse_args()
+    if args.large and (not args.mixed or args.input):
+        parser.error("--large requires --mixed and generates its own input")
     processes = {}
     try:
         for label in ["base", *args.candidates]:

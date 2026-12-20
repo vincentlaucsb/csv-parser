@@ -9,9 +9,9 @@ integer in order against 1 through 300 and destroys the vector.
 
 | Reader | Run 1 µs/file | Run 2 µs/file | Median µs/file | MB/s |
 |---|---:|---:|---:|---:|
-| Glaze 7.5.0 | 35.7 | 35.3 | 35.4 | 33.94 |
-| csv-parser `3c81fdbe` | 46.7 | 45.0 | 46.1 | 26.07 |
-| fast-cpp-csv-parser `574a9fe4` | 574.8 | 452.4 | 462.1 | 2.60 |
+| Glaze 7.5.0 | 32.7 | 32.2 | 32.6 | 36.91 |
+| csv-parser `2b1716e7` | 36.1 | 37.3 | 36.7 | 32.75 |
+| fast-cpp-csv-parser `574a9fe4` | 406.8 | 415.7 | 412.1 | 2.92 |
 
 The [samples](results/100x3.csv) cover two processes with 24 rounds each.
 Each process warms up with 20 reads per library. Each measured round runs
@@ -21,7 +21,7 @@ The chart pools the two runs, numbering the second from 24 to 47.
 
 - csv-parser uses the vector constructor and default scheduling. The whole
   file fits in one preview, so it runs on the caller. The column order
-  matches the [typed binding](../../internal/small_files/ordered.md).
+  matches the [typed binding](../../internal/small_files/cursor.md).
 - Glaze reads a file buffer inside the timer and uses its column-wise
   header mode to populate the vector.
 - fast-cpp-csv-parser uses its filename constructor, double-quote handling

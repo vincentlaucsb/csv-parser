@@ -1,0 +1,24 @@
+{
+  "seed": 376,
+  "target_ms": 8,
+  "baseline": "ordered",
+  "files": {
+    "mixed500000": {
+      "rows": 500000,
+      "fields": 5000000,
+      "hash": 11167600938737491946,
+      "bytes": 51972368,
+      "sha256": "a00aca60b7c6a09191da13741082ec2e9b4600f566d968cac01fd4ab631fad1a"
+    }
+  },
+  "samples": [
+    {"case": ["mixed500000", "mixed", "known", "sync"], "verified": {"base": [1, 0], "mapped": [1, 0]}, "repeats": 1, "ns": [{"base": 223981800, "mapped": 117098300}, {"mapped": 93174100, "base": 229621300}, {"base": 219386500, "mapped": 103174800}, {"mapped": 93196000, "base": 206916400}, {"base": 207274000, "mapped": 84876800}, {"mapped": 91139500, "base": 209900400}]},
+    {"case": ["mixed500000", "mixed", "known", "four_large"], "verified": {"base": [4, 6], "mapped": [4, 6]}, "repeats": 1, "ns": [{"base": 123297100, "mapped": 77392400}, {"mapped": 82210700, "base": 136611800}, {"base": 110912900, "mapped": 72350600}, {"mapped": 66366800, "base": 117711900}, {"base": 148137700, "mapped": 77059900}, {"mapped": 71857300, "base": 119278500}]},
+    {"case": ["mixed500000", "mixed", "guess", "sync"], "verified": {"base": [1, 0], "mapped": [1, 0]}, "repeats": 1, "ns": [{"base": 220617100, "mapped": 87623300}, {"mapped": 92290500, "base": 258484500}, {"base": 229206500, "mapped": 95057200}, {"mapped": 87463400, "base": 209882600}, {"base": 224565200, "mapped": 95699600}, {"mapped": 100319400, "base": 213881100}]},
+    {"case": ["mixed500000", "mixed", "guess", "four_large"], "verified": {"base": [4, 6], "mapped": [4, 6]}, "repeats": 1, "ns": [{"mapped": 103437000, "base": 138771200}, {"base": 120672800, "mapped": 73541300}, {"mapped": 127289500, "base": 113789100}, {"base": 127741500, "mapped": 75929600}, {"mapped": 76383100, "base": 141015800}, {"base": 124329400, "mapped": 73387400}]},
+    {"case": ["mixed500000", "mixed_stream", "known", "sync"], "verified": {"base": [1, 0], "mapped": [1, 0]}, "repeats": 1, "ns": [{"mapped": 173909600, "base": 281152700}, {"base": 349402600, "mapped": 163896800}, {"mapped": 175386700, "base": 272161100}, {"base": 263544500, "mapped": 142190300}, {"mapped": 143528700, "base": 270427400}, {"base": 287721700, "mapped": 142022700}]},
+    {"case": ["mixed500000", "mixed_stream", "known", "four_large"], "verified": {"base": [4, 6], "mapped": [4, 6]}, "repeats": 1, "ns": [{"base": 199739700, "mapped": 162288800}, {"mapped": 155944200, "base": 208200900}, {"base": 181878600, "mapped": 135091200}, {"mapped": 147652300, "base": 190931000}, {"base": 220491900, "mapped": 160108300}, {"mapped": 139663900, "base": 177248300}]},
+    {"case": ["mixed500000", "mixed_stream", "guess", "sync"], "verified": {"base": [1, 0], "mapped": [1, 0]}, "repeats": 1, "ns": [{"base": 296683000, "mapped": 146876200}, {"mapped": 160300400, "base": 328678100}, {"base": 282931500, "mapped": 142288900}, {"mapped": 132665100, "base": 285698600}, {"base": 266166800, "mapped": 141267600}, {"mapped": 148131100, "base": 275748100}]},
+    {"case": ["mixed500000", "mixed_stream", "guess", "four_large"], "verified": {"base": [4, 6], "mapped": [4, 6]}, "repeats": 1, "ns": [{"mapped": 137214000, "base": 217315100}, {"base": 204812400, "mapped": 153559600}, {"mapped": 139736600, "base": 182255100}, {"base": 176185800, "mapped": 136213000}, {"mapped": 142083200, "base": 189740700}, {"base": 210738700, "mapped": 160998400}]}
+  ]
+}

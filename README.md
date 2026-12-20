@@ -298,7 +298,7 @@ Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist
 How long does it take to open a file and load just 300 integers? Each reader
 uses one thread to read a header and collect 100 three-column records into a vector.
 
-![Median time per file for 300 values. Glaze took 35.4 µs, csv-parser 46.1 µs, and fast-cpp-csv-parser 462.1 µs.](docs/assets/small-files.svg)
+![Median time per file for 300 values. Glaze took 32.6 µs, csv-parser 36.7 µs, and fast-cpp-csv-parser 412.1 µs.](docs/assets/small-files.svg)
 
 csv-parser uses the default threading setting. The entire 1,202-byte file
 fits in the initial preview, so the caller handles the read without starting

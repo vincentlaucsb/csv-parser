@@ -63,10 +63,70 @@ auto read_file(const std::string& path, const csv::CSVFormat& format, bool strea
 
 using Clock = std::chrono::steady_clock;
 
+using Time = std::chrono::time_point<std::chrono::system_clock, std::chrono::milliseconds>;
+
+struct Mixed {
+    int id;
+    unsigned units;
+    float rate;
+    double price;
+    long double total;
+    bool active;
+    Time at;
+    std::chrono::hours day;
+    std::string note;
+    int balance;
+};
+
+template<>
+struct csv::record_traits<Mixed> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("id", &Mixed::id), csv::column("units", &Mixed::units),
+            csv::column("rate", &Mixed::rate), csv::column("price", &Mixed::price),
+            csv::column("total", &Mixed::total), csv::column("active", &Mixed::active),
+            csv::column("at", &Mixed::at), csv::column("day", &Mixed::day),
+            csv::column("note", &Mixed::note), csv::column("balance", &Mixed::balance));
+    }
+};
+
+void verify(const Record& row, int i, Counts* counts) {
+    const int expected = 3 * i - 2;
+    if (row.c0 != expected || row.c1 != expected + 1 || row.c2 != expected + 2)
+        throw std::runtime_error("Unexpected value in typed vector");
+    if (counts) {
+        counts->add(std::to_string(row.c0));
+        counts->add(std::to_string(row.c1));
+        counts->add(std::to_string(row.c2));
+    }
+}
+
+void verify(const Mixed& row, int i, Counts* counts) {
+    if (row.id != i || row.units != unsigned(i + 10) || row.rate != i + 0.25f ||
+        row.price != -i - 0.125 || row.total != i * 100.0L || row.active != (i % 2 == 1) ||
+        row.at.time_since_epoch().count() != 1000 * (i % 60) + 123 || row.day.count() != 24 * (i % 28) ||
+        row.note != "row" + std::to_string(i) || row.balance != -i)
+        throw std::runtime_error("Unexpected mixed record");
+    if (counts) {
+        const auto digits = [](int n) { return std::to_string(100 + n).substr(1); };
+        counts->add(std::to_string(row.id));
+        counts->add(std::to_string(row.units));
+        counts->add(std::to_string(i) + ".25");
+        counts->add("-" + std::to_string(i) + ".125");
+        counts->add(std::to_string(i) + "e2");
+        counts->add(row.active ? "true" : "false");
+        counts->add("1970-01-01T00:00:" + digits(i % 60) + ".123Z");
+        counts->add("1970-01-" + digits(i % 28 + 1));
+        counts->add(row.note);
+        counts->add(std::to_string(row.balance));
+    }
+}
+
+template<class Row, size_t Width>
 void measure_vector(const std::string& path, const csv::CSVFormat& format, bool stream, size_t repeats) {
     Counts counts;
     auto collect = [&](csv::CSVReader& reader) {
-        std::vector<Record> rows(reader);
+        std::vector<Row> rows(reader);
         if (!repeats) {
             counts.workers = reader.parse_worker_count();
             counts.chunks = reader.speculative_diagnostics().chunks;
@@ -79,22 +139,13 @@ void measure_vector(const std::string& path, const csv::CSVFormat& format, bool 
         const auto start = Clock::now();
         const auto rows = read_file(path, format, stream, collect);
         elapsed += Clock::now() - start;
-        int expected = 1;
-        for (const auto& row : rows) {
-            if (row.c0 != expected || row.c1 != expected + 1 || row.c2 != expected + 2)
-                throw std::runtime_error("Unexpected value in typed vector");
-            expected += 3;
-            if (!repeats) {
-                counts.add(std::to_string(row.c0));
-                counts.add(std::to_string(row.c1));
-                counts.add(std::to_string(row.c2));
-            }
-        }
+        int index = 0;
+        for (const auto& row : rows) verify(row, ++index, repeats ? nullptr : &counts);
         counts.rows += rows.size();
     }
     if (repeats)
         std::cout << std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() << ' ';
-    std::cout << counts.rows << ' ' << counts.rows * 3;
+    std::cout << counts.rows << ' ' << counts.rows * Width;
     if (!repeats)
         std::cout << ' ' << counts.hash << ' ' << counts.workers << ' ' << counts.chunks;
     std::cout << std::endl;
@@ -107,11 +158,17 @@ int main() {
         auto format = dialect == "guess" ? csv::CSVFormat::guess_csv() : csv::CSVFormat();
         if (dialect == "known") format.delimiter(',').header_row(0);
         if (mode == "sync") format.threading(false);
-        if (mode == "four")
-            format.speculative_parallel_threads(4).speculative_parallel_min_bytes(0).chunk_size(512000);
+        if (mode == "four" || mode == "four_large") {
+            format.speculative_parallel_threads(4).speculative_parallel_min_bytes(0);
+            if (mode == "four") format.chunk_size(512000);
+        }
         const bool stream = input == "stream";
         if (input == "vector" || input == "vector_stream") {
-            measure_vector(path, format, input == "vector_stream", repeats);
+            measure_vector<Record, 3>(path, format, input == "vector_stream", repeats);
+            continue;
+        }
+        if (input == "mixed" || input == "mixed_stream") {
+            measure_vector<Mixed, 10>(path, format, input == "mixed_stream", repeats);
             continue;
         }
         const bool bound = mode == "bound";
