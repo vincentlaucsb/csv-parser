@@ -457,7 +457,7 @@ the example above, enable C++26 reflection for the parser, module and
 consumer together (GCC 16 with `-std=c++26 -freflection`). Use the same
 language standard and compiler flags across those targets.
 
-With GCC on MinGW the module targets enable link-time optimization
+With GCC 16 on MinGW the module targets enable link-time optimization
 (`-flto`) for C++ consumers to avoid duplicate definitions of imported
 lookup tables. This can increase link time.
 

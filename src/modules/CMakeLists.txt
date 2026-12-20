@@ -12,7 +12,8 @@ function(csv_add_module target source library)
     target_compile_options(${target} INTERFACE
         "$<BUILD_INTERFACE:$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/FI${PROJECT_SOURCE_DIR}/include/external/classify_scalar.hpp>>"
     )
-    if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+            AND CMAKE_CXX_COMPILER_VERSION MATCHES "^16[.]")
         # GCC 16 on MinGW emits duplicate definitions for imported inline
         # lookup tables. LTO coalesces them before generating COFF objects.
         target_compile_options(${target} INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-flto>")
