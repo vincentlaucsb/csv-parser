@@ -1,7 +1,4 @@
-add_library(csv STATIC "")
-
-target_sources(csv
-	PRIVATE
+set(_reader_sources
 		col_names.cpp
 		col_names.hpp
 		common.hpp
@@ -32,9 +29,6 @@ target_sources(csv
 		csv_reader_iterator.cpp
 		csv_row.hpp
 		csv_row.cpp
-		csv_utility.cpp
-		csv_utility.hpp
-		csv_writer.hpp
 		data_type.hpp
 		memory/quote_arena.hpp
 		memory/field_scalar_list.hpp
@@ -45,42 +39,37 @@ target_sources(csv
 		thread_safe_deque.hpp
 	)
 
-set_target_properties(csv PROPERTIES LINKER_LANGUAGE CXX)
+# Keep the full source list on csv for fuzzing and C++11 compatibility.
+set(_csv_sources ${_reader_sources} csv_utility.cpp csv_utility.hpp csv_writer.hpp)
+add_library(csv STATIC ${_csv_sources})
+add_library(csv_no_simd STATIC EXCLUDE_FROM_ALL ${_csv_sources})
 
-if(CSV_NO_SIMD)
-	target_compile_definitions(csv PUBLIC CSV_NO_SIMD=1)
+function(csv_configure_library target scalar_only)
+    if(scalar_only)
+        target_compile_definitions(${target} PUBLIC CSV_NO_SIMD=1)
+    elseif(MSVC AND CSV_TARGET_X86)
+        target_compile_options(${target} PUBLIC /arch:AVX2)
+    endif()
+    if(CSV_ENABLE_THREADS)
+        target_compile_definitions(${target} PUBLIC CSV_ENABLE_THREADS=1)
+        target_link_libraries(${target} PRIVATE Threads::Threads)
+    else()
+        target_compile_definitions(${target} PUBLIC CSV_ENABLE_THREADS=0)
+    endif()
+    target_include_directories(${target} INTERFACE ../)
+    target_link_libraries(${target} PUBLIC csv_float_backend)
+    csv_configure_exceptions(${target} PUBLIC)
+endfunction()
+
+csv_configure_library(csv ${CSV_NO_SIMD})
+csv_configure_library(csv_no_simd ON)
+
+if(CSV_ENABLE_READER_MODULE)
+    # csv_utility.cpp includes DataFrame and its writer dependencies.
+    add_library(csv_reader STATIC ${_reader_sources})
+    csv_configure_library(csv_reader ${CSV_NO_SIMD})
+    target_compile_features(csv_reader PUBLIC cxx_std_20)
+    if(NOT CSV_ENABLE_MODULE AND NOT CSV_DEVELOPER)
+        set_target_properties(csv PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
 endif()
-
-if(CSV_ENABLE_THREADS)
-	target_compile_definitions(csv PUBLIC CSV_ENABLE_THREADS=1)
-	target_link_libraries(csv PRIVATE Threads::Threads)
-else()
-	target_compile_definitions(csv PUBLIC CSV_ENABLE_THREADS=0)
-endif()
-
-if(MSVC AND NOT CSV_NO_SIMD AND CSV_TARGET_X86)
-	target_compile_options(csv PUBLIC /arch:AVX2)
-endif()
-
-target_include_directories(csv INTERFACE ../)
-
-# Scalar-only variant of the library: same sources, CSV_NO_SIMD defined.
-# Used by csv_bench_no_simd to provide a fair apples-to-apples benchmark.
-add_library(csv_no_simd STATIC EXCLUDE_FROM_ALL "")
-get_target_property(_csv_sources csv SOURCES)
-target_sources(csv_no_simd PRIVATE ${_csv_sources})
-set_target_properties(csv_no_simd PROPERTIES LINKER_LANGUAGE CXX)
-target_compile_definitions(csv_no_simd PUBLIC CSV_NO_SIMD=1)
-if(CSV_ENABLE_THREADS)
-	target_compile_definitions(csv_no_simd PUBLIC CSV_ENABLE_THREADS=1)
-	target_link_libraries(csv_no_simd PRIVATE Threads::Threads)
-else()
-	target_compile_definitions(csv_no_simd PUBLIC CSV_ENABLE_THREADS=0)
-endif()
-target_include_directories(csv_no_simd INTERFACE ../)
-
-# PUBLIC options keep downstream headers and the compiled library in one mode.
-foreach(_csv_target csv csv_no_simd)
-    target_link_libraries(${_csv_target} PUBLIC csv_float_backend)
-    csv_configure_exceptions(${_csv_target} PUBLIC)
-endforeach()

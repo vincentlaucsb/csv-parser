@@ -428,6 +428,43 @@ set(CSV_CXX_STANDARD 11)
 add_subdirectory(csv-parser)
 ```
 
+#### C++ modules
+
+For a reader-only build, use CMake 3.28 or newer with a module-capable
+compiler and generator. Include `src/modules` in a sparse checkout.
+
+```cmake
+set(CSV_ENABLE_READER_MODULE ON)
+add_subdirectory(csv-parser EXCLUDE_FROM_ALL)
+target_link_libraries(my_app PRIVATE csv::reader_module)
+```
+
+```cpp
+#include <string>
+#include <vector>
+import csv.reader;
+
+struct Reading { double value; std::string label; };
+
+int main() {
+    // C++26 reflection matches columns by name, in either order.
+    std::vector<Reading> rows(csv::CSVReader{"readings.csv"});
+}
+```
+
+The module works with C++20 for ordinary rows and explicit bindings. For
+the example above, enable C++26 reflection for the parser, module and
+consumer together (GCC 16 with `-std=c++26 -freflection`). Use the same
+language standard and compiler flags across those targets.
+
+With GCC on MinGW the module targets enable link-time optimization
+(`-flto`) for C++ consumers to avoid duplicate definitions of imported
+lookup tables. This can increase link time.
+
+`csv.reader` omits DataFrame, writers and free-standing utility functions.
+For the full API, set `CSV_ENABLE_MODULE` to `ON`, link `csv::module` and
+use `import csv;`. Enabling both options builds separate libraries.
+
 #### FetchContent
 
 Git source archives omit the benchmark tree and test data. Set

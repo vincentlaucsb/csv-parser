@@ -9,6 +9,7 @@
 *.c      text eol=lf
 *.cc     text eol=lf
 *.cpp    text eol=lf
+*.cppm   text eol=lf
 *.cxx    text eol=lf
 *.h      text eol=lf
 *.hh     text eol=lf

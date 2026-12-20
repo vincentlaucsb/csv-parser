@@ -4,15 +4,10 @@ module;
 
 export module csv;
 
+#include "reader_exports.hpp"
+
 export namespace csv {
-    using csv::CSVBinding;
-    using csv::CSVError;
-    using csv::CSVField;
     using csv::CSVFileInfo;
-    using csv::CSVFormat;
-    using csv::CSVGuessResult;
-    using csv::CSVReader;
-    using csv::CSVRow;
     using csv::CSVWriter;
     using csv::DataFrame;
     using csv::DataFrameCell;
@@ -25,10 +20,8 @@ export namespace csv {
     using csv::RowOverlaySlot;
     using csv::TSVWriter;
 
-    using csv::is_invocable_returning;
     using csv::make_csv_writer;
     using csv::make_tsv_writer;
-    using csv::record_traits;
     using csv::set_decimal_places;
     using csv::try_chunk_parallel_apply;
     using csv::try_csv_data_types;
@@ -38,14 +31,7 @@ export namespace csv {
     using csv::try_parse;
     using csv::try_parse_unsafe;
 
-    #ifdef CSV_HAS_REFLECTION
-    using csv::Rename;
-    using csv::Transient;
-    using csv::Reflectable;
-    using csv::rename;
-    #endif
-
-    #if CSV_EXCEPTIONS_ENABLED
+#if CSV_EXCEPTIONS_ENABLED
     using csv::chunk_parallel_apply;
     using csv::csv_data_types;
     using csv::deserialize;
@@ -59,5 +45,5 @@ export namespace csv {
 
     using csv::operator""_csv;
     using csv::operator""_csv_no_header;
-    #endif
+#endif
 }

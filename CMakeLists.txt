@@ -23,6 +23,7 @@ option(ENABLE_CODE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(CSV_ENABLE_THREADS "Enable multi-threaded CSV parsing" ON)
 option(CSV_ENABLE_EXCEPTIONS "Allow exception-based CSV APIs when compiler exceptions are enabled" ON)
 option(CSV_ENABLE_MODULE "Enable C++20 module" OFF)
+option(CSV_ENABLE_READER_MODULE "Enable the reader-only C++20 module csv.reader" OFF)
 if(CSV_ENABLE_EXCEPTIONS)
   # Respect host compiler flags, including downstream -fno-exceptions and
   # /EHs-c-. The headers make the same decision without requiring CMake.
@@ -240,7 +241,7 @@ if(CSV_BUILD_BENCHMARK_CHARTS)
 endif()
 
 # C++ modules
-if(CSV_ENABLE_MODULE)
+if(CSV_ENABLE_MODULE OR CSV_ENABLE_READER_MODULE)
   add_subdirectory(src/modules)
 endif()
 
