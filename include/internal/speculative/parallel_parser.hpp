@@ -20,6 +20,7 @@ namespace csv {
                 std::vector<Record>& output, const ParserChunkOptions& options) {
                 output_ = &output;
                 auto sink = row_sink();
+                ResetSink reset{scanner_.output_policy()};
                 return scanner_.parse_chunk(bytes, sink.views ? owner : std::shared_ptr<void>{}, sink, options);
             }
 
@@ -27,11 +28,19 @@ namespace csv {
 
             void end_feed() {
                 auto sink = row_sink();
+                ResetSink reset{scanner_.output_policy()};
                 scanner_.set_output(sink);
                 scanner_.end_feed();
             }
 
         private:
+            // The scanner outlives each stack-local sink. Drop its pointer
+            // before the sink goes out of scope, including on exceptions.
+            struct ResetSink {
+                BoundOutput& output;
+                ~ResetSink() { output.clear_output(); }
+            };
+
             BoundRowSink row_sink() {
                 return { plan_->columns, row_.backing(), this,
                     [](void* context) {
