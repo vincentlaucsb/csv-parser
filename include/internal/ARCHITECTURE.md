@@ -207,6 +207,15 @@ A bound read stages only selected fields and applies the reader's row-width
 policy. The caller's destinations are updated in binding argument order after
 validation and conversion succeed.
 
+The binding plan orders selected slots by physical column. A slot with
+one scalar destination stores its prefix parser. At the start of an
+unquoted field the scanner can stage that value and advance directly to
+a verified boundary. Strings, duplicate destinations, quoted fields and
+failed prefixes use the normal field span. The next eligible column can
+still advance directly, even during a speculative repair. Dialects that
+trim fields or allow structural bytes within scalar tokens use span
+conversion throughout. Ordinary rows compile out this dispatch.
+
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,
 `T` holds the selected fields. The worker uses a reader-owned conversion plan
 to stage records independently of the binding and caller destinations. Each

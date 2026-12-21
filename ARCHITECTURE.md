@@ -23,6 +23,7 @@ Notes:
   The persistent coordinator parses a full window on demand. The default window size scales with the parser worker count. An explicit chunk size sets the total for the reader.
 - The protected DFA switch in `include/internal/parser/core.hpp` owns byte-level transitions. See [the DFA guidance](AGENTS.md#protected-parser-dfa-loop) for when to change it and how to validate the change.
 - The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
+- [Typed conversion and benchmark scope](AGENTS.md#typed-conversion-and-benchmark-scope) covers field-local parser selection and verification that the measured workload exercises the change.
 - The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
 - Internal architecture content lives under include/internal to stay close to implementation.

@@ -347,7 +347,7 @@ namespace csv {
         template<class... Args>
         internals::binding_for<Args...> try_bind_columns(CSVError& error, Args&&... args) const {
             internals::binding_for<Args...> result;
-            result.configure(col_names, n_cols, error, std::forward<Args>(args)...);
+            result.configure(col_names, error, std::forward<Args>(args)...);
             return result;
         }
 
@@ -903,7 +903,7 @@ namespace csv {
 
         template<class Row, bool Batch>
         struct RecordBinder {
-            const CSVReader& reader;
+            const internals::ColNamesPtr& schema;
             std::unique_ptr<RecordBinding>& binding;
             CSVError& error;
 
@@ -918,7 +918,7 @@ namespace csv {
                 // The constructor accepts only member pointers implicitly convertible to Row's.
                 std::unique_ptr<TypedRecordBinding<Row, T...>> candidate(
                     new TypedRecordBinding<Row, T...>(std::integral_constant<bool, Batch>{}, columns.member...));
-                if (candidate->binding_.configure(reader.col_names, reader.n_cols, error, columns...))
+                if (candidate->binding_.configure(schema, error, columns...))
                     binding = std::move(candidate);
             }
         };
@@ -929,7 +929,7 @@ namespace csv {
             if (error_) { error = error_; return false; }
             std::unique_ptr<RecordBinding> candidate;
             internals::bind_record_columns<Row, ForcePrivate>(
-                RecordBinder<Row, Batch>{*this, candidate, error});
+                RecordBinder<Row, Batch>{col_names, candidate, error});
             if (error) return false;
             if (!candidate)
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,
@@ -968,7 +968,6 @@ namespace csv {
 #if CSV_ENABLE_THREADS
                 active_queue_ ? read_threaded_binding(binding, publish) :
 #endif
-                binding.plan_->dense ? read_dense_binding(binding, publish) :
                 read_serial_binding(binding, publish);
             if (!ok) error = error_;
             return ok;
@@ -988,9 +987,7 @@ namespace csv {
                 read_threaded_binding_chunk(binding, out, max_rows, publish);
             } else
 #endif
-            if (binding.plan_->dense) {
-                while (out.size() < max_rows && read_dense_binding(binding, publish)) {}
-            } else {
+            {
                 while (out.size() < max_rows && read_serial_binding(binding, publish)) {}
             }
             error = error_;
@@ -1025,14 +1022,6 @@ namespace csv {
             if (!binding.commit(physical_record_, row, error_, publish)) return false;
             ++_n_rows;
             return true;
-        }
-
-        template<class Binding, class Publish>
-        CSV_FORCE_INLINE bool read_dense_binding(Binding& binding, const Publish& publish) {
-            if (!parser->next_typed(*binding.plan_, binding.staged_))
-                return read_serial_binding(binding, publish);
-            ++physical_record_;
-            return commit_read_binding(binding, binding.staged_, publish);
         }
 
         template<class Binding, class Publish>

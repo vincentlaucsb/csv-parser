@@ -245,6 +245,8 @@ namespace csv {
         public:
             using Sink = RowSink;
 
+            static CSV_FORCE_INLINE size_t try_scalar(size_t, size_t) noexcept { return 0; }
+
             void set_output(Sink& output) noexcept { output_ = &output; }
             Sink& output() noexcept { return *output_; }
             const RawCSVDataPtr& block() const noexcept { return arena_.owner(); }
@@ -372,14 +374,6 @@ namespace csv {
 
             RowSink& output() noexcept {
                 return this->output_policy_.output();
-            }
-
-            // Scalar tokens cannot contain these delimiters or quotes.
-            // Other dialects need the scanner to locate field boundaries.
-            const SentinelVecs* scalar_sentinels() const noexcept {
-                const char d = simd_sentinels_.v_delim[0], q = simd_sentinels_.v_quote[0];
-                return !has_ws_trimming_ && (q == '"' || q == d) &&
-                    (d == ',' || d == ';' || d == '|' || d == '\t') ? &simd_sentinels_ : nullptr;
             }
 
             OutputPolicy& output_policy() noexcept { return this->output_policy_; }
@@ -677,8 +671,14 @@ namespace csv {
                 using internals::ParseFlags;
                 const auto& in = this->bytes_;
 
-                if (field_start_ == UNINITIALIZED_FIELD)
+                if (field_start_ == UNINITIALIZED_FIELD) {
+                    field_length_ = quote_escape_ ? 0 : output_policy_.try_scalar(field_count_, data_pos_);
                     field_start_ = data_pos_ - row_start_;
+                    if (field_length_) {
+                        data_pos_ += field_length_;
+                        return;
+                    }
+                }
 
                 // The DFA already classified this byte as NOT_SPECIAL.
                 ++data_pos_;

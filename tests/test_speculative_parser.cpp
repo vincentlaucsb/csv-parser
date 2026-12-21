@@ -765,9 +765,7 @@ namespace {
     struct TypedTestPlan {
         std::vector<size_t> columns;
 
-        static constexpr bool dense = false;
-        static size_t read_record(csv::string_view, const SentinelVecs&,
-            const std::shared_ptr<void>&, TypedTestRecord&) { return 0; }
+        std::array<BoundRowSink::Read, 3> readers;
 
         void begin(TypedTestRecord& row) const { row = TypedTestRecord(); }
 
@@ -793,7 +791,7 @@ TEST_CASE("Typed speculative repair preserves serial values and record boundarie
     );
     const auto flags = make_parse_flags(',', '"');
     const auto ws = make_ws_flags(std::vector<char>{' '});
-    const TypedTestPlan plan{{1, 2, (std::numeric_limits<size_t>::max)()}};
+    const TypedTestPlan plan{{1, 2, (std::numeric_limits<size_t>::max)()}, {}};
     constexpr size_t source_start = 73;
     auto chunks = make_speculative_parse_chunks(*bytes, bytes, 17, SpeculativeScanner(flags), source_start);
     // The second chunk starts inside the selected multiline field.
@@ -854,7 +852,7 @@ TEST_CASE("Speculative fragment repair retains a blank record at a window bounda
     }
 
     SECTION("Typed records") {
-        const TypedTestPlan plan{{0}};
+        const TypedTestPlan plan{{0}, {}};
         TypedTestParallelParser parallel(flags, WhitespaceMap{}, 2, &plan);
         ThreadSafeDeque<TypedTestRecord> rows;
         parallel.parse_chunks(chunks, rows);

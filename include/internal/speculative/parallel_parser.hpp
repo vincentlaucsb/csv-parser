@@ -22,29 +22,7 @@ namespace csv {
                 auto sink = row_sink();
                 ResetSink reset{scanner_.output_policy()};
                 const auto source = sink.views ? owner : std::shared_ptr<void>{};
-                const auto* sentinels = scanner_.scalar_sentinels();
-                if (!plan_->dense || !sentinels)
-                    return scanner_.parse_chunk(bytes, source, sink, options);
-
-                // A speculative slice may start inside a field. Establish
-                // the first record boundary and keep it for validation.
-                auto result = scanner_.parse_prefix(bytes, source, sink, options, 1, false);
-                size_t offset = result.complete_prefix_length;
-                if (!offset || offset == bytes.size()) return result;
-                while (offset < bytes.size()) {
-                    const size_t consumed = plan_->read_record(bytes.substr(offset), *sentinels, source, row_);
-                    if (!consumed) break;
-                    row_.source_offset = options.source_start + offset;
-                    output.push_back(std::move(row_));
-                    offset += consumed;
-                }
-                // Prepare even an empty tail so end_feed never sees a stale
-                // chunk. Validation uses offsets relative to the full slice.
-                const auto tail = scanner_.parse_chunk(bytes.substr(offset), source, sink,
-                    ParserChunkOptions({}, options.source_start + offset));
-                result.complete_prefix_length = offset + tail.complete_prefix_length;
-                result.ending_state = tail.ending_state;
-                return result;
+                return scanner_.parse_chunk(bytes, source, sink, options);
             }
 
             void release_chunk() noexcept {}
@@ -65,7 +43,7 @@ namespace csv {
             };
 
             BoundRowSink row_sink() {
-                return { plan_->columns, row_.backing(), this,
+                return { plan_->columns, plan_->readers.data(), &row_, row_.backing(), this,
                     [](void* context) {
                         auto& parser = *static_cast<BoundChunkParser*>(context);
                         parser.plan_->begin(parser.row_);

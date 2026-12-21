@@ -56,6 +56,22 @@ the simpler implementation when timings are inconclusive. Reconsider it
 when representative benchmarks show a clear, repeatable regression. Use
 `CSV_FORCE_INLINE` for small helpers on the per-row path.
 
+### Typed conversion and benchmark scope
+
+When a destination type is known, select its parser at binding time and
+let it advance the scanner over that field. Keep eligibility local to each
+selected column. An omitted column, a reordered binding or a quoted string
+elsewhere in the record must not disable other scalar conversions. Preserve
+the existing CSV scanner's handling of quotes, row width and record boundaries.
+Test sparse, reordered mappings with escaped text between scalar fields.
+
+Before timing an optimization, verify that the actual benchmark uses it.
+For typed conversion, count successful advances by physical column in a
+separate instrumented build, then time the uninstrumented build. Report
+the binding, data types, workers and fallback cases alongside results.
+Keep scanner-only, full-record and projected reads distinct. A regression
+check that skips a path cannot establish that path's performance at scale.
+
 ## Critical: Two Independent Code Paths
 
 The `CSVReader` class has **two completely different implementations**:
