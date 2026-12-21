@@ -24,13 +24,17 @@ uses the same mapping and can feed any container with an input-iterator
 constructor. The [README Quick Start](https://github.com/vincentlaucsb/csv-parser#quick-start)
 shows both forms with a `Trade` whose `symbol` is an owning `std::string`.
 
-In C++11 and later, specialize `csv::record_traits<Trade>` and provide a
+Without reflection, map the columns explicitly with `csv::record_traits`.
+This works in C++11 and later. With C++26 reflection enabled, an explicit
+specialization takes precedence over the automatic mapping by member name.
+
+Specialize `csv::record_traits<Trade>` and provide a
 `template<class Bind> static void columns(Bind bind)` member. Call `bind`
 once with the columns to map. Use `csv::column("price", &Trade::price)` to
 select by header or `csv::column(0, &Trade::price)` to select by physical
 position. Members omitted from the mapping keep their values in an existing
-destination. With C++26 reflection enabled in the compiler and standard
-library, an unspecialized record maps its public direct data members by name.
+destination.
+
 The specialization below maps the CSV header `ticker` to the C++ member `symbol`
 and selects `quantity` by its zero-based position.
 

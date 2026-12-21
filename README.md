@@ -130,9 +130,9 @@ For a fixed layout, pass the destinations in file order. With a
 
 ### Reading into a struct
 
-`read_row(trade)` fills the same object on each successful read. In C++11 and
-later, specialize `csv::record_traits` to map members by header name. Here
-`price` is first in the file and last in the struct.
+With C++26 reflection enabled, the reader matches headers by name to public
+data members declared directly in `Trade`. Each successful `read_row(trade)`
+fills the same object. Here `price` comes first in the file and last in `Trade`.
 
 ```cpp
 #include "csv.hpp"
@@ -145,16 +145,6 @@ struct Trade {
     double price;
 };
 
-template<>
-struct csv::record_traits<Trade> {
-    template<class Bind>
-    static void columns(Bind bind) {
-        bind(csv::column("symbol", &Trade::symbol),
-             csv::column("quantity", &Trade::quantity),
-             csv::column("price", &Trade::price));
-    }
-};
-
 int main() {
     csv::CSVReader reader("trades.csv");
     Trade trade{};
@@ -165,20 +155,16 @@ int main() {
 }
 ```
 
-With C++26 reflection enabled in the compiler and standard library, you can
-omit the specialization. Public direct data members match headers by name.
-An explicit `record_traits` specialization takes precedence. If a header and
-member have different names, map them with `csv::column` in the specialization
-or use `csv::rename` with a reflected binding. See
-[matching headers to differently named members](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names).
-
+For C++11 and later without reflection,
+[map the columns with `csv::record_traits`](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#typed_record_reads).
+If a header differs from the member name, see
+[header-name overrides](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names).
 For checked reads, including builds without exceptions, use
 `reader.try_read_row(trade, error)`.
-See the [typed record guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#typed_record_reads).
 
 ### Collecting records in a vector or deque
 
-With the mapping above and `<vector>`, you can load the file in one line.
+With `Trade` and `<vector>`, you can load the file in one line.
 
 ```cpp
 std::vector<Trade> trades(csv::CSVReader{"trades.csv"});
@@ -295,10 +281,13 @@ Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist
 
 #### Load a small CSV into native structs
 
-How much does file size affect the time to load a vector? We measured two
-CSVs with the same ten columns. The [30-row file](benchmarks/comparisons/small_files/mixed30.csv)
-contains 300 values. The 1,177-row file is just over 100 KB. Both include
-integers, floating-point values, booleans, UTC timestamps, dates and strings.
+csv-parser is fast on tiny files, too. Glaze finished about **4 µs ahead**
+on the [2.3 KB file](benchmarks/comparisons/small_files/mixed30.csv), loading
+300 values in 36.46 µs versus 40.32 µs for csv-parser. On the 100 KB file,
+csv-parser finished about **66 µs ahead** of Glaze.
+
+Both files have the same ten columns, including integers, floating-point
+values, booleans, UTC timestamps, dates and strings.
 
 ![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 40.32 and 247 µs, Glaze 36.46 and 313.1 µs, and fast-cpp-csv-parser* 408.8 and 711.2 µs.](docs/assets/small-files.svg)
 
