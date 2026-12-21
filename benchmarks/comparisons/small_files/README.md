@@ -1,28 +1,34 @@
-# Load 300 mixed values into a vector
+# Load small CSV files into native structs
 
-Each library opens [the same CSV](mixed30.csv), matches the header by name
-and returns a fresh vector of 30 [typed records](../../shared/mixed_record.hpp).
-The timer includes file open and close, setup, conversion, vector construction
-and reader teardown. Field verification and vector destruction happen afterward.
+Each library opens a CSV, matches the header by name and returns a fresh
+vector of [typed records](../../shared/mixed_record.hpp). The timer includes
+file open and close, setup, conversion, vector construction and reader teardown.
+Field verification and vector destruction happen afterward.
 
-| Reader | Median elapsed time per file | Total elapsed time for 24,000 reads |
-|---|---:|---:|
-| Glaze 7.5.0 | 39.35 µs | 0.962 s |
-| csv-parser `e30fbc63` | 42.59 µs | 1.049 s |
-| fast-cpp-csv-parser\* `574a9fe4` | 421.5 µs | 10.156 s |
+| Reader | 30 rows, median per file | 1,177 rows, median per file | 30 rows, total | 1,177 rows, total |
+|---|---:|---:|---:|---:|
+| csv-parser | 40.32 µs | 247.0 µs | 1.004 s | 6.233 s |
+| Glaze 7.5.0 | 36.46 µs | 313.1 µs | 0.916 s | 7.866 s |
+| fast-cpp-csv-parser\* `574a9fe4` | 408.8 µs | 711.2 µs | 10.037 s | 17.708 s |
 
-\* fast-cpp-csv-parser rounded the prices in rows 4 through 7 to an adjacent
-`double` on MSVC. For example, it returned `-4.124999999999999` for `-4.125`.
-The harness accepts a difference of one representable value only for this
-reader’s price field. Every other field must match exactly. Glaze and
-csv-parser matched all 300 values exactly.
+\* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in
+the larger file to an adjacent `double` on MSVC. For example, it returned
+`-4.124999999999999` for `-4.125`. The harness accepts a difference of one
+representable value only for this reader’s price field. Every other field
+must match exactly. Glaze and csv-parser matched all fields in both files.
 
-The [samples](results/mixed30.csv) cover four processes with 24 rounds each.
-Each process warms up with 20 reads per library. Each round measures 250 reads
-per library, rotating through all six execution orders. The chart shows the
-median of the 96 round means for each library. The total sums elapsed time
-over all measured reads. `rounded_prices` counts inexact prices per round.
-The renderer marks a reader with an asterisk if any round reports a difference.
+The [samples](results/mixed.csv) cover four processes with 24 rounds each.
+Each process warms up with 20 reads per library and file. Each round measures
+250 reads per library and file. All six reader orders occur twice with each
+file first per process. The chart shows the median of 96 round means per
+library and file. Each total sums 24,000 timed reads. `rounded_prices` counts
+inexact prices per round. The renderer marks a reader with an asterisk if
+any round reports a difference.
+
+Glaze led on the 30-row file and csv-parser led on the 1,177-row file in
+all four processes. The [30-row input](mixed30.csv) is a byte-for-byte prefix
+of the larger file. The larger file is the first to cross 100,000 bytes
+using the [mixed fixture generator](../../internal/small_files/run.py).
 
 ## Conversion and scheduling
 
@@ -31,8 +37,8 @@ Each row includes signed and unsigned integers, a float, a double, a long double
 in exponent notation, a boolean, a UTC timestamp, a date and an owned string.
 The timestamp is stored in milliseconds and the date in hours since the Unix epoch.
 
-- csv-parser uses the vector constructor and default scheduling. The file
-  fits in the initial preview and the [binding](../../internal/small_files/cursor.md)
+- csv-parser uses the vector constructor and default scheduling. Both files
+  fit in the initial preview and the [binding](../../internal/small_files/cursor.md)
   covers every column in order.
 - Glaze reads a file buffer inside the timer and uses its column-wise header
   mode. Its CSV reader supports float and double, so the adapter reads the
@@ -48,16 +54,24 @@ run inside the timer. Glaze and fast-cpp-csv-parser use their own numeric parser
 ## Reproduce on Windows
 
 Windows 11 build 26300, i5-12400, WD40EZAZ HDD, MSVC 19.51 x64 Release,
-`/O2 /MD /EHsc /arch:AVX2`, C++23 benchmark and C++20 library. The input
-uses CRLF line endings and contains 2,325 bytes. Its SHA-256 is
-`f5beb277a940e373b6ed2af61cfaef31e4fbd28c018b0e78ca85305a2e6b290e`.
+`/O2 /MD /EHsc /arch:AVX2`, C++23 benchmark and C++20 library. The parser
+source matches `e30fbc63`. Both inputs use CRLF line endings.
+
+| Rows | Bytes | SHA-256 |
+|---:|---:|---|
+| 30 | 2,325 | `f5beb277a940e373b6ed2af61cfaef31e4fbd28c018b0e78ca85305a2e6b290e` |
+| 1,177 | 100,029 | `d7df9b2c70dbdcab3c1968cb51afb47bc98d36e6fce6069f179a9fca5e67c60a` |
+
 Run in PowerShell from the repository root.
 
 ```powershell
 cmake -S benchmarks -B build/peers -DCSV_BENCH_FETCH_RAPIDCSV=OFF "-DCMAKE_CXX_FLAGS=/EHsc /MP4"
 cmake --build build/peers --config Release --target small_file_comparison
+python -c "import sys; sys.path.insert(0, 'benchmarks/internal/small_files'); import run; run.mixed_fixture(1177)"
+$small = 'benchmarks/comparisons/small_files/mixed30.csv'
+$large = 'build/small/data/mixed1177.csv'
 $rows = foreach ($run in 0..3) {
-    $samples = build/peers/Release/small_file_comparison.exe benchmarks/comparisons/small_files/mixed30.csv
+    $samples = build/peers/Release/small_file_comparison.exe $small $large
     if ($LASTEXITCODE) { throw 'Small-file comparison failed' }
     $samples | ConvertFrom-Csv | ForEach-Object {
         $_.round = [int]$_.round + 24 * $run

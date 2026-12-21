@@ -32,6 +32,10 @@ at the median load time and ends at the median round-trip time. Use the
 [split-timing harness](../comparisons/dataframe_roundtrip/README.md#reproduce-on-windows)
 for new results.
 
+The small-file chart pairs 30 and 1,177 rows for each library on a shared
+elapsed-time axis. An asterisk flags a reader with rounded prices in the
+[recorded samples](../comparisons/small_files/README.md).
+
 The throughput charts use decimal MB/s if more than half the libraries in a chart
 have a best displayed throughput below 1 GB/s before rounding. Each library
 counts once, using its fastest displayed worker configuration. Otherwise
@@ -44,7 +48,7 @@ the chart uses decimal GB/s.
 - [California payroll frequencies](../comparisons/analysis/results/payroll.json)
 - [Native-struct collection](../comparisons/native_structs/results/25000000_rows/quoted/native_structs_vector.json)
 - [All-column checksum and peak memory](../comparisons/all_columns_checksum/results/25000000_rows/quoted/all_columns_checksum.json)
-- [Small CSV reads](../comparisons/small_files/results/mixed30.csv)
+- [Small CSV reads](../comparisons/small_files/results/mixed.csv)
 - [Vehicle ID aggregation](../comparisons/vehicle_ids/results/vehicle-id-aggregation.csv)
 
 The [version comparison](../internal/version_compare/README.md) describes how to render its separate vehicle count chart.

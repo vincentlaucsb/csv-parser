@@ -28,19 +28,24 @@ def numeric_fixture(rows, cols, reverse=False):
     return path
 
 
+def mixed_fixture(rows):
+    DATA.mkdir(parents=True, exist_ok=True)
+    path = DATA / f"mixed{rows}.csv"
+    with path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow("id units rate price total active at day note balance".split())
+        for i in range(1, rows + 1):
+            writer.writerow([i, i + 10, f"{i}.25", f"-{i}.125", f"{i}e2",
+                             "true" if i % 2 else "false", f"1970-01-01T00:00:{i % 60:02}.123Z",
+                             f"1970-01-{i % 28 + 1:02}", f"row{i}", -i])
+    return path
+
+
 def fixtures(vector, mixed, large):
     DATA.mkdir(parents=True, exist_ok=True)
     if mixed:
         for rows in ((500000,) if large else (30, 3000, 9000)):
-            path = DATA / f"mixed{rows}.csv"
-            with path.open("w", newline="") as f:
-                writer = csv.writer(f)
-                writer.writerow("id units rate price total active at day note balance".split())
-                for i in range(1, rows + 1):
-                    writer.writerow([i, i + 10, f"{i}.25", f"-{i}.125", f"{i}e2",
-                                     "true" if i % 2 else "false", f"1970-01-01T00:00:{i % 60:02}.123Z",
-                                     f"1970-01-{i % 28 + 1:02}", f"row{i}", -i])
-            yield path
+            yield mixed_fixture(rows)
         return
     yield numeric_fixture(100, 3)
     if vector:

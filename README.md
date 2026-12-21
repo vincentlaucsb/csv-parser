@@ -295,19 +295,20 @@ Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist
 
 #### Load a small CSV into native structs
 
-How long does it take to open a [small CSV](benchmarks/comparisons/small_files/mixed30.csv)
-and collect 30 records into a vector? Each record has ten fields, including
-integers, floating-point values, a boolean, a UTC timestamp, a date and a string.
-The chart shows total elapsed time per file, including header matching and conversion.
+How much does file size affect the time to load a vector? We measured two
+CSVs with the same ten columns. The [30-row file](benchmarks/comparisons/small_files/mixed30.csv)
+contains 300 values. The 1,177-row file is just over 100 KB. Both include
+integers, floating-point values, booleans, UTC timestamps, dates and strings.
 
-![Median elapsed time per file. Glaze took 39.35 µs, csv-parser 42.59 µs and fast-cpp-csv-parser* 421.5 µs.](docs/assets/small-files.svg)
+![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 40.32 and 247 µs, Glaze 36.46 and 313.1 µs, and fast-cpp-csv-parser* 408.8 and 711.2 µs.](docs/assets/small-files.svg)
 
-\* fast-cpp-csv-parser rounded four prices per file to an adjacent `double`.
-For example, it returned `-4.124999999999999` for `-4.125`. Glaze and csv-parser
-matched all 300 expected values.
+\* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
+larger file to an adjacent `double`. For example, it returned
+`-4.124999999999999` for `-4.125`. Glaze and csv-parser matched every value.
 
-Each reader used one thread. The 2,325-byte file fits in csv-parser’s initial
-preview. [Measurements, conversion adapters and reproduction steps](benchmarks/comparisons/small_files/README.md)
+Each reader used one thread. Times include opening and closing the file,
+matching the header, converting the fields and building the vector.
+[Measurements, conversion adapters and reproduction steps](benchmarks/comparisons/small_files/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.

@@ -102,23 +102,28 @@ namespace {
         Rows (*collect)(const std::string&);
     };
 
+    struct Input {
+        std::string path;
+        size_t rows;
+    };
+
     struct Measurement {
         long long ns;
         int rounded_prices;
     };
 
-    Measurement measure(Reader reader, const std::string& path, int reads) {
+    Measurement measure(Reader reader, const Input& input, int reads) {
         using Clock = std::chrono::steady_clock;
         Clock::duration elapsed{};
         int rounded = 0;
         for (int i = 0; i < reads; ++i) {
             const auto start = Clock::now();
-            const auto rows = reader.collect(path);
+            const auto rows = reader.collect(input.path);
             elapsed += Clock::now() - start;
-            if (rows.size() != 30) throw std::runtime_error("Expected 30 mixed records");
+            if (rows.size() != input.rows) throw std::runtime_error("Unexpected mixed record count");
             int index = 0;
             // fast-cpp-csv-parser accumulates digits separately. Prices
-            // in rows 4-7 differ by one representable double on MSVC.
+            // such as -4.125 can differ by one representable double.
             for (const auto& row : rows) {
                 if (!verify_mixed(row, ++index, reader.collect == collect_strasser)) ++rounded;
             }
@@ -128,19 +133,25 @@ namespace {
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 2) throw std::runtime_error("Expected the path to mixed30.csv");
-    const std::string path = argv[1];
+    if (argc != 3) throw std::runtime_error("Expected paths to mixed30.csv and mixed1177.csv");
+    const std::array inputs{Input{argv[1], 30}, Input{argv[2], 1177}};
     constexpr std::array readers{Reader{"csv_parser", collect_csv}, Reader{"strasser", collect_strasser},
                                  Reader{"glaze", collect_glaze}};
-    for (auto reader : readers) measure(reader, path, 20);
-    // Rotate the starting reader in both directions, covering all six orders.
+    for (const auto& input : inputs)
+        for (auto reader : readers) measure(reader, input, 20);
+
     constexpr int reads = 250;
-    std::cout << "round,reader,reads,ns,rounded_prices\n";
+    std::cout << "round,rows,reader,reads,ns,rounded_prices\n";
     for (int round = 0; round < 24; ++round) {
-        for (int i = 0; i < 3; ++i) {
-            const auto reader = readers[(round + (round % 6 < 3 ? i : 3 - i)) % 3];
-            const auto [ns, rounded] = measure(reader, path, reads);
-            std::cout << round << ',' << reader.name << ',' << reads << ',' << ns << ',' << rounded << '\n';
+        // Each of the six reader orders runs twice with each file first.
+        for (int file = 0; file < 2; ++file) {
+            const auto& input = inputs[(round / 6 + file) % 2];
+            for (int i = 0; i < 3; ++i) {
+                const auto reader = readers[(round + (round % 6 < 3 ? i : 3 - i)) % 3];
+                const auto [ns, rounded] = measure(reader, input, reads);
+                std::cout << round << ',' << input.rows << ',' << reader.name << ',' << reads
+                          << ',' << ns << ',' << rounded << '\n';
+            }
         }
     }
 } catch (const std::exception& error) {
