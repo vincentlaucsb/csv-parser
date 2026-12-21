@@ -247,6 +247,7 @@ Rankings checksum_rankings(const fs::path& path) {
 
 Rankings small_file_rankings(const fs::path& path) {
     std::map<std::string, Samples> samples;
+    std::map<std::string, bool> rounded;
     std::ifstream input(path, std::ios::binary);
     require(input.is_open(), "Cannot open " + path_text(path));
     csv::CSVReader csv_reader(input, csv::CSVFormat().variable_columns(csv::VariableColumnPolicy::THROW));
@@ -254,9 +255,12 @@ Rankings small_file_rankings(const fs::path& path) {
         const auto round = row["round"].get<std::int64_t>();
         const auto reads = row["reads"].get<int>();
         const auto ns = row["ns"].get<double>();
-        require(reads > 0 && positive(ns) &&
-                samples[row["reader"].get<std::string>()].emplace(round, ns / reads).second,
-                "Invalid small-file timing or duplicate round");
+        const auto name = row["reader"].get<std::string>();
+        const auto count = row["rounded_prices"].get<int>();
+        require(reads > 0 && positive(ns) && count >= 0 && count <= 30LL * reads &&
+                samples[name].emplace(round, ns / reads).second,
+                "Invalid small-file measurement or duplicate round");
+        if (count) rounded[name] = true;
     }
     require(samples.size() == 3, "Expected three small-file readers");
     Rankings ranks;
@@ -265,9 +269,9 @@ Rankings small_file_rankings(const fs::path& path) {
         require(runs.size() % 6 == 0, "Incomplete small-file rotation");
         const auto ns = sample_median(runs, 0, static_cast<std::int64_t>(samples.at("csv_parser").size()),
                                       "Missing small-file measurements");
-        std::ostringstream latency;
-        latency << std::fixed << std::setprecision(1) << ns / 1000;
-        ranks.push_back(reader.row(1202.0 / ns, latency.str()));
+        auto row = reader.row(ns / 1000.0);
+        if (rounded[reader.id]) row.label += "*";
+        ranks.push_back(std::move(row));
     }
     return ranks;
 }
@@ -512,21 +516,10 @@ void write_svg(const fs::path& output, const std::string& svg) {
     require(!file.fail(), "Cannot write " + path_text(output));
 }
 
-void write_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
-                 std::string extra_heading = {}) {
-    std::map<std::string_view, double> fastest_by_library;
-    for (const auto& row : ranks) {
-        auto& fastest = fastest_by_library[row.label];
-        fastest = std::max(fastest, row.value);
-    }
-    const auto slower = std::count_if(fastest_by_library.begin(), fastest_by_library.end(),
-                                      [](const auto& library) { return library.second < 1.0; });
-    const bool use_megabytes = static_cast<std::size_t>(slower) > fastest_by_library.size() / 2;
-    if (use_megabytes) {
-        for (auto& row : ranks) row.value *= 1000.0;
-    }
+void write_ranked_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
+                        std::string unit, std::string extra_heading = {}) {
     auto svg = svgplot::ranked_bar_chart(std::move(ranks), {
-        .title = std::move(title), .subtitle = std::move(subtitle), .unit = use_megabytes ? "MB/s" : "GB/s",
+        .title = std::move(title), .subtitle = std::move(subtitle), .unit = std::move(unit),
         .extra_heading = std::move(extra_heading),
     }).str();
     // GitHub scales the whole SVG to the README column. Keep secondary text legible
@@ -540,6 +533,23 @@ void write_chart(Rankings ranks, std::string title, std::string subtitle, const 
 </style>
 )");
     write_svg(output, svg);
+}
+
+void write_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
+                 std::string extra_heading = {}) {
+    std::map<std::string_view, double> fastest_by_library;
+    for (const auto& row : ranks) {
+        auto& fastest = fastest_by_library[row.label];
+        fastest = std::max(fastest, row.value);
+    }
+    const auto slower = std::count_if(fastest_by_library.begin(), fastest_by_library.end(),
+                                      [](const auto& library) { return library.second < 1.0; });
+    const bool use_megabytes = static_cast<std::size_t>(slower) > fastest_by_library.size() / 2;
+    if (use_megabytes) {
+        for (auto& row : ranks) row.value *= 1000.0;
+    }
+    write_ranked_chart(std::move(ranks), std::move(title), std::move(subtitle), output,
+                       use_megabytes ? "MB/s" : "GB/s", std::move(extra_heading));
 }
 
 } // namespace
@@ -606,10 +616,11 @@ int main(int argc, char** argv) try {
                     args.output.empty() ? assets / "vehicle-id-aggregation.svg" : args.output);
     }
     if (args.chart.empty() || args.chart == "small-files") {
-        const auto path = args.results.empty() ? comparisons / "small_files/results/100x3.csv" : args.results;
-        const auto subtitle = std::string("100 rows, 3 integers each, 1,202 bytes") + desktop;
-        write_chart(small_file_rankings(path), "Load 300 integers into a vector", chart_subtitle(args, subtitle.c_str()),
-                    args.output.empty() ? assets / "small-files.svg" : args.output, "\xC2\xB5s / file");
+        const auto path = args.results.empty() ? comparisons / "small_files/results/mixed30.csv" : args.results;
+        const auto subtitle = std::string("30 rows, 10 fields each, 2,325 bytes") + desktop;
+        write_ranked_chart(small_file_rankings(path), "Time to load 300 mixed values (lower is better)",
+                           chart_subtitle(args, subtitle.c_str()),
+                           args.output.empty() ? assets / "small-files.svg" : args.output, "\xC2\xB5s / file");
     }
     return 0;
 } catch (const std::exception& error) {

@@ -293,16 +293,21 @@ numeric conversion, including rust-csv through FFI.
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
 **0.34 seconds (4.31 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
-#### Load a small CSV (Fixed schema)
+#### Load a small CSV into native structs
 
-How long does it take to open a file and load just 300 integers? Each reader
-uses one thread to read a header and collect 100 three-column records into a vector.
+How long does it take to open a [small CSV](benchmarks/comparisons/small_files/mixed30.csv)
+and collect 30 records into a vector? Each record has ten fields, including
+integers, floating-point values, a boolean, a UTC timestamp, a date and a string.
+The chart shows total elapsed time per file, including header matching and conversion.
 
-![Median time per file for 300 values. Glaze took 32.6 µs, csv-parser 36.7 µs, and fast-cpp-csv-parser 412.1 µs.](docs/assets/small-files.svg)
+![Median elapsed time per file. Glaze took 39.35 µs, csv-parser 42.59 µs and fast-cpp-csv-parser* 421.5 µs.](docs/assets/small-files.svg)
 
-csv-parser uses the default threading setting. The entire 1,202-byte file
-fits in the initial preview, so the caller handles the read without starting
-a background thread. [Small-file measurements and reproduction steps](benchmarks/comparisons/small_files/README.md)
+\* fast-cpp-csv-parser rounded four prices per file to an adjacent `double`.
+For example, it returned `-4.124999999999999` for `-4.125`. Glaze and csv-parser
+matched all 300 expected values.
+
+Each reader used one thread. The 2,325-byte file fits in csv-parser’s initial
+preview. [Measurements, conversion adapters and reproduction steps](benchmarks/comparisons/small_files/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.

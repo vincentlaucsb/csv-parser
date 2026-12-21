@@ -44,7 +44,7 @@ the chart uses decimal GB/s.
 - [California payroll frequencies](../comparisons/analysis/results/payroll.json)
 - [Native-struct collection](../comparisons/native_structs/results/25000000_rows/quoted/native_structs_vector.json)
 - [All-column checksum and peak memory](../comparisons/all_columns_checksum/results/25000000_rows/quoted/all_columns_checksum.json)
-- [Small CSV reads](../comparisons/small_files/results/100x3.csv)
+- [Small CSV reads](../comparisons/small_files/results/mixed30.csv)
 - [Vehicle ID aggregation](../comparisons/vehicle_ids/results/vehicle-id-aggregation.csv)
 
 The [version comparison](../internal/version_compare/README.md) describes how to render its separate vehicle count chart.

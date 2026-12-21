@@ -19,7 +19,7 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 
 | Case | Workload |
 | --- | --- |
-| [Small files](comparisons/small_files/README.md) | Load 300 integers into a vector with csv-parser, Glaze and fast-cpp-csv-parser |
+| [Small files](comparisons/small_files/README.md) | Time a complete read of 300 mixed values into a vector with csv-parser, Glaze and fast-cpp-csv-parser |
 | [File to native structs](comparisons/native_structs/README.md) | Decode and retain a string, integer and double per row |
 | [Import profiling and frequency analysis](comparisons/analysis/README.md) | Inspect every column or build two frequency tables using the same C++ accumulator |
 | [All-column checksum research](comparisons/all_columns_checksum/README.md) | Hash every decoded field and measure peak working set |

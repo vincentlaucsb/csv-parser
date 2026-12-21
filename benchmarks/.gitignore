@@ -3,7 +3,7 @@
 !**/results/**/
 !**/results/**/*.json
 !**/results/**/vehicle-id-aggregation.csv
-!comparisons/small_files/results/100x3.csv
+!comparisons/small_files/results/mixed30.csv
 !**/results/**/rust-csv-samples.csv
 !internal/native_structs/results/desktop/*.csv
 !internal/native_structs/results/desktop/desktop.zip
