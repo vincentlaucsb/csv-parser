@@ -63,11 +63,14 @@ let it advance the scanner over that field. Keep eligibility local to each
 selected column. An omitted column, a reordered binding or a quoted string
 elsewhere in the record must not disable other scalar conversions. Preserve
 the existing CSV scanner's handling of quotes, row width and record boundaries.
-Test sparse, reordered mappings with escaped text between scalar fields.
+A whole-record specialization can supplement the field path for fully
+mapped inputs when measurements justify it. Share typed conversion with
+the field path, and keep the field path available on fallback. Test sparse,
+reordered mappings with escaped text between scalar fields.
 
 Before timing an optimization, verify that the actual benchmark uses it.
-For typed conversion, count successful advances by physical column in a
-separate instrumented build, then time the uninstrumented build. Report
+For typed conversion, count successful whole records and field advances by
+physical column in a separate build, then time the uninstrumented build. Report
 the binding, data types, workers and fallback cases alongside results.
 Keep scanner-only, full-record and projected reads distinct. A regression
 check that skips a path cannot establish that path's performance at scale.

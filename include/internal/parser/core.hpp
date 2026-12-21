@@ -69,6 +69,11 @@ namespace csv {
             return fallback;
         }
 
+        inline bool scalar_dialect(char d, char q, bool trim) noexcept {
+            return !trim && (q == '"' || q == d) &&
+                (d == ',' || d == ';' || d == '|' || d == '\t');
+        }
+
         inline char infer_delimiter(const ParseFlagMap& parse_flags) noexcept {
             return infer_char_for_flag(parse_flags, ParseFlags::DELIMITER, ',');
         }
@@ -374,6 +379,13 @@ namespace csv {
 
             RowSink& output() noexcept {
                 return this->output_policy_.output();
+            }
+
+            // Scalar tokens cannot contain these delimiters or quotes.
+            // Other dialects need the scanner to locate field boundaries.
+            const SentinelVecs* scalar_sentinels() const noexcept {
+                const char d = simd_sentinels_.v_delim[0], q = simd_sentinels_.v_quote[0];
+                return scalar_dialect(d, q, has_ws_trimming_) ? &simd_sentinels_ : nullptr;
             }
 
             OutputPolicy& output_policy() noexcept { return this->output_policy_; }

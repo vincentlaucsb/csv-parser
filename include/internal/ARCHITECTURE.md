@@ -207,14 +207,22 @@ A bound read stages only selected fields and applies the reader's row-width
 policy. The caller's destinations are updated in binding argument order after
 validation and conversion succeed.
 
-The binding plan orders selected slots by physical column. A slot with
-one scalar destination stores its prefix parser. At the start of an
-unquoted field the scanner can stage that value and advance directly to
-a verified boundary. Strings, duplicate destinations, quoted fields and
-failed prefixes use the normal field span. The next eligible column can
-still advance directly, even during a speculative repair. Dialects that
-trim fields or allow structural bytes within scalar tokens use span
-conversion throughout. Ordinary rows compile out this dispatch.
+The binding plan orders selected slots by physical column. A complete
+one-to-one mapping can read a whole unquoted record. Matching order
+inlines the conversions. A permutation calls the same typed readers
+through the slot array. If a record attempt fails, the CSV scanner
+restarts that record. Serial reads may retry the specialization on the
+next record. A speculative worker uses the scanner for the rest of
+that slice, after first establishing a reliable record boundary.
+
+The scanner supports individual scalar advances on every mapping,
+including sparse selections and speculative repairs. A slot with one scalar
+destination can stage an unquoted value and advance directly to a verified
+boundary. Strings, duplicate destinations, quoted fields and failed
+prefixes use the normal field span. The next eligible column can still
+advance directly. Dialects that trim fields or allow structural bytes
+within scalar tokens use span conversion throughout. Ordinary rows
+compile out this dispatch.
 
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,
 `T` holds the selected fields. The worker uses a reader-owned conversion plan

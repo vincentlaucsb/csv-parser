@@ -8,7 +8,7 @@ namespace csv {
         namespace parser {
             /** Synchronous callbacks into the binding's typed staging storage. */
             struct BoundRowSink {
-                using Read = const char* (*)(void*, const char*, const char*);
+                using Read = const char* (*)(void*, const char*, const char*, const SentinelVecs*);
                 const std::vector<size_t>& columns;
                 const Read* readers;
                 void* record;
@@ -40,8 +40,7 @@ namespace csv {
                     // prefix parser cross a field boundary.
                     const char d = infer_delimiter(parse_flags);
                     const char q = infer_quote_char(parse_flags, d);
-                    scalars_ = !has_ws_trimming && (q == '"' || q == d) &&
-                        (d == ',' || d == ';' || d == '|' || d == '\t');
+                    scalars_ = scalar_dialect(d, q, has_ws_trimming);
                     slot_ = 0;
                     started_ = false;
                 }
@@ -66,7 +65,7 @@ namespace csv {
                     do {
                         const auto read = sink.readers[slot_];
                         if (!read) break;
-                        const char* next = read(sink.record, start, end);
+                        const char* next = read(sink.record, start, end, nullptr);
                         if (!next) break;
                         const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next + CHAR_OFFSET];
                         if (boundary < ParseFlags::DELIMITER) break;

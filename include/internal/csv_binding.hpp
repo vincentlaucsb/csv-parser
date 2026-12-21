@@ -180,6 +180,13 @@ namespace csv {
         struct BoundCursor {
             const char* pos;
             const char* end;
+            // Only a complete record has a delimiter and string scanner.
+            // The field path always leaves strings to the CSV scanner.
+            const SentinelVecs* sentinels;
+
+            CSV_FORCE_INLINE bool delimiter() {
+                return pos != end && *pos++ == sentinels->v_delim[0];
+            }
 
             template<class T>
             CSV_FORCE_INLINE typename std::enable_if<std::is_integral<T>::value, bool>::type
@@ -214,6 +221,23 @@ namespace csv {
                 std::uint64_t parsed;
                 return classify_scalar::parse_timestamp_prefix(pos, end, parsed) &&
                     assign_scalar(parsed, value) == CSVConversionError::None;
+            }
+
+            CSV_FORCE_INLINE bool read(csv::string_view& value) {
+                if (!sentinels) return false;
+                const char* start = pos;
+                pos += find_next_non_special(csv::string_view(pos, end - pos), 0, *sentinels);
+                while (pos != end && *pos != sentinels->v_delim[0] && *pos != sentinels->v_quote[0] &&
+                    *pos != '\r' && *pos != '\n') ++pos;
+                value = csv::string_view(start, pos - start);
+                return true;
+            }
+
+            CSV_FORCE_INLINE bool read(std::string& value) {
+                csv::string_view text;
+                if (!read(text)) return false;
+                stage_bound_value(text, value);
+                return true;
             }
         };
 
@@ -318,6 +342,8 @@ namespace csv {
             std::array<Stage, sizeof...(T)> stages;
             using Read = internals::parser::BoundRowSink::Read;
             std::array<Read, sizeof...(T)> readers;
+            bool dense = false;
+            bool ordered = true;
 
             void begin(Record& row) const noexcept {
                 row.failed = sizeof...(T);
@@ -339,27 +365,71 @@ namespace csv {
             }
 
             template<size_t I>
-            static const char* read_scalar(void* record, const char* start, const char* end) {
-                internals::BoundCursor cursor{start, end};
+            static const char* read_value(void* record, const char* start, const char* end,
+                const internals::SentinelVecs* sentinels) {
+                internals::BoundCursor cursor{start, end, sentinels};
                 auto& value = std::get<I>(static_cast<Record*>(record)->values);
                 return cursor.read(value) ? cursor.pos : nullptr;
             }
 
-            template<size_t I>
-            static Read scalar_reader(std::true_type) { return &read_scalar<I>; }
+            // A one-to-one permutation can still consume the input in
+            // physical order. Identity mappings inline each conversion.
+            CSV_FORCE_INLINE bool read_permuted(internals::BoundCursor& cursor, Record& row) const {
+                for (size_t i = 0; i < sizeof...(T); ++i) {
+                    if (i && !cursor.delimiter()) return false;
+                    cursor.pos = readers[i](&row, cursor.pos, cursor.end, cursor.sentinels);
+                    if (!cursor.pos) return false;
+                }
+                return true;
+            }
 
             template<size_t I>
-            static Read scalar_reader(std::false_type) { return nullptr; }
+            static CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T), bool>::type
+            read_fields(internals::BoundCursor&, Record&) { return true; }
 
-            void configure(const std::array<size_t, sizeof...(T)>& indices) {
+            template<size_t I>
+            static CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T), bool>::type
+            read_fields(internals::BoundCursor& cursor, Record& row) {
+                IF_CONSTEXPR (I != 0) {
+                    if (!cursor.delimiter()) return false;
+                }
+                return cursor.read(std::get<I>(row.values)) && read_fields<I + 1>(cursor, row);
+            }
+
+            // A zero length leaves the entire record to the CSV scanner,
+            // including quotes, short windows and conversion diagnostics.
+            CSV_FORCE_INLINE size_t read_record(csv::string_view bytes,
+                const internals::SentinelVecs& sentinels, const std::shared_ptr<void>& owner, Record& row) const {
+                internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), &sentinels};
+                const bool parsed = ordered ? read_fields<0>(cursor, row) : read_permuted(cursor, row);
+                if (!parsed || cursor.pos == cursor.end || cursor.pos == bytes.data()) return 0;
+                const size_t length = static_cast<size_t>(cursor.pos - bytes.data());
+                if (*cursor.pos == '\r') ++cursor.pos;
+                if (cursor.pos == cursor.end || *cursor.pos != '\n') return 0;
+
+                IF_CONSTEXPR (view_count != 0) *row.backing() = owner;
+                row.failed = row.width = sizeof...(T);
+#if CSV_ENABLE_THREADS
+                row.raw_length = length;
+#else
+                (void)length;
+#endif
+                return static_cast<size_t>(cursor.pos - bytes.data()) + 1;
+            }
+
+            void configure(const std::array<size_t, sizeof...(T)>& indices, size_t width) {
                 columns.assign(indices.begin(), indices.end());
                 std::sort(columns.begin(), columns.end());
                 columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+                // Only a one-to-one mapping of the full input can bypass
+                // the scanner's width checks, even for headerless input.
+                dense = width != 0 && width == sizeof...(T) && columns.size() == width && columns.back() < width;
                 const auto by_argument = readers;
                 heads.fill(sizeof...(T));
                 // Each physical slot links its destinations in binding argument order.
                 for (size_t i = indices.size(); i != 0;) {
                     --i;
+                    if (indices[i] != i) ordered = false;
                     const size_t slot = static_cast<size_t>(
                         std::lower_bound(columns.begin(), columns.end(), indices[i]) - columns.begin());
                     // Duplicate destinations share a single scanned span.
@@ -375,7 +445,7 @@ namespace csv {
         }
 
         template<class... Args>
-        bool configure(const internals::ColNamesPtr& schema, CSVError& error, Args&&... args) {
+        bool configure(const internals::ColNamesPtr& schema, size_t width, CSVError& error, Args&&... args) {
             static_assert(sizeof...(T) == sizeof...(Args), "Binding destination count mismatch.");
             error.clear();
             if (!schema || sizeof...(T) == 0)
@@ -386,7 +456,7 @@ namespace csv {
             if (!candidate.resolve<0>(*schema, error, plan, std::forward<Args>(args)...))
                 return false;
             candidate.schema_ = schema;
-            plan.configure(candidate.indices_);
+            plan.configure(candidate.indices_, width);
             candidate.plan_ = std::make_shared<Plan>(std::move(plan));
             *this = std::move(candidate);
             return true;
@@ -401,9 +471,7 @@ namespace csv {
         bool resolve(const internals::ColNames& schema, CSVError& error, Plan& plan,
             Arg&& arg, Args&&... args) {
             plan.stages[I] = &Plan::template stage_value<I>;
-            using Value = typename std::tuple_element<I, std::tuple<T...>>::type;
-            plan.readers[I] = Plan::template scalar_reader<I>(std::integral_constant<bool,
-                std::is_arithmetic<Value>::value || internals::is_bound_timestamp<Value>::value>{});
+            plan.readers[I] = &Plan::template read_value<I>;
             return resolve_column(schema, error, I, indices_[I], std::get<I>(destinations_),
                 std::forward<Arg>(arg)) &&
                 resolve<I + 1>(schema, error, plan, std::forward<Args>(args)...);

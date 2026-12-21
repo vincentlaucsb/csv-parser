@@ -266,6 +266,19 @@ namespace csv {
             CSVRow pop_header_row();
             size_t record_capacity_hint(size_t record_size) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
+
+            template<class Plan, class Record>
+            CSV_FORCE_INLINE bool next_typed(const Plan& plan, Record& row) {
+                // Leave BOM processing and window refills to next_bound.
+                if (refill_window_ || window_.offset == 0 || eof_ || error_) return false;
+                const auto* sentinels = this->scalar_sentinels();
+                if (!sentinels) return false;
+                const size_t consumed = plan.read_record(window_.bytes, *sentinels, window_.owner, row);
+                if (!consumed) return false;
+                consume_window(consumed, false);
+                return true;
+            }
+
             csv::string_view resident_text(size_t offset) const noexcept;
 #if CSV_ENABLE_THREADS
             void resume_at_record(size_t offset);

@@ -94,7 +94,8 @@ TEST_CASE("Bound scanner advances individual scalars across skipped and escaped 
         std::vector<std::string> scanned;
         size_t width = 0;
     } trace;
-    const auto integer = [](void* record, const char* pos, const char* end) -> const char* {
+    const auto integer = [](void* record, const char* pos, const char* end,
+        const internals::SentinelVecs*) -> const char* {
         int number;
         if (!classify_scalar::parse_integer_prefix(pos, end, number)) return nullptr;
         static_cast<Trace*>(record)->prefixes.push_back(number);
