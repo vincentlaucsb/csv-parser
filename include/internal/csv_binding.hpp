@@ -410,11 +410,13 @@ namespace csv {
                 return static_cast<size_t>(cursor.pos - bytes.data()) + 1;
             }
 
-            void configure(const std::array<size_t, sizeof...(T)>& indices) {
+            void configure(const std::array<size_t, sizeof...(T)>& indices, size_t width) {
                 columns.assign(indices.begin(), indices.end());
                 std::sort(columns.begin(), columns.end());
                 columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
-                dense = !columns.empty() && columns.size() == sizeof...(T) && columns.back() == sizeof...(T) - 1;
+                // Only a one-to-one mapping of the full input can bypass
+                // the scanner's width checks, even for headerless input.
+                dense = width != 0 && width == sizeof...(T) && columns.size() == width && columns.back() < width;
                 heads.fill(sizeof...(T));
                 // Each physical slot links its destinations in binding argument order.
                 for (size_t i = indices.size(); i != 0;) {
@@ -433,7 +435,7 @@ namespace csv {
         }
 
         template<class... Args>
-        bool configure(const internals::ColNamesPtr& schema, CSVError& error, Args&&... args) {
+        bool configure(const internals::ColNamesPtr& schema, size_t width, CSVError& error, Args&&... args) {
             static_assert(sizeof...(T) == sizeof...(Args), "Binding destination count mismatch.");
             error.clear();
             if (!schema || sizeof...(T) == 0)
@@ -444,7 +446,7 @@ namespace csv {
             if (!candidate.resolve<0>(*schema, error, plan, std::forward<Args>(args)...))
                 return false;
             candidate.schema_ = schema;
-            plan.configure(candidate.indices_);
+            plan.configure(candidate.indices_, width);
             candidate.plan_ = std::make_shared<Plan>(std::move(plan));
             *this = std::move(candidate);
             return true;

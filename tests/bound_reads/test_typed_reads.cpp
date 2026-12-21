@@ -841,8 +841,7 @@ TEST_CASE("An ordered batch leaves the next row available to ordinary reads", "[
 }
 
 TEST_CASE("Typed batches stop at an unterminated last record", "[typed_reads][typed_chunks]") {
-    // Only an exact header can use the ordered preview here. Binding the
-    // first two of three columns must still ignore the trailing field.
+    // A prefix mapping must ignore the trailing field even at EOF.
     CSVFormat format;
     std::string data = "quantity,id\n21,11\n23,13";
     const std::string layout = GENERATE("exact", "prefix", "headerless");
@@ -873,7 +872,10 @@ TEST_CASE("Typed chunks apply width policy before committing a record", "[typed_
 #if CSV_ENABLE_THREADS
     format.threading(GENERATE(false, true)).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
 #endif
-    const auto input = GENERATE("id,quantity\n11,21\n12,22,extra\n13,23\n",
+    // A short row can fill every destination of a prefix binding while
+    // still violating the three-column input schema.
+    const auto input = GENERATE("quantity,id,note\n21,11,a\n22,12\n23,13,b\n",
+        "id,quantity\n11,21\n12,22,extra\n13,23\n",
         "quantity,id\n21,11\n22,12,extra\n23,13\n", "quantity,id\n21,11\n22\n23,13\n");
     for_bound_sources(input, format,
         [&](CSVReader& reader, CSVError& error) {
