@@ -7,9 +7,9 @@ Field verification and vector destruction happen afterward.
 
 | Reader | 30 rows, median per file | 1,177 rows, median per file | 30 rows, total | 1,177 rows, total |
 |---|---:|---:|---:|---:|
-| csv-parser | 40.32 µs | 247.0 µs | 1.004 s | 6.233 s |
-| Glaze 7.5.0 | 36.46 µs | 313.1 µs | 0.916 s | 7.866 s |
-| fast-cpp-csv-parser\* `574a9fe4` | 408.8 µs | 711.2 µs | 10.037 s | 17.708 s |
+| csv-parser | 32.77 µs | 212.2 µs | 0.830 s | 5.397 s |
+| Glaze 7.5.0 | 31.07 µs | 278.2 µs | 0.764 s | 6.891 s |
+| fast-cpp-csv-parser\* `574a9fe4` | 367.4 µs | 649.3 µs | 9.034 s | 15.928 s |
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in
 the larger file to an adjacent `double` on MSVC. For example, it returned
@@ -25,8 +25,10 @@ library and file. Each total sums 24,000 timed reads. `rounded_prices` counts
 inexact prices per round. The renderer marks a reader with an asterisk if
 any round reports a difference.
 
-Glaze led on the 30-row file and csv-parser led on the 1,177-row file in
-all four processes. The [30-row input](mixed30.csv) is a byte-for-byte prefix
+Glaze led on the 30-row file in three of four processes. Its overall lead
+was 1.7 µs, compared with about 4 µs in the
+[previous run](https://github.com/vincentlaucsb/csv-parser/blob/6b9364e0/benchmarks/comparisons/small_files/README.md).
+csv-parser led on the 1,177-row file in all four processes. The [30-row input](mixed30.csv) is a byte-for-byte prefix
 of the larger file. The larger file is the first to cross 100,000 bytes
 using the [mixed fixture generator](../../internal/small_files/run.py).
 
@@ -38,7 +40,7 @@ in exponent notation, a boolean, a UTC timestamp, a date and an owned string.
 The timestamp is stored in milliseconds and the date in hours since the Unix epoch.
 
 - csv-parser uses the vector constructor and default scheduling. Both files
-  fit in the initial preview and the [binding](../../internal/small_files/cursor.md)
+  fit in the initial preview and the [binding](../../internal/small_files/field_cursor/README.md)
   covers every column in order.
 - Glaze reads a file buffer inside the timer and uses its column-wise header
   mode. Its CSV reader supports float and double, so the adapter reads the
@@ -55,7 +57,7 @@ run inside the timer. Glaze and fast-cpp-csv-parser use their own numeric parser
 
 Windows 11 build 26300, i5-12400, WD40EZAZ HDD, MSVC 19.51 x64 Release,
 `/O2 /MD /EHsc /arch:AVX2`, C++23 benchmark and C++20 library. The parser
-source matches `e30fbc63`. Both inputs use CRLF line endings.
+source matches `8a015ad9`. Both inputs use CRLF line endings.
 
 | Rows | Bytes | SHA-256 |
 |---:|---:|---|
