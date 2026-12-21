@@ -69,6 +69,16 @@ namespace csv {
             return fallback;
         }
 
+        // This list only enables a shortcut. Other delimiters and quotes
+        // still work because the CSV scanner finds the field boundary before
+        // conversion. Prefix parsers see the remaining input and could treat
+        // a dot delimiter as a decimal point. With quoting disabled the quote
+        // sentinel repeats the delimiter. Trimming also needs the field span.
+        inline bool scalar_dialect(char delimiter, char quote, bool trim) noexcept {
+            return !trim && (quote == '"' || quote == delimiter) &&
+                (delimiter == ',' || delimiter == ';' || delimiter == '|' || delimiter == '\t');
+        }
+
         inline char infer_delimiter(const ParseFlagMap& parse_flags) noexcept {
             return infer_char_for_flag(parse_flags, ParseFlags::DELIMITER, ',');
         }
@@ -245,6 +255,8 @@ namespace csv {
         public:
             using Sink = RowSink;
 
+            static CSV_FORCE_INLINE size_t try_scalar(size_t, size_t) noexcept { return 0; }
+
             void set_output(Sink& output) noexcept { output_ = &output; }
             Sink& output() noexcept { return *output_; }
             const RawCSVDataPtr& block() const noexcept { return arena_.owner(); }
@@ -340,9 +352,9 @@ namespace csv {
             ) : parse_flags_(parse_flags),
                 ws_flags_(ws_flags),
                 output_policy_(std::move(output_policy)) {
-                const char d = internals::infer_delimiter(parse_flags);
-                simd_sentinels_ = SentinelVecs(d, internals::infer_quote_char(parse_flags, d));
-                has_ws_trimming_ = std::any_of(ws_flags.begin(), ws_flags.end(), [](bool b) { return b; });
+                const char delimiter = internals::infer_delimiter(parse_flags);
+                simd_sentinels_ = SentinelVecs(delimiter, internals::infer_quote_char(parse_flags, delimiter));
+                has_ws_trimming_ = std::any_of(ws_flags.begin(), ws_flags.end(), [](bool enabled) { return enabled; });
             }
 
             CSVScanner(
@@ -374,12 +386,10 @@ namespace csv {
                 return this->output_policy_.output();
             }
 
-            // Scalar tokens cannot contain these delimiters or quotes.
-            // Other dialects need the scanner to locate field boundaries.
             const SentinelVecs* scalar_sentinels() const noexcept {
-                const char d = simd_sentinels_.v_delim[0], q = simd_sentinels_.v_quote[0];
-                return !has_ws_trimming_ && (q == '"' || q == d) &&
-                    (d == ',' || d == ';' || d == '|' || d == '\t') ? &simd_sentinels_ : nullptr;
+                const char delimiter = simd_sentinels_.v_delim[0];
+                const char quote = simd_sentinels_.v_quote[0];
+                return scalar_dialect(delimiter, quote, has_ws_trimming_) ? &simd_sentinels_ : nullptr;
             }
 
             OutputPolicy& output_policy() noexcept { return this->output_policy_; }
@@ -677,8 +687,14 @@ namespace csv {
                 using internals::ParseFlags;
                 const auto& in = this->bytes_;
 
-                if (field_start_ == UNINITIALIZED_FIELD)
+                if (field_start_ == UNINITIALIZED_FIELD) {
+                    field_length_ = quote_escape_ ? 0 : output_policy_.try_scalar(field_count_, data_pos_);
                     field_start_ = data_pos_ - row_start_;
+                    if (field_length_) {
+                        data_pos_ += field_length_;
+                        return;
+                    }
+                }
 
                 // The DFA already classified this byte as NOT_SPECIAL.
                 ++data_pos_;

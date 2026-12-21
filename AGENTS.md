@@ -56,6 +56,25 @@ the simpler implementation when timings are inconclusive. Reconsider it
 when representative benchmarks show a clear, repeatable regression. Use
 `CSV_FORCE_INLINE` for small helpers on the per-row path.
 
+### Typed conversion and benchmark scope
+
+When a destination type is known, select its parser at binding time and
+let it advance the scanner over that field. Keep eligibility local to each
+selected column. An omitted column, a reordered binding or a quoted string
+elsewhere in the record must not disable other scalar conversions. Preserve
+the existing CSV scanner's handling of quotes, row width and record boundaries.
+A whole-record specialization can supplement the field path for fully
+mapped inputs when measurements justify it. Share typed conversion with
+the field path, and keep the field path available on fallback. Test sparse,
+reordered mappings with escaped text between scalar fields.
+
+Before timing an optimization, verify that the actual benchmark uses it.
+For typed conversion, count successful whole records and field advances by
+physical column in a separate build, then time the uninstrumented build. Report
+the binding, data types, workers and fallback cases alongside results.
+Keep scanner-only, full-record and projected reads distinct. A regression
+check that skips a path cannot establish that path's performance at scale.
+
 ## Critical: Two Independent Code Paths
 
 The `CSVReader` class has **two completely different implementations**:
@@ -138,7 +157,7 @@ Keep `include/external/classify_scalar.hpp` identical to its pinned upstream sou
 2. **Compatibility macros defined in `common.hpp` MUST be referenced only after including `common.hpp`** to ensure correctness.
 3. **Prefer compile time control flow and assertions where possible**. For example, if a branch may be safely written with `if constexpr`, then use the `IF_CONSTEXPR` macro (from `common.hpp`) to ensure C++11 compatibility while ensuring optimal control flow for C++17 and later users.
    1. **If this causes compiler warnings, always silence the compiler. Do not revert to unnecessary runtime flow.**
-4. **Prefer trailing underscore for private members** (for example `source_`, `leftover_`). When you touch code with mixed private-member naming styles, normalize the edited region toward trailing underscores instead of introducing more leading-underscore or unsuffixed names.
+4. **Use descriptive variable names.** Reserve single-letter variable names for indices such as `i` and `n`. **Prefer trailing underscore for private members** (for example `source_`, `leftover_`). When you touch code with mixed private-member naming styles, normalize the edited region toward trailing underscores instead of introducing more leading-underscore or unsuffixed names.
 5. **Apply the 5/2 anti-duplication rule.**
 	1. If equivalent behavior exists in 2 or more code paths and each copy is about 5+ meaningful lines, extract a shared helper.
 	2. If duplication is intentionally kept, add a brief comment explaining why (for example performance, API boundary, or template constraints).

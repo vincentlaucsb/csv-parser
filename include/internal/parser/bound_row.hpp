@@ -8,7 +8,10 @@ namespace csv {
         namespace parser {
             /** Synchronous callbacks into the binding's typed staging storage. */
             struct BoundRowSink {
+                using Read = const char* (*)(void*, const char*, const char*, const SentinelVecs*);
                 const std::vector<size_t>& columns;
+                const Read* readers;
+                void* record;
                 std::shared_ptr<void>* views;
                 void* context;
                 void (*begin)(void*);
@@ -33,6 +36,9 @@ namespace csv {
                     source_start_ = source_start;
                     parse_flags_ = &parse_flags;
                     ws_flags_ = has_ws_trimming ? &ws_flags : nullptr;
+                    const char delimiter = infer_delimiter(parse_flags);
+                    const char quote = infer_quote_char(parse_flags, delimiter);
+                    scalars_ = scalar_dialect(delimiter, quote, has_ws_trimming);
                     slot_ = 0;
                     started_ = false;
                 }
@@ -44,8 +50,36 @@ namespace csv {
                     if (!source_) source_ = owner;
                 }
 
+                // Consume one selected field at a time. A verified delimiter
+                // followed by ordinary text can move directly to the next
+                // field. Leave quotes, empty fields and line endings to the
+                // DFA. On failure, pos still points at the current field.
+                CSV_FORCE_INLINE size_t try_scalar(size_t& column, size_t& pos) noexcept {
+                    if (!scalars_ || !selected(column)) return 0;
+                    const auto& sink = *sink_;
+                    const char* start = bytes_.data() + pos;
+                    const char* end = bytes_.data() + bytes_.size();
+                    begin_row();
+                    do {
+                        const auto read = sink.readers[slot_];
+                        if (!read) break;
+                        const char* next = read(sink.record, start, end, nullptr);
+                        if (!next) break;
+                        const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next + CHAR_OFFSET];
+                        if (boundary < ParseFlags::DELIMITER) break;
+                        ++slot_;
+                        if (boundary != ParseFlags::DELIMITER || next + 1 == end ||
+                            (*parse_flags_)[next[1] + CHAR_OFFSET] != ParseFlags::NOT_SPECIAL)
+                            return static_cast<size_t>(next - start);
+                        ++column;
+                        start = next + 1;
+                        pos = static_cast<size_t>(start - bytes_.data());
+                    } while (selected(column));
+                    return 0;
+                }
+
                 void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
-                    if (slot_ == sink_->columns.size() || sink_->columns[slot_] != column) return;
+                    if (!selected(column)) return;
                     begin_row();
                     auto field = bytes_.substr(row_start + start, length);
                     if (doubled) {
@@ -90,6 +124,10 @@ namespace csv {
                     return decoded_->quotes.allocate_contiguous(length);
                 }
 
+                CSV_FORCE_INLINE bool selected(size_t column) const noexcept {
+                    return slot_ < sink_->columns.size() && sink_->columns[slot_] == column;
+                }
+
                 void begin_row() {
                     if (started_) return;
                     sink_->begin(sink_->context);
@@ -103,6 +141,7 @@ namespace csv {
                 const WhitespaceMap* ws_flags_ = nullptr;
                 size_t slot_ = 0;
                 bool started_ = false;
+                bool scalars_ = false;
                 std::vector<char> unescaped_;
                 std::shared_ptr<void> source_;
                 std::shared_ptr<Decoded> decoded_;
@@ -125,7 +164,7 @@ namespace csv {
                     count(width);
                 };
                 const std::vector<size_t> no_columns;
-                BoundRowSink sink{no_columns, nullptr, &observe, [](void*) {},
+                BoundRowSink sink{no_columns, nullptr, nullptr, nullptr, &observe, [](void*) {},
                     [](void*, size_t, csv::string_view) {},
                     [](void* counter, size_t width, csv::string_view, size_t) {
                         (*static_cast<decltype(observe)*>(counter))(width);

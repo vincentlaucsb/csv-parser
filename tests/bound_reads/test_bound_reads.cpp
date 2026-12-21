@@ -2,6 +2,7 @@
 #include "internal/parser/mmap.hpp"
 #include "internal/parser/stream.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -83,6 +84,123 @@ namespace {
         CHECK_FALSE(moved_reader.try_read_row(ordinary, error));
         CHECK(error.code == CSVErrorCode::ConversionFailed);
     }
+}
+
+TEST_CASE("Bound scanner advances individual scalars across skipped and escaped fields", "[bound_reads]") {
+    // A failed prefix must leave that field for the normal callback, with
+    // no replay of earlier fields and no change to the physical width.
+    using namespace csv::internals::parser;
+    struct Trace {
+        std::vector<int> prefixes;
+        std::vector<std::string> scanned;
+        size_t width = 0;
+    } trace;
+    const auto integer = [](void* record, const char* pos, const char* end,
+        const internals::SentinelVecs*) -> const char* {
+        int number;
+        if (!classify_scalar::parse_integer_prefix(pos, end, number)) return nullptr;
+        static_cast<Trace*>(record)->prefixes.push_back(number);
+        return pos;
+    };
+    const std::vector<size_t> columns{1, 2, 4, 5, 6, 7};
+    const BoundRowSink::Read readers[] = {integer, nullptr, integer, integer, integer, integer};
+    BoundRowSink sink{columns, readers, &trace, nullptr, &trace, [](void*) {},
+        [](void* context, size_t, csv::string_view field) {
+            static_cast<Trace*>(context)->scanned.emplace_back(field.data(), field.size());
+        },
+        [](void* context, size_t width, csv::string_view, size_t) {
+            static_cast<Trace*>(context)->width = width;
+        }};
+    BoundScanner scanner(internals::make_parse_flags(',', '"'), internals::WhitespaceMap{});
+    scanner.parse_chunk("skip,12,\"say \"\"hi\"\"\",\"skip,me\",23,34x,\"56\",78\r\n", {}, sink);
+    CHECK(trace.width == 8);
+    CHECK(trace.prefixes == std::vector<int>{12, 23, 34, 78});
+    CHECK(trace.scanned == std::vector<std::string>{"say \"hi\"", "34x", "56"});
+}
+
+TEST_CASE("Sparse scalar bindings resume after quoted text and reject partial numbers", "[bound_reads]") {
+    CSVFormat format;
+    format.header_row(0);
+#if CSV_ENABLE_THREADS
+    format.threading(GENERATE(false, true)).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+#endif
+    for_bound_sources("unused,qty,note,price,ignore,active,date\n"
+        "a,12,\"say \"\"hi\"\",\nnext\",2.75,b,true,1970-01-02\r\n"
+        "c,\"14\",short,\"0.5\",d,false,1970-01-03\n"
+        "e,16,broken,6.25x,f,true,1970-01-04", format, [](CSVReader& reader, CSVError& error) {
+            int qty = 0;
+            double price = 0;
+            bool active = false;
+            std::chrono::hours day{};
+            csv::string_view note;
+            auto binding = reader.try_bind_columns(error, column("price", price), column("qty", qty),
+                column("note", note), column("date", day), column("active", active));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(qty == 12);
+            CHECK(note == "say \"hi\",\nnext");
+            CHECK(price == 2.75);
+            CHECK(active);
+            CHECK(day.count() == 24);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(qty == 14);
+            CHECK(price == 0.5);
+            CHECK_FALSE(active);
+            CHECK(day.count() == 48);
+            REQUIRE_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(qty == 14);
+            CHECK(price == 0.5);
+            CHECK(note == "short");
+        });
+}
+
+TEST_CASE("Custom separators preserve field boundaries in complete and sparse bindings", "[bound_reads][dialect]") {
+    const char delimiter = GENERATE('^', '.', '|');
+    const char quote = delimiter == '|' ? '\'' : '"';
+    const bool sparse = GENERATE(false, true);
+    CSVFormat format;
+    CSVError config_error;
+    REQUIRE(format.try_delimiter(delimiter, config_error));
+    REQUIRE(format.try_quote(quote, config_error));
+    format.header_row(0);
+#if CSV_ENABLE_THREADS
+    const bool threaded = GENERATE(false, true);
+    format.threading(threaded).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_FLOOR, config_error));
+#endif
+
+    // With a dot delimiter the first two fields look like one float.
+    std::string input = "price,id,note,qty\n";
+    std::string pair = "12,34,first record,56\n13,35,\"second, record\",57\n";
+    std::replace(input.begin(), input.end(), ',', delimiter);
+    std::replace(pair.begin(), pair.end(), ',', delimiter);
+    std::replace(pair.begin(), pair.end(), '"', quote);
+    for (size_t i = 0; i < 250000; ++i) input += pair;
+
+    for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+        double price = 0;
+        int id = 0, quantity = 0;
+        csv::string_view note;
+        auto full = reader.try_bind_columns(error, price, id, note, quantity);
+        REQUIRE_FALSE(error);
+        auto projection = reader.try_bind_columns(error, column("qty", quantity), column("price", price));
+        REQUIRE_FALSE(error);
+        const std::string second = std::string("second") + delimiter + " record";
+        size_t rows = 0;
+        while (sparse ? reader.try_read_row(projection, error) : reader.try_read_row(full, error)) {
+            const int offset = static_cast<int>(rows % 2);
+            if (price != 12 + offset || quantity != 56 + offset ||
+                (!sparse && (id != 34 + offset || note != (offset ? second : "first record"))))
+                break;
+            ++rows;
+        }
+        REQUIRE_FALSE(error);
+        CHECK(rows == 500000);
+#if CSV_ENABLE_THREADS
+        CHECK((reader.speculative_diagnostics().chunks > 0) == threaded);
+#endif
+    });
 }
 
 TEST_CASE("Ordered bindings validate scalar boundaries before publishing", "[bound_reads][ordered]") {
@@ -666,7 +784,8 @@ namespace {
     };
 
     BoundRowSink make_observing_sink(const std::vector<size_t>& columns, BoundRowObservation& seen) {
-        return BoundRowSink{columns, nullptr, &seen, [](void*) {},
+        static const BoundRowSink::Read readers[] = { nullptr };
+        return BoundRowSink{columns, readers, nullptr, nullptr, &seen, [](void*) {},
             [](void* context, size_t, csv::string_view field) {
                 static_cast<BoundRowObservation*>(context)->field.assign(field.data(), field.size());
             },

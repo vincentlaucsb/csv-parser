@@ -1,4 +1,7 @@
-# Typed scalar cursors
+# Historical whole-record cursor measurements
+
+These results describe the whole-record cursor in PR #372. See the
+[field-level benchmark](field_cursor/README.md) for the current hybrid.
 
 A binding with one destination per physical column can read each
 unquoted scalar and advance to its separator in one operation.

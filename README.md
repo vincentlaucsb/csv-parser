@@ -281,15 +281,15 @@ Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist
 
 #### Load a small CSV into native structs
 
-csv-parser is fast on tiny files, too. Glaze finished about **4 µs ahead**
+csv-parser is fast on tiny files, too. Glaze finished **1.7 µs ahead**
 on the [2.3 KB file](benchmarks/comparisons/small_files/mixed30.csv), loading
-300 values in 36.46 µs versus 40.32 µs for csv-parser. On the 100 KB file,
+300 values in 31.07 µs versus 32.77 µs for csv-parser. On the 100 KB file,
 csv-parser finished about **66 µs ahead** of Glaze.
 
 Both files have the same ten columns, including integers, floating-point
 values, booleans, UTC timestamps, dates and strings.
 
-![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 40.32 and 247 µs, Glaze 36.46 and 313.1 µs, and fast-cpp-csv-parser* 408.8 and 711.2 µs.](docs/assets/small-files.svg)
+![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 32.77 and 212.2 µs, Glaze 31.07 and 278.2 µs, and fast-cpp-csv-parser* 367.4 and 649.3 µs.](docs/assets/small-files.svg)
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
 larger file to an adjacent `double`. For example, it returned

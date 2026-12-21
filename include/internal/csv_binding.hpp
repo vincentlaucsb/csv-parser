@@ -180,10 +180,12 @@ namespace csv {
         struct BoundCursor {
             const char* pos;
             const char* end;
-            const SentinelVecs& sentinels;
+            // Only a complete record has a delimiter and string scanner.
+            // The field path always leaves strings to the CSV scanner.
+            const SentinelVecs* sentinels;
 
             CSV_FORCE_INLINE bool delimiter() {
-                return pos != end && *pos++ == sentinels.v_delim[0];
+                return pos != end && *pos++ == sentinels->v_delim[0];
             }
 
             template<class T>
@@ -222,9 +224,10 @@ namespace csv {
             }
 
             CSV_FORCE_INLINE bool read(csv::string_view& value) {
+                if (!sentinels) return false;
                 const char* start = pos;
-                pos += find_next_non_special(csv::string_view(pos, end - pos), 0, sentinels);
-                while (pos != end && *pos != sentinels.v_delim[0] && *pos != sentinels.v_quote[0] &&
+                pos += find_next_non_special(csv::string_view(pos, end - pos), 0, *sentinels);
+                while (pos != end && *pos != sentinels->v_delim[0] && *pos != sentinels->v_quote[0] &&
                     *pos != '\r' && *pos != '\n') ++pos;
                 value = csv::string_view(start, pos - start);
                 return true;
@@ -232,7 +235,7 @@ namespace csv {
 
             CSV_FORCE_INLINE bool read(std::string& value) {
                 csv::string_view text;
-                read(text);
+                if (!read(text)) return false;
                 stage_bound_value(text, value);
                 return true;
             }
@@ -337,7 +340,7 @@ namespace csv {
             std::array<size_t, sizeof...(T)> heads;
             std::array<size_t, sizeof...(T)> next;
             std::array<Stage, sizeof...(T)> stages;
-            using Read = bool (*)(internals::BoundCursor&, Record&);
+            using Read = internals::parser::BoundRowSink::Read;
             std::array<Read, sizeof...(T)> readers;
             bool dense = false;
             bool ordered = true;
@@ -362,8 +365,11 @@ namespace csv {
             }
 
             template<size_t I>
-            static CSV_FORCE_INLINE bool read_value(internals::BoundCursor& cursor, Record& row) {
-                return cursor.read(std::get<I>(row.values));
+            static const char* read_value(void* record, const char* start, const char* end,
+                const internals::SentinelVecs* sentinels) {
+                internals::BoundCursor cursor{start, end, sentinels};
+                auto& value = std::get<I>(static_cast<Record*>(record)->values);
+                return cursor.read(value) ? cursor.pos : nullptr;
             }
 
             // A one-to-one permutation can still consume the input in
@@ -371,7 +377,8 @@ namespace csv {
             CSV_FORCE_INLINE bool read_permuted(internals::BoundCursor& cursor, Record& row) const {
                 for (size_t i = 0; i < sizeof...(T); ++i) {
                     if (i && !cursor.delimiter()) return false;
-                    if (!readers[heads[i]](cursor, row)) return false;
+                    cursor.pos = readers[i](&row, cursor.pos, cursor.end, cursor.sentinels);
+                    if (!cursor.pos) return false;
                 }
                 return true;
             }
@@ -386,14 +393,14 @@ namespace csv {
                 IF_CONSTEXPR (I != 0) {
                     if (!cursor.delimiter()) return false;
                 }
-                return read_value<I>(cursor, row) && read_fields<I + 1>(cursor, row);
+                return cursor.read(std::get<I>(row.values)) && read_fields<I + 1>(cursor, row);
             }
 
             // A zero length leaves the entire record to the CSV scanner,
             // including quotes, short windows and conversion diagnostics.
             CSV_FORCE_INLINE size_t read_record(csv::string_view bytes,
                 const internals::SentinelVecs& sentinels, const std::shared_ptr<void>& owner, Record& row) const {
-                internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), sentinels};
+                internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), &sentinels};
                 const bool parsed = ordered ? read_fields<0>(cursor, row) : read_permuted(cursor, row);
                 if (!parsed || cursor.pos == cursor.end || cursor.pos == bytes.data()) return 0;
                 const size_t length = static_cast<size_t>(cursor.pos - bytes.data());
@@ -417,6 +424,7 @@ namespace csv {
                 // Only a one-to-one mapping of the full input can bypass
                 // the scanner's width checks, even for headerless input.
                 dense = width != 0 && width == sizeof...(T) && columns.size() == width && columns.back() < width;
+                const auto by_argument = readers;
                 heads.fill(sizeof...(T));
                 // Each physical slot links its destinations in binding argument order.
                 for (size_t i = indices.size(); i != 0;) {
@@ -424,6 +432,8 @@ namespace csv {
                     if (indices[i] != i) ordered = false;
                     const size_t slot = static_cast<size_t>(
                         std::lower_bound(columns.begin(), columns.end(), indices[i]) - columns.begin());
+                    // Duplicate destinations share a single scanned span.
+                    readers[slot] = heads[slot] == sizeof...(T) ? by_argument[i] : nullptr;
                     next[i] = heads[slot];
                     heads[slot] = i;
                 }
@@ -494,7 +504,8 @@ namespace csv {
         }
 
         internals::parser::BoundRowSink serial_sink() noexcept {
-            return { plan_->columns, staged_.backing(), this, &begin_serial_row, &stage_serial_field, &end_serial_row };
+            return { plan_->columns, plan_->readers.data(), &staged_, staged_.backing(), this,
+                &begin_serial_row, &stage_serial_field, &end_serial_row };
         }
 
         static void begin_serial_row(void* context) {

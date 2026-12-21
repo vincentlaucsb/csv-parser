@@ -23,6 +23,7 @@ Notes:
   The persistent coordinator parses a full window on demand. The default window size scales with the parser worker count. An explicit chunk size sets the total for the reader.
 - The protected DFA switch in `include/internal/parser/core.hpp` owns byte-level transitions. See [the DFA guidance](AGENTS.md#protected-parser-dfa-loop) for when to change it and how to validate the change.
 - The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
+- [Typed conversion and benchmark scope](AGENTS.md#typed-conversion-and-benchmark-scope) covers field-local parser selection and verification that the measured workload exercises the change.
 - The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
 - Internal architecture content lives under include/internal to stay close to implementation.
@@ -39,6 +40,7 @@ Notes:
 - Public API comments should remain user-facing and avoid references to internal helper/function details.
 - Public API docs belong on declarations in `.hpp` files; keep `.cpp` comments focused on implementation notes, concurrency invariants, performance rationale, and bug history.
 - When editing a function, remove `@param` and `@return` descriptions that merely restate the function name or signature.
+- Reserve single-letter variable names for indices such as `i` and `n`.
 - Private member naming should prefer trailing underscores; when editing mixed-style code, normalize the touched region toward that convention.
 - Prefer LF (`\n`) line endings for tracked source, test, CMake, and Markdown files; when touching a file with mixed endings, normalize it to LF unless there is a file-specific reason not to.
 - Keep preprocessor directives flush left; `#define`, `#if`, `#ifdef`, `#else`, and `#endif` should start at column 0, and code inside multi-line macros should be indented as if the macro wrapper were not present.

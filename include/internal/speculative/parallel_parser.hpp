@@ -65,7 +65,7 @@ namespace csv {
             };
 
             BoundRowSink row_sink() {
-                return { plan_->columns, row_.backing(), this,
+                return { plan_->columns, plan_->readers.data(), &row_, row_.backing(), this,
                     [](void* context) {
                         auto& parser = *static_cast<BoundChunkParser*>(context);
                         parser.plan_->begin(parser.row_);
