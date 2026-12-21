@@ -26,19 +26,12 @@ namespace csv {
                 const ColNamesPtr& col_names = nullptr
             );
 
-            ~MmapParser();
-
-            csv::string_view get_csv_head(size_t) override {
-                // head_ was already populated in the constructor.
-                return this->head_;
-            }
-
         private:
+            CSVSourceWindow read_preview(size_t budget);
             CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) override;
             CSVSourceWindow map_window(size_t offset, size_t length, CSVError& error) const;
 
             std::string filename_;
-            std::string head_;
         };
         }
     }

@@ -38,6 +38,9 @@ csv_bench_add_executable(csv_parser_indexed_bench internal/indexed_editor/csv_pa
 target_link_libraries(csv_parser_indexed_bench PRIVATE csv_indexed)
 
 if(CSV_ENABLE_EXCEPTIONS AND CSV_COMPILER_HAS_EXCEPTIONS)
+    csv_bench_add_executable(csv_parser_small_files internal/small_files/read.cpp)
+    target_link_libraries(csv_parser_small_files PRIVATE csv)
+
     csv_bench_add_executable(csv_parser_collection_bench internal/native_structs/csv_parser_collection_bench.cpp)
     target_link_libraries(csv_parser_collection_bench PRIVATE csv)
 endif()
@@ -185,6 +188,15 @@ if(GLAZE_INCLUDE_DIR)
         target_include_directories(csv_parser_fast_cpp_read_bench PRIVATE "${GLAZE_INCLUDE_DIR}")
         target_compile_definitions(csv_parser_fast_cpp_read_bench PRIVATE CSV_BENCH_HAS_GLAZE=1)
         csv_bench_enable_cxx23(csv_parser_fast_cpp_read_bench)
+
+        if(CSV_ENABLE_EXCEPTIONS AND CSV_COMPILER_HAS_EXCEPTIONS)
+            csv_bench_add_executable(small_file_comparison comparisons/small_files/collect.cpp)
+            target_include_directories(small_file_comparison SYSTEM PRIVATE
+                "${FAST_CPP_CSV_PARSER_INCLUDE_DIR}" "${GLAZE_INCLUDE_DIR}")
+            target_compile_definitions(small_file_comparison PRIVATE CSV_IO_NO_THREAD)
+            target_link_libraries(small_file_comparison PRIVATE csv)
+            csv_bench_enable_cxx23(small_file_comparison)
+        endif()
     endif()
 
     csv_bench_add_executable(glaze_csv_read_bench comparisons/read/glaze_csv_read_bench.cpp)

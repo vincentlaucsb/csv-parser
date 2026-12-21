@@ -1,5 +1,5 @@
 /*
-CSV for C++, version 5.10.1
+CSV for C++, version 5.10.2
 https://github.com/vincentlaucsb/csv-parser
 
 Advanced usage and API reference: https://vincentlaucsb.github.io/csv-parser/

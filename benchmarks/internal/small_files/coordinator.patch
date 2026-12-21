@@ -1,0 +1,105 @@
+diff --git a/include/internal/csv_format.hpp b/include/internal/csv_format.hpp
+index e195a93..5134bad 100644
+--- a/include/internal/csv_format.hpp
++++ b/include/internal/csv_format.hpp
+@@ -169,8 +169,9 @@ namespace csv {
+         /** Enable or disable parser threading at runtime.
+          *
+          *  Threading is enabled by default when the library is compiled with
+-         *  `CSV_ENABLE_THREADS=1`. Disable it for workloads with many small CSVs
+-         *  where a background parser thread costs more than it helps.
++         *  `CSV_ENABLE_THREADS=1`. When the initial preview holds the whole
++         *  input and only one parser worker is selected, ordinary row reads
++         *  run on the caller. Bound reads can still use a background thread.
+          *
+          *  When disabled, CSVReader parses synchronously on the caller thread and
+          *  speculative parallel parsing is also disabled.
+diff --git a/include/internal/csv_reader.cpp b/include/internal/csv_reader.cpp
+index 315024a..cc620fd 100644
+--- a/include/internal/csv_reader.cpp
++++ b/include/internal/csv_reader.cpp
+@@ -86,6 +86,11 @@ namespace csv {
+         }
+
+         this->parser = std::move(parser_impl);
++        // A complete preview needs no more I/O. Parse ordinary rows on the
++        // caller unless speculative workers need the shared output queue.
++        const bool background = _format.is_threading_enabled()
++            && (!parser->preview_complete() || parser->parse_worker_count() > 1);
++        records.reset(new internals::ReaderQueue<CSVRow>(background));
+         this->parser->set_output(*records);
+         this->initial_read();
+     }
+diff --git a/include/internal/csv_reader.hpp b/include/internal/csv_reader.hpp
+index 864cf9f..d06a802 100644
+--- a/include/internal/csv_reader.hpp
++++ b/include/internal/csv_reader.hpp
+@@ -801,8 +801,7 @@ namespace csv {
+     private:
+         struct initialize_tag {};
+         CSVReader(const CSVFormat& format, initialize_tag)
+-            : _format(format), records(new internals::ReaderQueue<CSVRow>(format.is_threading_enabled())),
+-              read_scheduler_(format.is_threading_enabled()) {}
++            : _format(format), read_scheduler_(format.is_threading_enabled()) {}
+         CSVError error_;
+         // A binding determines T at runtime. Only a change of read mode needs
+         // type erasure; producing and consuming records both use ReaderQueue<T>.
+@@ -1116,6 +1115,12 @@ namespace csv {
+             if (queue.has_rows()) return true;
+             read_scheduler_.rethrow_exception_if_any();
+             if (!source_can_read_more()) return false;
++            // A local row queue can coexist with a threaded bound reader.
++            // Choose the producer for this request after joining prior work.
++            if (!queue.shared()) {
++                parse();
++                return true;
++            }
+             read_scheduler_.run([&queue, parse] { publish_rows(queue, parse); },
+                 [&queue] { queue.notify_all(); });
+             return true;
+diff --git a/include/internal/parser/driver.hpp b/include/internal/parser/driver.hpp
+index 1c4bb3f..6343766 100644
+--- a/include/internal/parser/driver.hpp
++++ b/include/internal/parser/driver.hpp
+@@ -230,6 +230,8 @@ namespace csv {
+             /** Whether or not we have reached the end of source */
+             bool eof() const noexcept { return this->eof_; }
+
++            bool preview_complete() const noexcept { return preview_complete_; }
++
+             ResolvedFormat get_resolved_format() { return this->format; }
+
+             /** Parse the next block of data */
+@@ -318,6 +320,7 @@ namespace csv {
+         protected:
+             /** @name Current Stream/File State */
+             ///@{
++            bool preview_complete_ = false;
+             bool eof_ = false;
+             CSVError error_;
+
+diff --git a/include/internal/parser/mmap.cpp b/include/internal/parser/mmap.cpp
+index 3b142a0..53d7ef4 100644
+--- a/include/internal/parser/mmap.cpp
++++ b/include/internal/parser/mmap.cpp
+@@ -15,6 +15,7 @@ namespace csv {
+             if (error_) return;
+             this->head_ = std::move(head_and_size.first);
+             this->source_size_ = head_and_size.second;
++            preview_complete_ = head_.size() == source_size_;
+             this->resolve_format_from_head(format);
+             if (error_) return;
+
+diff --git a/include/internal/parser/stream.hpp b/include/internal/parser/stream.hpp
+index 054c518..42bd589 100644
+--- a/include/internal/parser/stream.hpp
++++ b/include/internal/parser/stream.hpp
+@@ -70,7 +70,8 @@ namespace csv {
+                 const size_t size = read_stream_bytes(source_, bytes, head_.capacity, this->error_);
+                 head_.bytes = csv::string_view(bytes, size);
+                 head_.exhausted = source_.eof();
++                this->preview_complete_ = head_.exhausted;
+                 return head_.bytes;
+             }
+
+             void reset_with_initial_state(ParserDFAState state) noexcept {

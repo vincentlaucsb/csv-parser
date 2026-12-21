@@ -1,0 +1,74 @@
+<svg aria-label="Load a small CSV into native structs. Elapsed time for 30 and 1,177 rows respectively. csv-parser 40.32 µs 247 µs. Glaze 36.46 µs 313.1 µs. fast-cpp-csv-parser* 408.8 µs 711.2 µs." class="ranked-chart ranked-theme-auto" height="362.0" role="img" viewBox="0.0 0.0 800.0 362.0" width="800.0" xmlns="http://www.w3.org/2000/svg">
+	<style type="text/css">
+		<![CDATA[
+			.ranked-chart {
+				background: var(--ranked-background);
+			}
+			.ranked-chart .ranked-bar {
+				fill: var(--ranked-bar);
+			}
+			.ranked-chart .ranked-grid {
+				stroke: var(--ranked-grid);
+			}
+			.ranked-chart .ranked-highlight {
+				fill: var(--ranked-highlight);
+			}
+			.ranked-chart .ranked-muted {
+				fill: var(--ranked-muted);
+			}
+			.ranked-chart text {
+				fill: var(--ranked-text);
+				font-family: Arial, sans-serif;
+			}
+			.ranked-chart.ranked-theme-auto {
+				--ranked-background: #ffffff;
+				--ranked-bar: #7d8590;
+				--ranked-grid: #e5e7eb;
+				--ranked-highlight: #0969da;
+				--ranked-muted: #475569;
+				--ranked-text: #111827;
+			}
+			@media (prefers-color-scheme: dark) {
+				.ranked-chart.ranked-theme-auto {
+					--ranked-background: #111827;
+					--ranked-bar: #8b949e;
+					--ranked-grid: #374151;
+					--ranked-highlight: #58a6ff;
+					--ranked-muted: #aebacd;
+					--ranked-text: #f9fafb;
+				}
+			}
+		]]>
+	</style>
+	<title>Load a small CSV into native structs</title>
+	<text class="ranked-title" font-size="22" font-weight="700" text-anchor="start" x="20.0" y="32.0">Load a small CSV into native structs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="start" x="20.0" y="55.0">10 fields per row, 1 thread · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="780.0" y="31.0">Elapsed time per file · lower is better</text>
+	<rect class="ranked-highlight" height="16.0" width="16.0" x="210.0" y="76.0" />
+	<rect class="ranked-bar" height="16.0" width="16.0" x="435.0" y="76.0" />
+	<text class="key" font-size="16" font-weight="700" text-anchor="start" x="234.0" y="89.0">30 rows (2.3 KB)</text>
+	<text class="key" font-size="16" font-weight="700" text-anchor="start" x="459.0" y="89.0">1,177 rows (100 KB)</text>
+	<line class="ranked-grid" x1="210.0" x2="210.0" y1="110.0" y2="320.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="210.0" y="340.0">0</text>
+	<line class="ranked-grid" x1="344.4" x2="344.4" y1="110.0" y2="320.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="344.4" y="340.0">200</text>
+	<line class="ranked-grid" x1="478.8" x2="478.8" y1="110.0" y2="320.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="478.8" y="340.0">400</text>
+	<line class="ranked-grid" x1="613.3" x2="613.3" y1="110.0" y2="320.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="613.3" y="340.0">600</text>
+	<text class="reader" font-size="17" font-weight="700" text-anchor="end" x="195.0" y="147.0">csv-parser</text>
+	<rect class="ranked-highlight" height="20.0" width="27.1" x="210.0" y="119.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="start" x="246.1" y="134.0">40.32 µs</text>
+	<rect class="ranked-bar" height="20.0" width="166.0" x="210.0" y="144.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="start" x="385.0" y="159.0">247 µs</text>
+	<text class="reader" font-size="17" font-weight="700" text-anchor="end" x="195.0" y="221.0">Glaze</text>
+	<rect class="ranked-highlight" height="20.0" width="24.5" x="210.0" y="193.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="start" x="243.5" y="208.0">36.46 µs</text>
+	<rect class="ranked-bar" height="20.0" width="210.4" x="210.0" y="218.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="start" x="429.4" y="233.0">313.1 µs</text>
+	<text class="reader" font-size="17" font-weight="700" text-anchor="end" x="195.0" y="295.0">fast-cpp-csv-parser*</text>
+	<rect class="ranked-highlight" height="20.0" width="274.7" x="210.0" y="267.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="start" x="493.7" y="282.0">408.8 µs</text>
+	<rect class="ranked-bar" height="20.0" width="478.0" x="210.0" y="292.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="start" x="697.0" y="307.0">711.2 µs</text>
+</svg>

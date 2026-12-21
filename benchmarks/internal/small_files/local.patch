@@ -1,0 +1,77 @@
+diff --git a/include/internal/csv_reader.cpp b/include/internal/csv_reader.cpp
+index 315024a..6e0753f 100644
+--- a/include/internal/csv_reader.cpp
++++ b/include/internal/csv_reader.cpp
+@@ -86,6 +86,11 @@ namespace csv {
+         }
+
+         this->parser = std::move(parser_impl);
++        // A complete preview needs no more I/O. Use the caller's queue
++        // for ordinary rows when no speculative workers are available.
++        if (records->shared() && parser->preview_complete() && parser->parse_worker_count() == 1) {
++            records.reset(new internals::ReaderQueue<CSVRow>(false));
++        }
+         this->parser->set_output(*records);
+         this->initial_read();
+     }
+diff --git a/include/internal/csv_reader.hpp b/include/internal/csv_reader.hpp
+index 864cf9f..23c6b6d 100644
+--- a/include/internal/csv_reader.hpp
++++ b/include/internal/csv_reader.hpp
+@@ -1116,6 +1116,10 @@ namespace csv {
+             if (queue.has_rows()) return true;
+             read_scheduler_.rethrow_exception_if_any();
+             if (!source_can_read_more()) return false;
++            if (!queue.shared()) {
++                parse();
++                return true;
++            }
+             read_scheduler_.run([&queue, parse] { publish_rows(queue, parse); },
+                 [&queue] { queue.notify_all(); });
+             return true;
+diff --git a/include/internal/parser/driver.hpp b/include/internal/parser/driver.hpp
+index 1c4bb3f..6343766 100644
+--- a/include/internal/parser/driver.hpp
++++ b/include/internal/parser/driver.hpp
+@@ -230,6 +230,8 @@ namespace csv {
+             /** Whether or not we have reached the end of source */
+             bool eof() const noexcept { return this->eof_; }
+
++            bool preview_complete() const noexcept { return preview_complete_; }
++
+             ResolvedFormat get_resolved_format() { return this->format; }
+
+             /** Parse the next block of data */
+@@ -318,6 +320,7 @@ namespace csv {
+         protected:
+             /** @name Current Stream/File State */
+             ///@{
++            bool preview_complete_ = false;
+             bool eof_ = false;
+             CSVError error_;
+
+diff --git a/include/internal/parser/mmap.cpp b/include/internal/parser/mmap.cpp
+index 3b142a0..53d7ef4 100644
+--- a/include/internal/parser/mmap.cpp
++++ b/include/internal/parser/mmap.cpp
+@@ -15,6 +15,7 @@ namespace csv {
+             if (error_) return;
+             this->head_ = std::move(head_and_size.first);
+             this->source_size_ = head_and_size.second;
++            preview_complete_ = head_.size() == source_size_;
+             this->resolve_format_from_head(format);
+             if (error_) return;
+
+diff --git a/include/internal/parser/stream.hpp b/include/internal/parser/stream.hpp
+index 054c518..42bd589 100644
+--- a/include/internal/parser/stream.hpp
++++ b/include/internal/parser/stream.hpp
+@@ -70,7 +70,8 @@ namespace csv {
+                 const size_t size = read_stream_bytes(source_, bytes, head_.capacity, this->error_);
+                 head_.bytes = csv::string_view(bytes, size);
+                 head_.exhausted = source_.eof();
++                this->preview_complete_ = head_.exhausted;
+                 return head_.bytes;
+             }
+
+             void reset_with_initial_state(ParserDFAState state) noexcept {

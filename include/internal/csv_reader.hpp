@@ -191,7 +191,7 @@ namespace csv {
             TStream& source, CSVError& error,
             const CSVFormat& format = CSVFormat::guess_csv()) {
             error.clear();
-            std::unique_ptr<CSVReader> reader(new CSVReader(format, initialize_tag{}));
+            std::unique_ptr<CSVReader> reader(new CSVReader());
             reader->init_from_stream(source, format);
             error = reader->error_;
             return error ? nullptr : std::move(reader);
@@ -213,8 +213,7 @@ namespace csv {
 #endif
 
 #if CSV_EXCEPTIONS_ENABLED
-        CSVReader(csv::string_view filename, const CSVFormat& format = CSVFormat::guess_csv())
-            : CSVReader(format, initialize_tag{}) {
+        CSVReader(csv::string_view filename, const CSVFormat& format = CSVFormat::guess_csv()) {
             open_file(filename, format);
             internals::throw_error(error_);
         }
@@ -233,8 +232,7 @@ namespace csv {
          */
         template<typename TStream,
             csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
-        CSVReader(TStream& source, const CSVFormat& format = CSVFormat::guess_csv())
-            : CSVReader(format, initialize_tag{}) {
+        CSVReader(TStream& source, const CSVFormat& format = CSVFormat::guess_csv()) {
             init_from_stream(source, format);
             internals::throw_error(error_);
         }
@@ -245,8 +243,7 @@ namespace csv {
          *  CSVReader takes ownership and guarantees the stream outlives parsing.
          */
         CSVReader(std::unique_ptr<std::istream> source,
-            const CSVFormat& format = CSVFormat::guess_csv())
-            : CSVReader(format, initialize_tag{}) {
+            const CSVFormat& format = CSVFormat::guess_csv()) {
             owned_stream = std::move(source);
             if (!owned_stream)
                 throw std::invalid_argument(internals::ERROR_READER_NULL_STREAM);
@@ -267,8 +264,7 @@ namespace csv {
          * Any active read scheduler on the source is joined before moving parser state to
          * avoid a thread continuing to run against the source object's address.
          */
-        CSVReader(CSVReader&& other) noexcept :
-            read_scheduler_(other._format.is_threading_enabled()) {
+        CSVReader(CSVReader&& other) noexcept {
             other.read_scheduler_.shutdown();
             this->move_state_from(other);
         }
@@ -351,7 +347,7 @@ namespace csv {
         template<class... Args>
         internals::binding_for<Args...> try_bind_columns(CSVError& error, Args&&... args) const {
             internals::binding_for<Args...> result;
-            result.configure(col_names, error, std::forward<Args>(args)...);
+            result.configure(col_names, n_cols, error, std::forward<Args>(args)...);
             return result;
         }
 
@@ -799,10 +795,7 @@ namespace csv {
         /**@}*/
 
     private:
-        struct initialize_tag {};
-        CSVReader(const CSVFormat& format, initialize_tag)
-            : _format(format), records(new internals::ReaderQueue<CSVRow>(format.is_threading_enabled())),
-              read_scheduler_(format.is_threading_enabled()) {}
+        CSVReader() = default;
         CSVError error_;
         // A binding determines T at runtime. Only a change of read mode needs
         // type erasure; producing and consuming records both use ReaderQueue<T>.
@@ -910,7 +903,7 @@ namespace csv {
 
         template<class Row, bool Batch>
         struct RecordBinder {
-            const internals::ColNamesPtr& schema;
+            const CSVReader& reader;
             std::unique_ptr<RecordBinding>& binding;
             CSVError& error;
 
@@ -925,7 +918,7 @@ namespace csv {
                 // The constructor accepts only member pointers implicitly convertible to Row's.
                 std::unique_ptr<TypedRecordBinding<Row, T...>> candidate(
                     new TypedRecordBinding<Row, T...>(std::integral_constant<bool, Batch>{}, columns.member...));
-                if (candidate->binding_.configure(schema, error, columns...))
+                if (candidate->binding_.configure(reader.col_names, reader.n_cols, error, columns...))
                     binding = std::move(candidate);
             }
         };
@@ -936,7 +929,7 @@ namespace csv {
             if (error_) { error = error_; return false; }
             std::unique_ptr<RecordBinding> candidate;
             internals::bind_record_columns<Row, ForcePrivate>(
-                RecordBinder<Row, Batch>{col_names, candidate, error});
+                RecordBinder<Row, Batch>{*this, candidate, error});
             if (error) return false;
             if (!candidate)
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,
@@ -975,6 +968,7 @@ namespace csv {
 #if CSV_ENABLE_THREADS
                 active_queue_ ? read_threaded_binding(binding, publish) :
 #endif
+                binding.plan_->dense ? read_dense_binding(binding, publish) :
                 read_serial_binding(binding, publish);
             if (!ok) error = error_;
             return ok;
@@ -994,7 +988,9 @@ namespace csv {
                 read_threaded_binding_chunk(binding, out, max_rows, publish);
             } else
 #endif
-            {
+            if (binding.plan_->dense) {
+                while (out.size() < max_rows && read_dense_binding(binding, publish)) {}
+            } else {
                 while (out.size() < max_rows && read_serial_binding(binding, publish)) {}
             }
             error = error_;
@@ -1009,7 +1005,7 @@ namespace csv {
         template<class Binding>
         void activate_binding(const Binding& binding) {
 #if CSV_ENABLE_THREADS
-            if (_format.is_threading_enabled()) {
+            if (records->shared()) {
                 using Queue = BoundQueue<Binding>;
                 active_queue_ = std::make_shared<Queue>();
                 next_offset_ = [](void* ptr, size_t& offset) {
@@ -1029,6 +1025,14 @@ namespace csv {
             if (!binding.commit(physical_record_, row, error_, publish)) return false;
             ++_n_rows;
             return true;
+        }
+
+        template<class Binding, class Publish>
+        CSV_FORCE_INLINE bool read_dense_binding(Binding& binding, const Publish& publish) {
+            if (!parser->next_typed(*binding.plan_, binding.staged_))
+                return read_serial_binding(binding, publish);
+            ++physical_record_;
+            return commit_read_binding(binding, binding.staged_, publish);
         }
 
         template<class Binding, class Publish>
@@ -1171,7 +1175,7 @@ namespace csv {
             this->n_cols = other.n_cols;
             this->_n_rows = other._n_rows;
             this->_chunk_size = other._chunk_size;
-            this->read_scheduler_.set_threading_enabled(this->_format.is_threading_enabled());
+            this->read_scheduler_.set_threading_enabled(records && records->shared());
             this->read_scheduler_.adopt_exception(other.read_scheduler_.take_exception());
             other.reset_after_move();
         }

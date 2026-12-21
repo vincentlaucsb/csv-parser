@@ -8,6 +8,7 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 | --- | --- |
 | [Version comparison](internal/version_compare/README.md) | Count rows and fields across releases and scheduler implementations |
 | [Indexed editor](internal/indexed_editor/README.md) | Time the first readable records, full index and last-row edit |
+| [Small CSV reads](internal/small_files/preview.md) | Measure full reads under 1 MB and check large-file throughput after skipping the coordinator for complete previews |
 | [Mmap row and field counts](internal/read/README.md) | Count rows and fields and measure peak working set |
 | [Streaming read APIs](internal/reader_api/README.md) | Compare bound locals, a reused struct and CSVRow for numbers, string views and owning strings |
 | [Checksum paths](internal/checksum/README.md) | Compare row reads with ordered and independent column hashing |
@@ -18,6 +19,7 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 
 | Case | Workload |
 | --- | --- |
+| [Small files](comparisons/small_files/README.md) | Time vector reads of 30 and 1,177 mixed records with csv-parser, Glaze and fast-cpp-csv-parser |
 | [File to native structs](comparisons/native_structs/README.md) | Decode and retain a string, integer and double per row |
 | [Import profiling and frequency analysis](comparisons/analysis/README.md) | Inspect every column or build two frequency tables using the same C++ accumulator |
 | [All-column checksum research](comparisons/all_columns_checksum/README.md) | Hash every decoded field and measure peak working set |

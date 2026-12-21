@@ -1,0 +1,20 @@
+diff --git a/include/internal/parser/guessing.cpp b/include/internal/parser/guessing.cpp
+index 30a0b89..824aea5 100644
+--- a/include/internal/parser/guessing.cpp
++++ b/include/internal/parser/guessing.cpp
+@@ -79,8 +79,15 @@ namespace csv {
+             size_t n_cols = 0;
+             char current_delim = delims[0];
+
++            bool scored_absent = false;
+             for (char cand_delim : delims) {
+                 if (!format.try_delimiter(cand_delim, error)) return {',', 0, 0};
++                // Absent delimiters produce identical widths. Only the first
++                // can win, since ties keep the earlier candidate.
++                if (delims.size() > 1 && head.find(cand_delim) == csv::string_view::npos) {
++                    if (scored_absent) continue;
++                    scored_absent = true;
++                }
+                 auto result = calculate_score(head, format);
+
+                 if ((size_t)result.score > max_score) {

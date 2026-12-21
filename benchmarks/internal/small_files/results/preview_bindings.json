@@ -1,0 +1,75 @@
+{
+  "seed": 376,
+  "target_ms": 8.0,
+  "baseline": "before",
+  "files": {
+    "100x3": {
+      "rows": 100,
+      "fields": 300,
+      "hash": 17447056673133105218,
+      "bytes": 1202,
+      "sha256": "b6fefd88ae64dc9b57f515e63c7957baf541db06e4372c53dd72d9dbf0e0ed4d"
+    },
+    "10x30": {
+      "rows": 10,
+      "fields": 30,
+      "hash": 309642963184053665,
+      "bytes": 1213,
+      "sha256": "79a3d298a44d3e543f1f7d6948f5eade05398a7286ac54ce2dd1bbb89d90c929"
+    },
+    "quoted750": {
+      "rows": 750,
+      "fields": 2250,
+      "hash": 8267446732795232424,
+      "bytes": 59377,
+      "sha256": "9f641744c23ad0c84f04b3bd86b9c93936416bb6b94419de94582ff0f85b8e0f"
+    },
+    "multiline3000": {
+      "rows": 3000,
+      "fields": 9000,
+      "hash": 7820331230811731486,
+      "bytes": 252969,
+      "sha256": "d2874a339cb6393fbfc5c1c85f2ed09a16186c382fc6800e051e3206ca6f1949"
+    },
+    "clean8400": {
+      "rows": 8400,
+      "fields": 25200,
+      "hash": 9943868265507188391,
+      "bytes": 445029,
+      "sha256": "f1c3a8f0833fd25fd1924609e75d5bb6d3fff846dbdbd78806de1724ea29c4a5"
+    },
+    "quoted10800": {
+      "rows": 10800,
+      "fields": 32400,
+      "hash": 3175598343486805834,
+      "bytes": 884990,
+      "sha256": "add0e5271efe23e13bf55393b0c0e854951d8ed2ef4a081360210c756fc78e09"
+    }
+  },
+  "samples": [
+    {"case": ["100x3", "file", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 32, "ns": [{"base": 6419600, "after": 1324300}, {"after": 1692100, "base": 7239500}, {"base": 5241100, "after": 1188600}, {"after": 1755100, "base": 6049300}, {"base": 5321500, "after": 1254000}, {"after": 1249200, "base": 6290300}, {"base": 5549300, "after": 1352100}, {"after": 1198000, "base": 4859300}, {"base": 5735900, "after": 1313200}, {"after": 1228300, "base": 5302300}]},
+    {"case": ["100x3", "file", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 26, "ns": [{"base": 6413200, "after": 1448900}, {"after": 1832300, "base": 6827400}, {"base": 5496400, "after": 1404100}, {"after": 1380600, "base": 5271900}, {"base": 4748200, "after": 1643400}, {"after": 1388400, "base": 4504400}, {"base": 5293000, "after": 1297800}, {"after": 1518200, "base": 6589300}, {"base": 4947500, "after": 1373000}, {"after": 1388200, "base": 4792500}]},
+    {"case": ["100x3", "stream", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 45, "ns": [{"base": 7890900, "after": 1801600}, {"after": 2328300, "base": 9686800}, {"base": 7302200, "after": 1716700}, {"after": 1550800, "base": 7482800}, {"base": 7970400, "after": 1902400}, {"after": 1999900, "base": 9776900}, {"base": 7961100, "after": 1568200}, {"after": 1936400, "base": 7613500}, {"base": 7686200, "after": 2387500}, {"after": 2069800, "base": 8169700}]},
+    {"case": ["100x3", "stream", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 39, "ns": [{"after": 2266500, "base": 7871600}, {"base": 8819700, "after": 2122600}, {"after": 2453500, "base": 7237800}, {"base": 8322200, "after": 2114900}, {"after": 2049900, "base": 6839500}, {"base": 9968900, "after": 2610400}, {"after": 2088300, "base": 7798400}, {"base": 7592300, "after": 2069300}, {"after": 1930000, "base": 6428200}, {"base": 7548100, "after": 2132900}]},
+    {"case": ["10x30", "file", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 46, "ns": [{"after": 2378900, "base": 7050000}, {"base": 9828900, "after": 2388200}, {"after": 2035400, "base": 7901800}, {"base": 6752400, "after": 1929800}, {"after": 1824200, "base": 8201100}, {"base": 6628400, "after": 1733400}, {"after": 1796200, "base": 7598400}, {"base": 9159100, "after": 2226800}, {"after": 2292000, "base": 9590900}, {"base": 7844700, "after": 2087700}]},
+    {"case": ["10x30", "file", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 33, "ns": [{"base": 5783900, "after": 1865600}, {"after": 1571800, "base": 5067400}, {"base": 5949200, "after": 1612200}, {"after": 1570700, "base": 5491000}, {"base": 6896200, "after": 1730400}, {"after": 1483400, "base": 6758500}, {"base": 5665800, "after": 1499400}, {"after": 1717300, "base": 5482400}, {"base": 5242100, "after": 1506900}, {"after": 2076800, "base": 5664900}]},
+    {"case": ["10x30", "stream", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 43, "ns": [{"base": 7105100, "after": 2575600}, {"after": 2053700, "base": 7567000}, {"base": 7406300, "after": 1385300}, {"after": 1873400, "base": 7128300}, {"base": 6440500, "after": 1637000}, {"after": 1572100, "base": 6662200}, {"base": 6618700, "after": 1909400}, {"after": 2033900, "base": 6631000}, {"base": 7176600, "after": 2046500}, {"after": 1534800, "base": 6700700}]},
+    {"case": ["10x30", "stream", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 38, "ns": [{"after": 1987300, "base": 7227400}, {"base": 7975900, "after": 2021700}, {"after": 1761200, "base": 6642500}, {"base": 6399400, "after": 1574400}, {"after": 1924000, "base": 6462900}, {"base": 6992100, "after": 1527700}, {"after": 1920000, "base": 5116200}, {"base": 5699600, "after": 1767700}, {"after": 1669400, "base": 6454300}, {"base": 6957000, "after": 1628500}]},
+    {"case": ["quoted750", "file", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 15, "ns": [{"after": 3099800, "base": 7125100}, {"base": 4585200, "after": 2737000}, {"after": 2613900, "base": 5071000}, {"base": 4831800, "after": 2233500}, {"after": 2354500, "base": 4835400}, {"base": 4389300, "after": 2714500}, {"after": 2734000, "base": 4379500}, {"base": 5322800, "after": 3951900}, {"after": 2375700, "base": 5199100}, {"base": 4833300, "after": 2210200}]},
+    {"case": ["quoted750", "file", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 12, "ns": [{"base": 7658800, "after": 5018500}, {"after": 5757900, "base": 8667900}, {"base": 6478200, "after": 5370300}, {"after": 5988200, "base": 6854400}, {"base": 6252200, "after": 4700700}, {"after": 4239200, "base": 7594300}, {"base": 5979000, "after": 4321500}, {"after": 4069200, "base": 6808500}, {"base": 6146400, "after": 4161700}, {"after": 4662600, "base": 6926600}]},
+    {"case": ["quoted750", "stream", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 16, "ns": [{"base": 6221800, "after": 2744000}, {"after": 3362700, "base": 5656000}, {"base": 5395000, "after": 2606100}, {"after": 2424200, "base": 4981800}, {"base": 5821200, "after": 2385000}, {"after": 2354900, "base": 4718000}, {"base": 4728500, "after": 2390100}, {"after": 2700500, "base": 5483800}, {"base": 5019900, "after": 2730100}, {"after": 3165700, "base": 5828200}]},
+    {"case": ["quoted750", "stream", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 11, "ns": [{"after": 4435400, "base": 7079400}, {"base": 8205600, "after": 5236400}, {"after": 3924400, "base": 6177300}, {"base": 6421300, "after": 4507400}, {"after": 4294900, "base": 6479100}, {"base": 5982700, "after": 4242400}, {"after": 4200500, "base": 6592200}, {"base": 5719400, "after": 4977900}, {"after": 3836600, "base": 6780600}, {"base": 6247500, "after": 3708200}]},
+    {"case": ["multiline3000", "file", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 8, "ns": [{"base": 6711900, "after": 4566000}, {"after": 6239900, "base": 8645900}, {"base": 5630400, "after": 5502700}, {"after": 5380000, "base": 7243200}, {"base": 5892200, "after": 4538400}, {"after": 4769100, "base": 6009600}, {"base": 5728800, "after": 4238400}, {"after": 4867300, "base": 6501100}, {"base": 6648000, "after": 4338900}, {"after": 4198300, "base": 6103100}]},
+    {"case": ["multiline3000", "file", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 4, "ns": [{"after": 5990100, "base": 7132700}, {"base": 8110500, "after": 6860700}, {"after": 5599100, "base": 8329400}, {"base": 7086200, "after": 5763500}, {"after": 5397800, "base": 7236600}, {"base": 7867300, "after": 5839500}, {"after": 6277000, "base": 6873500}, {"base": 7096600, "after": 5356400}, {"after": 5449400, "base": 7022900}, {"base": 6464000, "after": 6068100}]},
+    {"case": ["multiline3000", "stream", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 8, "ns": [{"after": 4556600, "base": 7346500}, {"base": 7609100, "after": 5695000}, {"after": 5367300, "base": 5953700}, {"base": 6422100, "after": 4629900}, {"after": 4192900, "base": 5398900}, {"base": 5620500, "after": 4277800}, {"after": 4119400, "base": 6395000}, {"base": 5291600, "after": 4299500}, {"after": 3920200, "base": 5160800}, {"base": 5497100, "after": 4391800}]},
+    {"case": ["multiline3000", "stream", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 4, "ns": [{"base": 7701400, "after": 6538600}, {"after": 5838400, "base": 6767200}, {"base": 6998100, "after": 5481100}, {"after": 5665700, "base": 6565800}, {"base": 6617300, "after": 6228900}, {"after": 6757200, "base": 10159000}, {"base": 6353100, "after": 6152600}, {"after": 5922700, "base": 6988000}, {"base": 7789200, "after": 5542000}, {"after": 6221300, "base": 8444600}]},
+    {"case": ["clean8400", "file", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 4, "ns": [{"after": 5215800, "base": 8618400}, {"base": 8927300, "after": 5902400}, {"after": 4413500, "base": 7339000}, {"base": 7407900, "after": 5044500}, {"after": 4960600, "base": 7817500}, {"base": 6982800, "after": 4396400}, {"after": 4515400, "base": 7393800}, {"base": 6384000, "after": 4394900}, {"after": 4425800, "base": 7633600}, {"base": 6337100, "after": 4422500}]},
+    {"case": ["clean8400", "file", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 3, "ns": [{"after": 6805500, "base": 8883300}, {"base": 9200600, "after": 6776400}, {"after": 6956400, "base": 8290900}, {"base": 9083800, "after": 6666700}, {"after": 6620600, "base": 9545600}, {"base": 8205600, "after": 6635100}, {"after": 6728800, "base": 10770200}, {"base": 9008600, "after": 7382000}, {"after": 10036200, "base": 9269700}, {"base": 11538600, "after": 8769800}]},
+    {"case": ["clean8400", "stream", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 3, "ns": [{"after": 3842200, "base": 6695600}, {"base": 6989900, "after": 3813900}, {"after": 5160900, "base": 5849200}, {"base": 7004300, "after": 3557900}, {"after": 3216500, "base": 5926500}, {"base": 6484800, "after": 3124500}, {"after": 3634800, "base": 4699000}, {"base": 7216800, "after": 4106200}, {"after": 3147100, "base": 4832200}, {"base": 5953200, "after": 4626900}]},
+    {"case": ["clean8400", "stream", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 2, "ns": [{"after": 4652400, "base": 6554700}, {"base": 6896000, "after": 6651900}, {"after": 4434100, "base": 6817800}, {"base": 6517300, "after": 4692200}, {"after": 4334300, "base": 6040800}, {"base": 5869700, "after": 5030100}, {"after": 4535700, "base": 5396800}, {"base": 5687400, "after": 4351900}, {"after": 6107400, "base": 5934300}, {"base": 5537000, "after": 6900400}]},
+    {"case": ["quoted10800", "file", "known", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 3, "ns": [{"after": 8328700, "base": 7848100}, {"base": 9635200, "after": 9826900}, {"after": 9256900, "base": 7516500}, {"base": 7289600, "after": 7624700}, {"after": 7586100, "base": 6110800}, {"base": 6187200, "after": 7189300}, {"after": 9322100, "base": 7759700}, {"base": 7438400, "after": 7225700}, {"after": 7442500, "base": 6670300}, {"base": 7259100, "after": 7452000}]},
+    {"case": ["quoted10800", "file", "guess", "bound"], "verified": {"base": [1, 0], "after": [1, 0]}, "repeats": 2, "ns": [{"after": 9611500, "base": 8056200}, {"base": 8189600, "after": 9537000}, {"after": 7816000, "base": 8260600}, {"base": 10833400, "after": 9078700}, {"after": 8352800, "base": 7556700}, {"base": 8573200, "after": 10595800}, {"after": 8638900, "base": 7917000}, {"base": 8456900, "after": 8937200}, {"after": 8193800, "base": 8922900}, {"base": 9015700, "after": 7858900}]},
+    {"case": ["quoted10800", "stream", "known", "bound"], "verified": {"base": [12, 0], "after": [12, 0]}, "repeats": 3, "ns": [{"base": 8496200, "after": 9362400}, {"after": 12161900, "base": 10460000}, {"base": 10424900, "after": 11374700}, {"after": 8642700, "base": 9180100}, {"base": 7354700, "after": 8315000}, {"after": 7564600, "base": 7806800}, {"base": 9203800, "after": 9120600}, {"after": 7454600, "base": 8379800}, {"base": 7000100, "after": 8466400}, {"after": 8879200, "base": 8387600}]},
+    {"case": ["quoted10800", "stream", "guess", "bound"], "verified": {"base": [12, 0], "after": [12, 0]}, "repeats": 2, "ns": [{"base": 10252700, "after": 10202800}, {"after": 9730400, "base": 8828100}, {"base": 9710400, "after": 10141300}, {"after": 8409200, "base": 9475000}, {"base": 8425700, "after": 8729600}, {"after": 8913200, "base": 8723000}, {"base": 8768500, "after": 8780200}, {"after": 9564700, "base": 10642900}, {"base": 8423300, "after": 8113200}, {"after": 8743500, "base": 8422000}]}
+  ]
+}

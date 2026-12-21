@@ -2,6 +2,7 @@
 #include "internal/parser/mmap.hpp"
 #include "internal/parser/stream.hpp"
 
+#include <cmath>
 #include <limits>
 
 using namespace csv;
@@ -82,6 +83,67 @@ namespace {
         CHECK_FALSE(moved_reader.try_read_row(ordinary, error));
         CHECK(error.code == CSVErrorCode::ConversionFailed);
     }
+}
+
+TEST_CASE("Ordered bindings validate scalar boundaries before publishing", "[bound_reads][ordered]") {
+    const auto bad = GENERATE(as<std::string>{}, "42x,1.5,true,1970-01-02", "42,1e+,true,1970-01-02",
+        "42,1.5,falsex,1970-01-02", "42,1.5,true,1970-01-02x", "-1,1.5,true,1970-01-02");
+    CSVFormat format;
+    format.header_row(0).threading(false);
+    for_bound_sources("label,id,rate,flag,day\r\n"
+        "first,12,1.25e2,TrUe,1970-01-02\r\n"
+        "\"second, item\",13,-0,false,1970-01-03\n"
+        "third,14,-0.0,true,1970-01-04\n"
+        "invalid," + bad + "\n", format, [](CSVReader& reader, CSVError& error) {
+            csv::string_view label;
+            unsigned id = 0;
+            double rate = 0;
+            bool flag = false;
+            std::chrono::hours day{};
+            auto binding = reader.try_bind_columns(error, label, id, rate, flag, day);
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label == "first");
+            CHECK(id == 12);
+            CHECK(rate == 125);
+            CHECK(flag);
+            CHECK(day.count() == 24);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label == "second, item");
+            CHECK_FALSE(std::signbit(rate));
+            CHECK_FALSE(flag);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(label == "third");
+            CHECK(id == 14);
+            CHECK(std::signbit(rate));
+            CHECK(flag);
+            CHECK(day.count() == 72);
+        });
+}
+
+TEST_CASE("Permuted scalar reads report errors in binding order", "[bound_reads][ordered]") {
+    // On the last row the first invalid field on disk is the last
+    // destination. Retrying that row must preserve both error precedence
+    // and the view from the previous successful publication.
+    for_bound_sources("score,enabled,name\n1.5,true,one\n2.75,false,two\nwrong,trueX,three\n",
+        CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            csv::string_view name;
+            bool enabled = false;
+            double score = 0;
+            auto binding = reader.try_bind_columns(error, column("name", name),
+                column("enabled", enabled), column("score", score));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(error.message().find("Record 3, column 1") != std::string::npos);
+            CHECK(name == "two");
+            CHECK_FALSE(enabled);
+            CHECK(score == 2.75);
+        });
 }
 
 TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bound_reads]") {
@@ -278,7 +340,8 @@ TEST_CASE("Unpublished fields cannot overwrite earlier bound views", "[bound_rea
 TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_reads]") {
     CSVFormat format;
 #if CSV_ENABLE_THREADS
-    format.threading(GENERATE(false, true));
+    // A complete preview normally runs locally. Force a shared queue too.
+    format.threading(GENERATE(false, true)).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
 #endif
     const std::string input = "id,note,price\n1,first,5\n2,short\n3,long,7,extra\n4,last,9";
     int id = -1;
@@ -310,6 +373,28 @@ TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_read
             CHECK(error.code == CSVErrorCode::RowLengthMismatch);
             CHECK(id == 1);
             CHECK(price == 5);
+        });
+    }
+
+    SECTION("Switching to a binding checks the width of already buffered rows") {
+        const auto policy = GENERATE(VariableColumnPolicy::IGNORE_ROW, VariableColumnPolicy::THROW);
+        format.variable_columns(policy);
+        for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+            CSVRow first;
+            REQUIRE(reader.try_read_row(first, error));
+            auto binding = reader.try_bind_columns(error, column(0, id), column(2, price));
+            REQUIRE_FALSE(error);
+            const bool read = reader.try_read_row(binding, error);
+            if (policy == VariableColumnPolicy::IGNORE_ROW) {
+                REQUIRE(read);
+                CHECK(id == 4);
+                CHECK(price == 9);
+            } else {
+                CHECK_FALSE(read);
+                CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+                CHECK(id == -1);
+                CHECK(price == -1);
+            }
         });
     }
 

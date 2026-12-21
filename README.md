@@ -130,9 +130,9 @@ For a fixed layout, pass the destinations in file order. With a
 
 ### Reading into a struct
 
-`read_row(trade)` fills the same object on each successful read. In C++11 and
-later, specialize `csv::record_traits` to map members by header name. Here
-`price` is first in the file and last in the struct.
+With C++26 reflection enabled, the reader matches headers by name to public
+data members declared directly in `Trade`. Each successful `read_row(trade)`
+fills the same object. Here `price` comes first in the file and last in `Trade`.
 
 ```cpp
 #include "csv.hpp"
@@ -145,16 +145,6 @@ struct Trade {
     double price;
 };
 
-template<>
-struct csv::record_traits<Trade> {
-    template<class Bind>
-    static void columns(Bind bind) {
-        bind(csv::column("symbol", &Trade::symbol),
-             csv::column("quantity", &Trade::quantity),
-             csv::column("price", &Trade::price));
-    }
-};
-
 int main() {
     csv::CSVReader reader("trades.csv");
     Trade trade{};
@@ -165,20 +155,16 @@ int main() {
 }
 ```
 
-With C++26 reflection enabled in the compiler and standard library, you can
-omit the specialization. Public direct data members match headers by name.
-An explicit `record_traits` specialization takes precedence. If a header and
-member have different names, map them with `csv::column` in the specialization
-or use `csv::rename` with a reflected binding. See
-[matching headers to differently named members](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names).
-
+For C++11 and later without reflection,
+[map the columns with `csv::record_traits`](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#typed_record_reads).
+If a header differs from the member name, see
+[header-name overrides](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names).
 For checked reads, including builds without exceptions, use
 `reader.try_read_row(trade, error)`.
-See the [typed record guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#typed_record_reads).
 
 ### Collecting records in a vector or deque
 
-With the mapping above and `<vector>`, you can load the file in one line.
+With `Trade` and `<vector>`, you can load the file in one line.
 
 ```cpp
 std::vector<Trade> trades(csv::CSVReader{"trades.csv"});
@@ -228,10 +214,10 @@ Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
 ### Show me the numbers
-On modern consumer PCs, this is the fastest production-grade C++ library [as measured by our benchmarks](benchmarks/README.md).
+On modern consumer PCs, this is the fastest production-grade C++ library for large CSV files [as measured by our benchmarks](benchmarks/README.md).
 
-These graphs show median input throughput for warm-cache runs on an Intel Core i5-12400
-(6 cores, 12 logical CPUs), in decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
+These graphs show median times or throughput for warm-cache runs on an Intel Core i5-12400
+(6 cores, 12 logical CPUs). Throughput uses decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
 
 Each chart includes libraries that support the workload and pass output verification.
 With a **dynamic schema**, readers discover the columns at runtime. With a
@@ -292,6 +278,26 @@ numeric conversion, including rust-csv through FFI.
 
 Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
 **0.34 seconds (4.31 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+
+#### Load a small CSV into native structs
+
+csv-parser is fast on tiny files, too. Glaze finished about **4 µs ahead**
+on the [2.3 KB file](benchmarks/comparisons/small_files/mixed30.csv), loading
+300 values in 36.46 µs versus 40.32 µs for csv-parser. On the 100 KB file,
+csv-parser finished about **66 µs ahead** of Glaze.
+
+Both files have the same ten columns, including integers, floating-point
+values, booleans, UTC timestamps, dates and strings.
+
+![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 40.32 and 247 µs, Glaze 36.46 and 313.1 µs, and fast-cpp-csv-parser* 408.8 and 711.2 µs.](docs/assets/small-files.svg)
+
+\* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
+larger file to an adjacent `double`. For example, it returned
+`-4.124999999999999` for `-4.125`. Glaze and csv-parser matched every value.
+
+Each reader used one thread. Times include opening and closing the file,
+matching the header, converting the fields and building the vector.
+[Measurements, conversion adapters and reproduction steps](benchmarks/comparisons/small_files/README.md)
 
 ## Fully RFC 4180-Compliant (and Beyond) Parser
 This CSV parser is a fully [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180.txt)-compliant parser out of the box. We do not disable embedded newline detection by default just so we can look better on benchmarks.

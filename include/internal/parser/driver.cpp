@@ -1,4 +1,5 @@
 #include "driver.hpp"
+#include "orchestrator.hpp"
 
 #include <cassert>
 #include <cerrno>
@@ -137,18 +138,16 @@ namespace csv {
         void CSVParserDriverBase::next_header(size_t bytes, size_t limit) {
             if (eof_ || error_) return;
             const bool retained = !refill_window_;
-            const bool preview = !retained && load_header_preview(window_);
-            if (!preview && !prepare_window(bytes)) return;
-            if (preview) {
-                resident_bytes_ = window_.bytes;
-                resident_offset_ = window_.offset;
-            }
-            const bool short_window = preview || retained || window_.head || window_.staged_budget != 0;
+            const bool preview = window_.preview == CSVSourceWindow::Preview::Stream;
+            if (preview) window_.preview = CSVSourceWindow::Preview::None;
+            else if (!prepare_window(bytes)) return;
+            const bool short_window = preview || retained || window_.staged_budget != 0;
             const auto result = parse_orchestrator_->parse_header(window_, limit, error_);
             if (error_) return;
             const bool need_more = limit != 0 && !result.completed_row();
-            // Fold any unread preview bytes into a full source window on the
-            // next read so speculation still sees the requested data window.
+            // Fold a partial stream preview into the requested data window so
+            // speculation sees its full budget. A file preview ending inside
+            // a record retries from the record boundary (issue #337).
             consume_window(result.complete_prefix_length, need_more || (preview && !window_.exhausted));
             if (need_more && retry_incomplete_window(bytes, short_window, result.complete_prefix_length)) {
                 next_header(bytes, limit);
@@ -165,8 +164,8 @@ namespace csv {
         size_t CSVParserDriverBase::record_capacity_hint(size_t record_size) const {
             // Reuse the unread file preview after header processing. Don't rescan
             // an entire small file or request additional bytes from a stream.
-            if (!window_.head || window_.exhausted || window_.bytes.empty() ||
-                window_.offset >= source_size_) return 0;
+            if (window_.preview != CSVSourceWindow::Preview::File || window_.exhausted ||
+                window_.bytes.empty() || window_.offset >= source_size_) return 0;
             auto sample = guessed_sample_;
             if (sample.bytes) {
                 if (sample.bytes <= window_.offset) return 0;
@@ -204,7 +203,7 @@ namespace csv {
             while (!eof_ && !error_) {
                 const bool retained = !refill_window_;
                 if (!prepare_window(bytes)) return false;
-                const bool short_window = retained || window_.head || window_.staged_budget != 0;
+                const bool short_window = retained || window_.staged_budget != 0;
                 const auto result = parse(window_, bytes);
                 if (error_) return false;
                 const bool produced = result.completed_row();
@@ -259,9 +258,15 @@ namespace csv {
         }
 #endif
 
-        void CSVParserDriverBase::resolve_format_from_head(const CSVFormat& source_format) {
-            const auto head = this->get_csv_head(source_format.get_chunk_size());
+        void CSVParserDriverBase::resolve_format_from_head(const CSVFormat& source_format,
+            CSVSourceWindow&& preview) {
             if (error_) return;
+            window_ = std::move(preview);
+            resident_bytes_ = window_.bytes;
+            // A partial stream preview is enough for header inference. Direct
+            // data reads must still fill the requested window before parsing.
+            const bool unknown_size = window_.preview == CSVSourceWindow::Preview::Stream && !window_.exhausted;
+            refill_window_ = unknown_size;
             // Setters reject empty candidates, but moving a format can leave its
             // source vector empty. Validate that boundary before using resolved access.
             if (source_format.possible_delimiters.empty()) {
@@ -269,7 +274,7 @@ namespace csv {
                 return;
             }
 
-            ResolvedFormat resolved;
+            auto& resolved = format;
             resolved.format = source_format;
 
             const bool infer_delimiter = source_format.guess_delim();
@@ -282,7 +287,7 @@ namespace csv {
                 // dialects need a sample with the reader's actual parse flags.
                 const bool reuse = source_format.is_quoting_enabled() && source_format.quote_char == '"'
                     && source_format.trim_chars.empty();
-                auto guess_result = guess_format(head, source_format.get_possible_delims(), error_,
+                auto guess_result = guess_format(window_.bytes, source_format.get_possible_delims(), error_,
                     reuse ? &guessed_sample_ : nullptr);
                 if (error_) return;
                 if (infer_delimiter) {
@@ -313,14 +318,14 @@ namespace csv {
                 );
             }
 
-            this->format = resolved;
-        }
-
-        void CSVParserDriverBase::resolve_source_budget() noexcept {
-            auto& resolved = format.format;
+            parse_orchestrator_ = make_csv_parse_orchestrator(parse_flags_, whitespace_flags(),
+                resolved.format, source_size_, col_names_, true, !unknown_size);
+            const size_t workers = parse_worker_count();
+            // An exhausted preview still contains unparsed rows, but a single
+            // worker can consume them without a coordinator or more source I/O.
+            resolved.background = source_format.is_threading_enabled() && (!window_.exhausted || workers > 1);
             if (uses_automatic_source_budget()) {
-                const size_t workers = parse_worker_count();
-                resolved._chunk_size = workers > CSV_CHUNK_SIZE_MAX / CSV_CHUNK_SIZE_DEFAULT
+                resolved.format._chunk_size = workers > CSV_CHUNK_SIZE_MAX / CSV_CHUNK_SIZE_DEFAULT
                     ? CSV_CHUNK_SIZE_MAX : workers * CSV_CHUNK_SIZE_DEFAULT;
             }
         }

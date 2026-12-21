@@ -1,0 +1,23 @@
+{
+  "seed": 376,
+  "target_ms": 8,
+  "files": {
+    "bench_8col_quoted_500000_rows_standard": {
+      "rows": 500000,
+      "fields": 4000000,
+      "hash": 7970459888062541228,
+      "bytes": 42478074,
+      "sha256": "405706da91a999946f0939baa80a8200998d7d60e24a85ab488daeb490acd46e"
+    }
+  },
+  "samples": [
+    {"case": ["bench_8col_quoted_500000_rows_standard", "file", "known", "sync"], "verified": {"base": [1, 0], "coordinator": [1, 0]}, "repeats": 1, "ns": [{"base": 98374500, "coordinator": 96752800}, {"coordinator": 99618800, "base": 102959800}, {"base": 114089000, "coordinator": 133011200}, {"coordinator": 115909300, "base": 110996800}, {"base": 94473400, "coordinator": 96862800}, {"coordinator": 87333800, "base": 89073800}, {"base": 84447300, "coordinator": 85716800}, {"coordinator": 88535800, "base": 85897500}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "file", "known", "default"], "verified": {"base": [1, 0], "coordinator": [1, 0]}, "repeats": 1, "ns": [{"base": 194057900, "coordinator": 179315900}, {"coordinator": 191480200, "base": 180727100}, {"base": 200913400, "coordinator": 217475100}, {"coordinator": 223079000, "base": 213554000}, {"base": 188318600, "coordinator": 180542400}, {"coordinator": 196300900, "base": 197776000}, {"base": 192322200, "coordinator": 192603500}, {"coordinator": 178166300, "base": 177268900}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "file", "guess", "sync"], "verified": {"base": [1, 0], "coordinator": [1, 0]}, "repeats": 1, "ns": [{"base": 96087900, "coordinator": 108363500}, {"coordinator": 98714100, "base": 98167100}, {"base": 101837700, "coordinator": 100100800}, {"coordinator": 96947100, "base": 111844400}, {"base": 91773900, "coordinator": 88762000}, {"coordinator": 88257700, "base": 99795900}, {"base": 99194500, "coordinator": 89420500}, {"coordinator": 86038300, "base": 85929300}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "file", "guess", "default"], "verified": {"base": [1, 0], "coordinator": [1, 0]}, "repeats": 1, "ns": [{"coordinator": 189550800, "base": 185147800}, {"base": 182401600, "coordinator": 191763400}, {"coordinator": 192472100, "base": 206311200}, {"base": 212433700, "coordinator": 211261100}, {"coordinator": 207197800, "base": 210399700}, {"base": 197224100, "coordinator": 186414500}, {"coordinator": 180892500, "base": 176571200}, {"base": 184836100, "coordinator": 196620500}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "stream", "known", "sync"], "verified": {"base": [1, 0], "coordinator": [1, 0]}, "repeats": 1, "ns": [{"coordinator": 112567400, "base": 108455300}, {"base": 106489800, "coordinator": 105452900}, {"coordinator": 118176400, "base": 118529500}, {"base": 111805000, "coordinator": 112677600}, {"coordinator": 104720300, "base": 99320600}, {"base": 109537900, "coordinator": 101923500}, {"coordinator": 91183000, "base": 96038100}, {"base": 96814200, "coordinator": 109514700}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "stream", "known", "default"], "verified": {"base": [12, 0], "coordinator": [12, 0]}, "repeats": 1, "ns": [{"base": 192576600, "coordinator": 196970600}, {"coordinator": 192165100, "base": 195223300}, {"base": 205909700, "coordinator": 194913400}, {"coordinator": 214174900, "base": 214076900}, {"base": 189358000, "coordinator": 195306100}, {"coordinator": 213271000, "base": 207786600}, {"base": 193533600, "coordinator": 203076000}, {"coordinator": 187444800, "base": 188628100}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "stream", "guess", "sync"], "verified": {"base": [1, 0], "coordinator": [1, 0]}, "repeats": 1, "ns": [{"base": 113117300, "coordinator": 110017000}, {"coordinator": 117712500, "base": 118832700}, {"base": 109814300, "coordinator": 116131600}, {"coordinator": 105950500, "base": 105891800}, {"base": 97368100, "coordinator": 103956900}, {"coordinator": 96067200, "base": 100215500}, {"base": 102776400, "coordinator": 95729700}, {"coordinator": 102238600, "base": 91789600}]},
+    {"case": ["bench_8col_quoted_500000_rows_standard", "stream", "guess", "default"], "verified": {"base": [12, 0], "coordinator": [12, 0]}, "repeats": 1, "ns": [{"coordinator": 208171900, "base": 209506600}, {"base": 199892200, "coordinator": 194257100}, {"coordinator": 229179100, "base": 206455500}, {"base": 239124200, "coordinator": 220753700}, {"coordinator": 202905500, "base": 203578500}, {"base": 195845300, "coordinator": 188278900}, {"coordinator": 191506100, "base": 182600900}, {"base": 193007100, "coordinator": 188387200}]}
+  ]
+}

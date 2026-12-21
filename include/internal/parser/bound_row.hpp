@@ -21,6 +21,7 @@ namespace csv {
                 using Sink = BoundRowSink;
 
                 void set_output(Sink& sink) noexcept { sink_ = &sink; }
+                void clear_output() noexcept { sink_ = nullptr; }
                 Sink& output() noexcept { return *sink_; }
 
                 void begin_chunk(csv::string_view bytes, std::shared_ptr<void> owner, size_t source_start,

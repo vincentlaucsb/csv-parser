@@ -1,0 +1,24 @@
+{
+  "seed": 1220,
+  "target_ms": 8,
+  "baseline": "ordered",
+  "files": {
+    "mixed500000": {
+      "rows": 500000,
+      "fields": 5000000,
+      "hash": 11167600938737491946,
+      "bytes": 51972368,
+      "sha256": "a00aca60b7c6a09191da13741082ec2e9b4600f566d968cac01fd4ab631fad1a"
+    }
+  },
+  "samples": [
+    {"case": ["mixed500000", "mixed", "known", "sync"], "verified": {"base": [1, 0], "cursor": [1, 0]}, "repeats": 1, "ns": [{"base": 214038100, "cursor": 108073900}, {"cursor": 88125400, "base": 209817100}, {"base": 207906200, "cursor": 92551000}, {"cursor": 99779900, "base": 209698500}, {"base": 202305400, "cursor": 81741700}, {"cursor": 82216600, "base": 210195900}]},
+    {"case": ["mixed500000", "mixed", "known", "four_large"], "verified": {"base": [4, 6], "cursor": [4, 6]}, "repeats": 1, "ns": [{"base": 122546100, "cursor": 68870600}, {"cursor": 69766000, "base": 114209500}, {"base": 122194300, "cursor": 67964900}, {"cursor": 67831500, "base": 118964900}, {"base": 116816000, "cursor": 70586400}, {"cursor": 68663900, "base": 124560000}]},
+    {"case": ["mixed500000", "mixed", "guess", "sync"], "verified": {"base": [1, 0], "cursor": [1, 0]}, "repeats": 1, "ns": [{"cursor": 88967600, "base": 201747100}, {"base": 208040900, "cursor": 79410800}, {"cursor": 85434100, "base": 213145200}, {"base": 225509100, "cursor": 87798000}, {"cursor": 89781700, "base": 241850800}, {"base": 219316600, "cursor": 89210300}]},
+    {"case": ["mixed500000", "mixed", "guess", "four_large"], "verified": {"base": [4, 6], "cursor": [4, 6]}, "repeats": 1, "ns": [{"base": 120315100, "cursor": 66601400}, {"cursor": 68101900, "base": 125597400}, {"base": 119118900, "cursor": 69231000}, {"cursor": 74042100, "base": 132373700}, {"base": 108741900, "cursor": 67248000}, {"cursor": 68180400, "base": 118591700}]},
+    {"case": ["mixed500000", "mixed_stream", "known", "sync"], "verified": {"base": [1, 0], "cursor": [1, 0]}, "repeats": 1, "ns": [{"cursor": 134864000, "base": 258797400}, {"base": 252442800, "cursor": 139968100}, {"cursor": 136198300, "base": 261650000}, {"base": 256797900, "cursor": 136963200}, {"cursor": 130141900, "base": 275592600}, {"base": 284456200, "cursor": 144396200}]},
+    {"case": ["mixed500000", "mixed_stream", "known", "four_large"], "verified": {"base": [4, 6], "cursor": [4, 6]}, "repeats": 1, "ns": [{"base": 177765300, "cursor": 129090000}, {"cursor": 151458600, "base": 177821500}, {"base": 194825900, "cursor": 129217000}, {"cursor": 145512500, "base": 182540300}, {"base": 176843800, "cursor": 135579400}, {"cursor": 132734700, "base": 174758000}]},
+    {"case": ["mixed500000", "mixed_stream", "guess", "sync"], "verified": {"base": [1, 0], "cursor": [1, 0]}, "repeats": 1, "ns": [{"base": 293962300, "cursor": 137519100}, {"cursor": 128377600, "base": 263753500}, {"base": 295538700, "cursor": 148441600}, {"cursor": 129711200, "base": 257747100}, {"base": 269854400, "cursor": 143145900}, {"cursor": 147321400, "base": 271864100}]},
+    {"case": ["mixed500000", "mixed_stream", "guess", "four_large"], "verified": {"base": [4, 6], "cursor": [4, 6]}, "repeats": 1, "ns": [{"base": 194709300, "cursor": 130311300}, {"cursor": 142815100, "base": 182633400}, {"base": 182415600, "cursor": 139769900}, {"cursor": 125181300, "base": 203724700}, {"base": 182269900, "cursor": 129977100}, {"cursor": 133055600, "base": 177199300}]}
+  ]
+}

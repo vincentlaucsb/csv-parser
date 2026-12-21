@@ -245,6 +245,89 @@ Rankings checksum_rankings(const fs::path& path) {
     return ranks;
 }
 
+void init_timing_chart(SVG::SVG& root, double width, double height, const std::string& title,
+                       const std::string& subtitle, const std::string& metric) {
+    namespace draw = svgplot::detail;
+    draw::size_cartesian_plot(root, {0, width, 0, height});
+    draw::add_ranked_styles(root, svgplot::Theme::Auto);
+    root.add_child<SVG::Title>(title);
+    draw::ranked_text(root, 20, 32, title, 22, "start", "ranked-title", true);
+    draw::ranked_text(root, 20, 55, subtitle, 14, "start", "ranked-muted");
+    draw::ranked_text(root, width - 20, 31, metric + " \xC2\xB7 lower is better", 15, "end", "ranked-muted");
+}
+
+std::string small_file_chart(const fs::path& path, const std::string& subtitle) {
+    std::map<std::pair<std::string, int>, Samples> samples;
+    std::map<std::string, bool> rounded;
+    std::ifstream input(path, std::ios::binary);
+    require(input.is_open(), "Cannot open " + path_text(path));
+    csv::CSVReader csv_reader(input, csv::CSVFormat().variable_columns(csv::VariableColumnPolicy::THROW));
+    for (const auto& row : csv_reader) {
+        const auto round = row["round"].get<std::int64_t>();
+        const auto reads = row["reads"].get<int>();
+        const auto ns = row["ns"].get<double>();
+        const auto name = row["reader"].get<std::string>();
+        const auto count = row["rounded_prices"].get<int>();
+        const auto rows = row["rows"].get<int>();
+        require((rows == 30 || rows == 1177) && reads > 0 && positive(ns) &&
+                count >= 0 && count <= static_cast<std::int64_t>(rows) * reads &&
+                samples[{name, rows}].emplace(round, ns / reads / 1000).second,
+                "Invalid small-file measurement or duplicate round");
+        if (count) rounded[name] = true;
+    }
+    require(samples.size() == 6, "Expected three readers at both file sizes");
+    const auto rounds = static_cast<std::int64_t>(samples.begin()->second.size());
+    require(rounds % 6 == 0, "Incomplete small-file rotation");
+    struct Timing {
+        std::string name;
+        double small, large;
+    };
+    std::vector<Timing> bars;
+    double maximum = 0;
+    for (const auto& reader : {parser_readers[0], glaze, strasser}) {
+        const auto elapsed = [&](int rows) {
+            return sample_median(samples.at({reader.id, rows}), 0, rounds, "Missing small-file measurements");
+        };
+        bars.push_back({std::string(reader.name) + (rounded[reader.id] ? "*" : ""), elapsed(30), elapsed(1177)});
+        maximum = std::max({maximum, bars.back().small, bars.back().large});
+    }
+
+    namespace draw = svgplot::detail;
+    draw::ranked_validate_text(subtitle);
+    const double width = std::max(800.0, draw::ranked_text_width(subtitle, 14) + 40);
+    constexpr double left = 210;
+    const svgplot::LinearScale x({0, maximum}, {left, width - 112});
+    SVG::SVG root;
+    const std::string title = "Load a small CSV into native structs";
+    init_timing_chart(root, width, 362, title, subtitle, "Elapsed time per file");
+    root.add_child<SVG::Rect>(left, 76, 16, 16)->set_attr("class", "ranked-highlight");
+    root.add_child<SVG::Rect>(left + 225, 76, 16, 16)->set_attr("class", "ranked-bar");
+    draw::ranked_text(root, left + 24, 89, "30 rows (2.3 KB)", 16, "start", "key", true);
+    draw::ranked_text(root, left + 249, 89, "1,177 rows (100 KB)", 16, "start", "key", true);
+    for (const auto tick : x.nice_ticks(6)) {
+        root.add_child<SVG::Line>(x.map(tick), x.map(tick), 110, 320)->set_attr("class", "ranked-grid");
+        draw::ranked_text(root, x.map(tick), 340, draw::ranked_value(tick, {}), 13, "middle", "ranked-muted");
+    }
+    std::string description = title + ". Elapsed time for 30 and 1,177 rows respectively.";
+    double y = 119;
+    for (const auto& bar : bars) {
+        draw::ranked_text(root, left - 15, y + 28, bar.name, 17, "end", "reader", true);
+        description += " " + bar.name;
+        const auto draw_bar = [&](double value, double top, const char* style) {
+            const auto label = draw::ranked_value(value, "\xC2\xB5s");
+            root.add_child<SVG::Rect>(left, top, x.map(value) - left, 20)->set_attr("class", style);
+            draw::ranked_text(root, x.map(value) + 9, top + 15, label, 16, "start", "value", true);
+            description += " " + label;
+        };
+        draw_bar(bar.small, y, "ranked-highlight");
+        draw_bar(bar.large, y + 25, "ranked-bar");
+        description += ".";
+        y += 74;
+    }
+    root.set_attrs({{"role", "img"}, {"aria-label", description}});
+    return svgplot::Chart(std::move(root)).str();
+}
+
 Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
     constexpr std::int64_t bytes = 1447955215;
     using Engine = std::pair<std::string, int>;
@@ -357,8 +440,8 @@ std::string document_chart(const fs::path& path, const std::string& subtitle) {
     constexpr double bottom = 485;
     const svgplot::LinearScale y({0, std::ranges::max(bars, {}, &DocumentTime::total).total}, {bottom, 165});
     SVG::SVG root;
-    draw::size_cartesian_plot(root, {0, width, 0, bottom + 60});
-    draw::add_ranked_styles(root, svgplot::Theme::Auto);
+    const auto title = "Load, edit and save a CSV";
+    init_timing_chart(root, width, bottom + 60, title, subtitle, "Seconds");
     root.style(".ranked-chart .load").set_attr("fill", "#1764ad");
     root.style(".ranked-chart .save").set_attr("fill", "#75cfbc");
     root.style(".ranked-chart .load-label").set_attr("fill", "#ffffff");
@@ -367,11 +450,6 @@ std::string document_chart(const fs::path& path, const std::string& subtitle) {
         root.style(css).set_attrs({{"stroke", "var(--ranked-background)"}, {"stroke-width", "5px"},
                                    {"paint-order", "stroke"}, {"stroke-linejoin", "round"}});
     }
-    const auto title = "Load, edit and save a CSV";
-    root.add_child<SVG::Title>(title);
-    draw::ranked_text(root, 20, 32, title, 22, "start", "ranked-title", true);
-    draw::ranked_text(root, 20, 55, subtitle, 14, "start", "ranked-muted");
-    draw::ranked_text(root, width - 20, 31, "Seconds \xC2\xB7 lower is better", 15, "end", "ranked-muted");
     root.add_child<SVG::Rect>(20, 75, 16, 16)->set_attr("class", "load");
     root.add_child<SVG::Rect>(110, 75, 16, 16)->set_attr("class", "save");
     draw::ranked_text(root, 44, 88, "Load", 15, "start", "key");
@@ -434,7 +512,7 @@ Rankings analysis_rankings(const fs::path& path, const std::string& dataset, boo
 
 
 constexpr std::string_view usage =
-    "Usage: render_benchmark_charts [--chart structs|checksum|vehicles|dataframe|import-profile|payroll-frequency|quoted-frequency]\n"
+    "Usage: render_benchmark_charts [--chart structs|checksum|vehicles|small-files|dataframe|import-profile|payroll-frequency|quoted-frequency]\n"
     "       [--results FILE] [--zsv-results FILE] [--output FILE] [--subtitle TEXT]\n"
     "Run from the repository root. The default generates the README charts.\n"
     "Overrides require --chart. --zsv-results applies only to structs.\n";
@@ -463,7 +541,7 @@ Arguments parse_arguments(int argc, fs::path::value_type** argv) {
         else throw std::runtime_error("Unknown option " + option);
     }
     require(args.chart.empty() || args.chart == "structs" || args.chart == "checksum" || args.chart == "vehicles" ||
-            args.chart == "dataframe" || args.chart == "import-profile" ||
+            args.chart == "dataframe" || args.chart == "import-profile" || args.chart == "small-files" ||
             args.chart == "payroll-frequency" || args.chart == "quoted-frequency",
             "Unknown chart " + args.chart);
     require(!args.chart.empty() ||
@@ -577,6 +655,12 @@ int main(int argc, char** argv) try {
         auto ranks = vehicle_rankings(archived ? comparisons / "vehicle_ids/results/vehicle-id-aggregation.csv" : args.results, archived);
         write_chart(std::move(ranks), "Aggregate vehicle listing IDs", chart_subtitle(args, vehicle_subtitle),
                     args.output.empty() ? assets / "vehicle-id-aggregation.svg" : args.output);
+    }
+    if (args.chart.empty() || args.chart == "small-files") {
+        const auto path = args.results.empty() ? comparisons / "small_files/results/mixed.csv" : args.results;
+        const auto subtitle = std::string("10 fields per row, 1 thread") + desktop;
+        write_svg(args.output.empty() ? assets / "small-files.svg" : args.output,
+                  small_file_chart(path, chart_subtitle(args, subtitle.c_str())));
     }
     return 0;
 } catch (const std::exception& error) {

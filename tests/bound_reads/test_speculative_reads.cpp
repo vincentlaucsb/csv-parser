@@ -89,6 +89,37 @@ namespace {
     }
 }
 
+TEST_CASE("Ordered bindings resume after speculative repair and across source windows",
+    "[bound_reads][ordered][speculative]") {
+    // A borrowed field can span a worker boundary. Check offsets on both
+    // sides and preserve the last good view when the final conversion fails.
+    const bool threaded = GENERATE(false, true);
+    CSVFormat format;
+    format.header_row(0).threading(threaded).speculative_parallel_threads(2).speculative_parallel_min_bytes(1);
+    CSVError setup;
+    REQUIRE(format.try_chunk_size(bound_chunk_size, setup));
+    for_bound_sources(repair_fixture_content(), format, [&](CSVReader& reader, CSVError& error) {
+        int id = -1;
+        csv::string_view note;
+        unsigned quantity = 0;
+        double price = 0;
+        auto binding = reader.try_bind_columns(error, id, note, quantity, price);
+        REQUIRE_FALSE(error);
+        int next = 0;
+        while (reader.try_read_row(binding, error)) {
+            if (id != next || quantity != static_cast<unsigned>(next + 1000000) || price != next + 2000000)
+                FAIL("Ordered binding lost its place in the input");
+            if (id == spanning_row) CHECK(note.substr(0, 13) == "say \"hello\",\n");
+            ++next;
+        }
+        CHECK(next == bound_row_count);
+        CHECK(error.code == CSVErrorCode::ConversionFailed);
+        CHECK(note == "normal padding across the input window");
+        CHECK(id == bound_row_count - 1);
+        CHECK((reader.speculative_diagnostics().chunks > 0) == threaded);
+    });
+}
+
 TEST_CASE("Speculative bound reads repair physical column numbering inside a skipped note",
     "[bound_reads][speculative]") {
     const auto& path = repair_fixture_path();
