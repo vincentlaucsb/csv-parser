@@ -116,6 +116,7 @@ namespace {
         const ParseFlagMap* flags = nullptr;
         const char* end = nullptr;
 
+        static CSV_FORCE_INLINE size_t try_scalar(size_t, size_t) noexcept { return 0; }
         void set_output(Batch& sink) { batch = &sink; }
         void begin_chunk(string_view input, std::shared_ptr<void>, size_t, const ParseFlagMap& map,
                          const WhitespaceMap&, bool, const ColNamesPtr&) {
@@ -187,6 +188,7 @@ namespace {
     struct Probe {
         using Sink = std::vector<char>;
         Sink* rows = nullptr;
+        static CSV_FORCE_INLINE size_t try_scalar(size_t, size_t) noexcept { return 0; }
         void set_output(Sink& sink) { rows = &sink; }
         void begin_chunk(string_view, std::shared_ptr<void>, size_t, const ParseFlagMap&,
                          const WhitespaceMap&, bool, const ColNamesPtr&) {}
