@@ -108,8 +108,11 @@ def study(writer, cases, blocks, baseline="A"):
         gains = []
         for i in range(2, len(readings), 4):
             group = readings[i:i + 4]
-            a, b, c, d = group if i % 8 == 2 else (group[1], group[0], group[3], group[2])
-            gains.extend([100 * (a / b - 1), 100 * (d / c - 1)])
+            if i % 8 == 2:
+                first_base, first_trial, second_trial, second_base = group
+            else:
+                first_trial, first_base, second_base, second_trial = group
+            gains.extend([100 * (first_base / first_trial - 1), 100 * (second_base / second_trial - 1)])
         print(*case, f"{median(gains):+.2f}%")
 
 
@@ -127,9 +130,9 @@ if __name__ == "__main__":
         build(key, rev)
     build("R", "5749e7bc")
     small = [("scan", name, 0) for name in PROFILES]
-    small += [(mode, name, w) for name in PROFILES for mode in ("vector", "guess") for w in WORKERS]
-    small += [("mixed", "mixed", w) for w in WORKERS]
-    tiny = [("tiny", n, 1) for n in ("30", "1177")]
+    small += [(mode, name, workers) for name in PROFILES for mode in ("vector", "guess") for workers in WORKERS]
+    small += [("mixed", "mixed", workers) for workers in WORKERS]
+    tiny = [("tiny", row_count, 1) for row_count in ("30", "1177")]
     with (OUT / "release.csv").open("w", newline="") as stream:
         study(table(stream), tiny + small, 4, "R")
     with (OUT / "release_repeat.csv").open("w", newline="") as stream:
@@ -138,14 +141,14 @@ if __name__ == "__main__":
     with (OUT / "tinymaster.csv").open("w", newline="") as stream:
         study(table(stream), tiny, 4)
     with (OUT / "control.csv").open("w", newline="") as stream:
-        control = [(mode, name, w) for mode, name in (("mixed", "mixed"), ("vector", "quoted"))
-                   for w in WORKERS]
+        control = [(mode, name, workers) for mode, name in (("mixed", "mixed"), ("vector", "quoted"))
+                   for workers in WORKERS]
         study(table(stream), control, 2, "F")
     with (OUT / "times.csv").open("w", newline="") as stream:
         writer = table(stream)
         study(writer, small, 4)
-        study(writer, [("vector", "large", w) for w in WORKERS], 2)
-        study(writer, [("mixed", "dense", w) for w in WORKERS], 2)
+        study(writer, [("vector", "large", workers) for workers in WORKERS], 2)
+        study(writer, [("mixed", "dense", workers) for workers in WORKERS], 2)
     with (OUT / "repeat.csv").open("w", newline="") as stream:
         study(table(stream), [(mode, name, 12) for mode in ("vector", "guess")
                               for name in ("clean", "quoted")], 4)

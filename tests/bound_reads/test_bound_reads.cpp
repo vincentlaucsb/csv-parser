@@ -2,6 +2,7 @@
 #include "internal/parser/mmap.hpp"
 #include "internal/parser/stream.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -152,6 +153,54 @@ TEST_CASE("Sparse scalar bindings resume after quoted text and reject partial nu
             CHECK(price == 0.5);
             CHECK(note == "short");
         });
+}
+
+TEST_CASE("Custom separators preserve field boundaries in complete and sparse bindings", "[bound_reads][dialect]") {
+    const char delimiter = GENERATE('^', '.', '|');
+    const char quote = delimiter == '|' ? '\'' : '"';
+    const bool sparse = GENERATE(false, true);
+    CSVFormat format;
+    CSVError config_error;
+    REQUIRE(format.try_delimiter(delimiter, config_error));
+    REQUIRE(format.try_quote(quote, config_error));
+    format.header_row(0);
+#if CSV_ENABLE_THREADS
+    const bool threaded = GENERATE(false, true);
+    format.threading(threaded).speculative_parallel_threads(2).speculative_parallel_min_bytes(0);
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_FLOOR, config_error));
+#endif
+
+    // With a dot delimiter the first two fields look like one float.
+    std::string input = "price,id,note,qty\n";
+    std::string pair = "12,34,first record,56\n13,35,\"second, record\",57\n";
+    std::replace(input.begin(), input.end(), ',', delimiter);
+    std::replace(pair.begin(), pair.end(), ',', delimiter);
+    std::replace(pair.begin(), pair.end(), '"', quote);
+    for (size_t i = 0; i < 250000; ++i) input += pair;
+
+    for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+        double price = 0;
+        int id = 0, quantity = 0;
+        csv::string_view note;
+        auto full = reader.try_bind_columns(error, price, id, note, quantity);
+        REQUIRE_FALSE(error);
+        auto projection = reader.try_bind_columns(error, column("qty", quantity), column("price", price));
+        REQUIRE_FALSE(error);
+        const std::string second = std::string("second") + delimiter + " record";
+        size_t rows = 0;
+        while (sparse ? reader.try_read_row(projection, error) : reader.try_read_row(full, error)) {
+            const int offset = static_cast<int>(rows % 2);
+            if (price != 12 + offset || quantity != 56 + offset ||
+                (!sparse && (id != 34 + offset || note != (offset ? second : "first record"))))
+                break;
+            ++rows;
+        }
+        REQUIRE_FALSE(error);
+        CHECK(rows == 500000);
+#if CSV_ENABLE_THREADS
+        CHECK((reader.speculative_diagnostics().chunks > 0) == threaded);
+#endif
+    });
 }
 
 TEST_CASE("Ordered bindings validate scalar boundaries before publishing", "[bound_reads][ordered]") {

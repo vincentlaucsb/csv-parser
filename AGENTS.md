@@ -157,7 +157,7 @@ Keep `include/external/classify_scalar.hpp` identical to its pinned upstream sou
 2. **Compatibility macros defined in `common.hpp` MUST be referenced only after including `common.hpp`** to ensure correctness.
 3. **Prefer compile time control flow and assertions where possible**. For example, if a branch may be safely written with `if constexpr`, then use the `IF_CONSTEXPR` macro (from `common.hpp`) to ensure C++11 compatibility while ensuring optimal control flow for C++17 and later users.
    1. **If this causes compiler warnings, always silence the compiler. Do not revert to unnecessary runtime flow.**
-4. **Prefer trailing underscore for private members** (for example `source_`, `leftover_`). When you touch code with mixed private-member naming styles, normalize the edited region toward trailing underscores instead of introducing more leading-underscore or unsuffixed names.
+4. **Use descriptive variable names.** Reserve single-letter variable names for indices such as `i` and `n`. **Prefer trailing underscore for private members** (for example `source_`, `leftover_`). When you touch code with mixed private-member naming styles, normalize the edited region toward trailing underscores instead of introducing more leading-underscore or unsuffixed names.
 5. **Apply the 5/2 anti-duplication rule.**
 	1. If equivalent behavior exists in 2 or more code paths and each copy is about 5+ meaningful lines, extract a shared helper.
 	2. If duplication is intentionally kept, add a brief comment explaining why (for example performance, API boundary, or template constraints).

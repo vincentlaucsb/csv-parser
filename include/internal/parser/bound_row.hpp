@@ -36,11 +36,9 @@ namespace csv {
                     source_start_ = source_start;
                     parse_flags_ = &parse_flags;
                     ws_flags_ = has_ws_trimming ? &ws_flags : nullptr;
-                    // A structural byte within a scalar token would let the
-                    // prefix parser cross a field boundary.
-                    const char d = infer_delimiter(parse_flags);
-                    const char q = infer_quote_char(parse_flags, d);
-                    scalars_ = scalar_dialect(d, q, has_ws_trimming);
+                    const char delimiter = infer_delimiter(parse_flags);
+                    const char quote = infer_quote_char(parse_flags, delimiter);
+                    scalars_ = scalar_dialect(delimiter, quote, has_ws_trimming);
                     slot_ = 0;
                     started_ = false;
                 }

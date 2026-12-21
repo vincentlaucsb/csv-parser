@@ -29,10 +29,10 @@ const char* prefix(void* row, const char* start, const char* end, Context...) {
 
 // Exclude the header and all setup from the scanner timing.
 void scan(const std::string &path) {
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    std::string data(f.tellg(), '\0');
-    f.seekg(0);
-    f.read(data.data(), data.size());
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    std::string data(input.tellg(), '\0');
+    input.seekg(0);
+    input.read(data.data(), data.size());
     auto start = data.find('\n') + 1;
     csv::string_view bytes(data.data() + start, data.size() - start);
     const std::vector<size_t> cols{4, 5};
@@ -53,26 +53,26 @@ void scan(const std::string &path) {
                           &counters,
                           [](void *) {},
                           [](void *context, size_t slot, csv::string_view text) {
-                              auto &c = *static_cast<Counts *>(context);
-                              const auto status = slot ? stage_bound_value(text, c.quantity)
-                                                       : stage_bound_value(text, c.amount);
+                              auto &totals = *static_cast<Counts *>(context);
+                              const auto status = slot ? stage_bound_value(text, totals.quantity)
+                                                       : stage_bound_value(text, totals.amount);
                               if (status != csv::CSVConversionError::None)
                                   throw std::runtime_error("conversion");
                           },
                           [](void *context, size_t width, csv::string_view, size_t) {
-                              auto &c = *static_cast<Counts *>(context);
-                              c.rows++;
-                              c.columns += width;
-                              c.sum += c.amount + c.quantity;
+                              auto &totals = *static_cast<Counts *>(context);
+                              totals.rows++;
+                              totals.columns += width;
+                              totals.sum += totals.amount + totals.quantity;
                           }};
         BoundScanner scanner(flags, ws);
-        auto t = Clock::now();
+        auto started = Clock::now();
         auto result = scanner.parse_chunk(bytes, {}, sink);
-        auto s = std::chrono::duration<double>(Clock::now() - t).count();
+        auto elapsed = std::chrono::duration<double>(Clock::now() - started).count();
         if (counters.columns != 8 * counters.rows || result.complete_prefix_length != bytes.size())
             throw std::runtime_error("bad scan");
         if (i)
-            seconds += s;
+            seconds += elapsed;
         if (i == 5)
             std::cout << seconds / 5 << " " << counters.rows << " " << static_cast<uint64_t>(counters.sum)
                       << " 0";
@@ -83,14 +83,14 @@ void scan(const std::string &path) {
 template <class Row> void collect(const std::string &path, size_t workers, bool guess) {
     auto format = csv_bench::trade_collection_format(workers, guess);
     size_t chunks = 0;
-    auto t = Clock::now();
+    auto started = Clock::now();
     auto rows = csv_bench::collect_batch<Row, true>(path, format, workers, &chunks);
-    double seconds = std::chrono::duration<double>(Clock::now() - t).count();
+    double seconds = std::chrono::duration<double>(Clock::now() - started).count();
     uint64_t hash = 14695981039346656037ULL;
     if constexpr (std::is_same_v<Row, csv_bench::Trade>)
         hash = csv_bench::trade_checksum(rows);
     else {
-        auto mix = [&](uint64_t v) { hash = (hash ^ v) * 1099511628211ULL; };
+        auto mix = [&](uint64_t value) { hash = (hash ^ value) * 1099511628211ULL; };
         int i = 0;
         for (const auto &row : rows) {
             if (!verify_mixed(row, ++i))
@@ -103,8 +103,8 @@ template <class Row> void collect(const std::string &path, size_t workers, bool 
             mix(row.active);
             mix(row.at.time_since_epoch().count());
             mix(row.day.count());
-            for (unsigned char c : row.note)
-                mix(c);
+            for (unsigned char byte : row.note)
+                mix(byte);
             mix(row.balance);
             if (i == 500000)
                 i = 0;
