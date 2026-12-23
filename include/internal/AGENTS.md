@@ -14,9 +14,14 @@ compile-time options, runtime selection and fallbacks. Label shipped,
 beta, experimental and proposed behavior separately. Source presence
 alone is insufficient evidence of an active path.
 
-For architecture-changing pull requests, include before and after diagrams
-in the description. Mark added, removed and bypassed stages and identify
-affected public APIs. Explain eligibility and fallback conditions, changes
+For architecture-changing pull requests, compare the current master
+branch with the full PR head in the description's before and after
+diagrams. Label both revisions and verify them against the source.
+Refresh the comparison when either side changes. Keep intermediate
+commits and experimental baselines in the benchmark notes.
+
+Mark added, removed and bypassed stages and identify affected public
+APIs. Explain eligibility and fallback conditions, changes
 to allocation, copies, lifetime, synchronization and thread affinity.
 Update the workflow matrix. For experiments identify exactly which stages
 change and which remain fixed, with evidence of execution and limitations.

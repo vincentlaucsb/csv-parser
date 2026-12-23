@@ -1,9 +1,9 @@
 # Read paths at v5.11.0-beta
 
-This describes the integrated beta branch, pending release. The original
-beta used packed rows for every parallel callback. The integrated path
-keeps them for large budgets and adds a compact batch for smaller ones.
-The diagrams describe paths reached after format and header resolution.
+The v5.11.0 beta adds borrowed callback traversal to the existing
+ordinary and bound reads. Parallel callbacks use compact batches below
+a 2 GiB input budget and packed rows for larger budgets. These diagrams
+show the proposed release after format and header resolution.
 
 ## Public dispatch
 

@@ -4,6 +4,7 @@
 
 See the [workflow diagrams and dispatch matrix](../../docs/architecture/paths.md)
 for the versioned read paths and the [maintenance rules](AGENTS.md).
+PR diagrams compare master with the complete proposed branch.
 [SIMD classification](basic_csv_parser_simd.hpp) feeds both the DFA skip
 and the optional block scan on AVX2, SSE2 and NEON builds.
 
