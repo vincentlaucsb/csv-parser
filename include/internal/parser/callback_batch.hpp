@@ -24,11 +24,8 @@ namespace csv {
             size_t first = 0;
             size_t max_size() const { return rows.max_size(); }
             void reserve(size_t count) { rows.reserve(count); }
+            void discard_first_record() { if (!rows.empty()) first = 1; }
         };
-
-        inline void discard_first_record(CallbackBatch& batch) {
-            if (!batch.rows.empty()) batch.first = 1;
-        }
 
         struct CallbackQueue : ThreadSafeDeque<CallbackBatch> {
             CallbackQueue() : ThreadSafeDeque<CallbackBatch>(1) {}
