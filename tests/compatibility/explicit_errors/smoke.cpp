@@ -102,6 +102,12 @@ int csv_error_storage_test();
 int csv_row_iterator_allocation_test();
 
 int main() {
+    std::istringstream callback_input("name,value\nred,12\n");
+    int callback_amount = 0;
+    const auto visit_error = csv::for_each_row(callback_input, csv::CSVFormat().header_row(0),
+        [&](csv::CSVRowView row) { row.try_get(1, callback_amount); });
+    if (visit_error || callback_amount != 12) return 100;
+
     if (const int failure = csv_error_storage_test()) return failure;
     if (const int failure = csv_row_iterator_allocation_test()) return failure;
     csv::CSVError error;

@@ -171,6 +171,11 @@ namespace csv {
             const std::vector<speculative::SpeculativeParseChunk>&)>;
 #endif
 
+        // One dispatch per input window. The row callback itself remains
+        // statically typed inside the scanner output policy.
+        using ParseDirectWindow = std::function<ParserChunkResult(
+            csv::string_view, size_t, bool, const ParseFlagMap&, const WhitespaceMap&)>;
+
         class ICSVParseOrchestrator {
         public:
             virtual ~ICSVParseOrchestrator() {}
@@ -190,6 +195,8 @@ namespace csv {
                 const CSVSourceWindow&, size_t budget, CSVError& error
             ) = 0;
 
+            virtual CSVParseWindowResult parse_direct(
+                const CSVSourceWindow&, const ParseDirectWindow&, CSVError&) = 0;
             virtual CSVParseWindowResult parse_header(
                 const CSVSourceWindow&, size_t limit, CSVError&) = 0;
             virtual CSVParseWindowResult parse_bound(
@@ -262,6 +269,7 @@ namespace csv {
                 parse_orchestrator_->set_output(queue.local());
             }
 
+            void next_direct(const ParseDirectWindow& parse);
             void next_header(size_t bytes, size_t limit);
             CSVRow pop_header_row();
             size_t record_capacity_hint(size_t record_size) const;

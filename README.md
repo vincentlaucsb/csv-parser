@@ -11,6 +11,7 @@ This library tries to be **fast for developers** and **fast for your computer**.
   - [Choosing a read API](#choosing-a-read-api)
   - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+  - [Visiting borrowed rows](#visiting-borrowed-rows)
   - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
@@ -34,10 +35,11 @@ This library tries to be **fast for developers** and **fast for your computer**.
 
 - [Bind local variables](#reading-into-local-variables) to sum a few known columns in a loop.
 - [Read into a struct](#reading-into-a-struct) to pass related values to another function as one record.
+- [Visit borrowed rows](#visiting-borrowed-rows) to inspect decoded fields during a callback.
 - [Read a `CSVRow`](#streaming-large-files-with-iterators) to explore an unfamiliar schema or keep a complete row for later.
 
 The [read API guide](https://vincentlaucsb.github.io/csv-parser/reading_apis.html)
-compares all three with numbers, string views and owning strings at 1, 4 and 12 parser workers.
+compares bindings, structs and `CSVRow` with numbers, string views and owning strings at 1, 4 and 12 parser workers.
 
 These examples use `trades.csv`.
 
@@ -97,6 +99,28 @@ while using a borrowed field view. **API change** — `CSVRow::raw_str()`
 was removed. Use `raw_length()` for the original byte count and
 `byte_offset()` to locate the record in an unchanged source.
 [Migration and record boundaries](https://vincentlaucsb.github.io/csv-parser/row_iterators.html)
+
+### Visiting borrowed rows
+
+Use `for_each_row` to inspect decoded text in source order. This example
+counts empty fields without keeping any rows.
+
+```cpp
+#include "csv.hpp"
+
+int main() {
+    std::size_t empty = 0;
+    auto error = csv::for_each_row("trades.csv", [&](csv::CSVRowView row) {
+        for (auto field : row) empty += field.empty();
+    });
+    return error ? 1 : 0;
+}
+```
+
+The view and all borrowed text expire when the callback returns. Copy text
+you need later into a `std::string`. Check `row.size()` before indexing or
+use `row.try_field(index, error)`. The callback always runs on the calling
+thread, even with parallel parsing. See [callback controls and error handling](https://vincentlaucsb.github.io/csv-parser/reading_apis.html#row_callbacks).
 
 ### Reading into local variables
 

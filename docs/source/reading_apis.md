@@ -9,6 +9,7 @@ decide which ones to use after reading the row.
 | --- | --- | --- |
 | Compute a running total | [Bound local variables](@ref bound_column_reads) | Bind price and quantity once, then multiply them in the loop. |
 | Hand a trade to another function | [A mapped struct](@ref typed_record_reads) | Reuse a `Trade` and pass it to `process(trade)`. |
+| Inspect decoded fields during a callback | [CSVRowView](@ref row_callbacks) | Find a matching record and copy one field before returning. |
 | Inspect arbitrary columns or save complete rows | [CSVRow](@ref row_iterators) | Scan each field and save a copy of any row that needs review. |
 
 Both a struct and separate variables can live on the stack. Choose the form
@@ -28,6 +29,34 @@ were within 2.4% of each other by paired median throughput.
   entire storage block alive.
 - **Independently of the row.** Use `std::string` for the fields you need.
   If you reuse a destination, save its contents before the next read overwrites it.
+
+@section row_callbacks Borrowed row callbacks
+
+Use `csv::for_each_row` with a filename or input stream. Passing a
+`CSVFormat` is optional. The default detects the delimiter and header as
+`CSVReader` does. The example reads an ID and name, then saves the first
+name matching ID 2.
+
+\snippet tests/test_row_callback.cpp row callback
+
+The callback receives decoded text in input order on the calling thread.
+`row[i]` requires `i < row.size()`. Use `row.try_field(i, error)` or
+`row.try_field("name", error)` for checked access. `row.try_get(i, out)`
+returns false if the index is missing or conversion fails. Copy any text
+you want to keep. Copies of the view still expire when the callback returns.
+
+A callback returning `void` visits all accepted rows. Return `CSVRowAction`
+to stop early, or return `CSVError` to report an application failure.
+The traversal returns an empty `CSVError` on completion or intentional
+stop. Check the result in both compiler exception modes. Exceptions thrown
+by your callback propagate. No earlier callbacks are rolled back.
+
+`CSVFormat::threading(false)` selects synchronous parsing. With multiple
+parser workers the callback sees only validated rows, in source order.
+A stream may have been read ahead when traversal stops. Use `CSVReader`
+when you need to resume reading the remaining rows.
+
+The comparisons below measure the original three read APIs.
 
 ## Reading numbers and mixed fields
 

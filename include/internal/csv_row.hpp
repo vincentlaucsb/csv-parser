@@ -762,6 +762,7 @@ namespace csv {
             const std::vector<std::string>* subset, CSVError& error) const;
 
         friend class CSVReader;
+        friend class CSVRowView;
         friend class internals::data_frame::RowStorageBuilder;
 
         CSVRow(const internals::RawCSVDataPtr& block, size_t start, const char* record,
@@ -851,4 +852,81 @@ namespace csv {
     {
         return this->sv == other;
     }
+
+    namespace internals {
+        template<class Callback> class RowVisitor;
+    }
+
+    /** A borrowed row of decoded text, valid only during its callback.
+     *  Copies, iterators and field views do not extend that lifetime.
+     *  Copy text into a string before returning if you need to retain it.
+     */
+    class CSVRowView {
+    public:
+        using value_type = csv::string_view;
+
+        size_t size() const noexcept { return width_; }
+        bool empty() const noexcept { return width_ == 0; }
+
+        /** Unchecked access. Requires index < size(). */
+        CSV_FORCE_INLINE value_type operator[](size_t index) const noexcept {
+            CSV_DEBUG_ASSERT(index < width_);
+            return fields_ ? fields_[index] : packed_->get_field(index);
+        }
+
+        /** Checked access. Inspect error to distinguish an absent field
+         *  from an empty one. Name lookup uses the configured header policy.
+         */
+        value_type try_field(size_t index, CSVError& error) const;
+        value_type try_field(csv::string_view name, CSVError& error) const;
+
+        /** Returns false for an absent field or a failed conversion. */
+        template<typename T>
+        bool try_get(size_t index, T& value) const {
+            return index < width_ && CSVField((*this)[index]).try_get(value);
+        }
+
+        /** Absolute byte offset in the source, including any leading BOM. */
+        size_t byte_offset() const noexcept { return offset_; }
+        /** Original byte length including syntax, excluding the terminator. */
+        size_t raw_length() const noexcept { return length_; }
+
+        class const_iterator {
+        public:
+            using iterator_category = std::input_iterator_tag;
+            using value_type = csv::string_view;
+            using difference_type = std::ptrdiff_t;
+            using reference = value_type;
+            using pointer = void;
+
+            const_iterator() = default;
+            value_type operator*() const noexcept { return (*row_)[index_]; }
+            const_iterator& operator++() noexcept { ++index_; return *this; }
+            const_iterator operator++(int) noexcept { auto old = *this; ++*this; return old; }
+            bool operator==(const const_iterator& other) const noexcept {
+                return row_ == other.row_ && index_ == other.index_;
+            }
+            bool operator!=(const const_iterator& other) const noexcept { return !(*this == other); }
+
+        private:
+            friend class CSVRowView;
+            const_iterator(const CSVRowView* row, size_t index) : row_(row), index_(index) {}
+            const CSVRowView* row_ = nullptr;
+            size_t index_ = 0;
+        };
+
+        const_iterator begin() const noexcept { return const_iterator(this, 0); }
+        const_iterator end() const noexcept { return const_iterator(this, width_); }
+
+    private:
+        template<class> friend class internals::RowVisitor;
+        CSVRowView(const value_type* fields, const CSVRow* packed, const internals::ColNames* names,
+            size_t width, size_t offset, size_t length) noexcept
+            : fields_(fields), packed_(packed), names_(names), width_(width), offset_(offset), length_(length) {}
+
+        const value_type* fields_;
+        const CSVRow* packed_;
+        const internals::ColNames* names_;
+        size_t width_, offset_, length_;
+    };
 }

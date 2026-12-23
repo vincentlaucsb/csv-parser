@@ -143,6 +143,7 @@ add_csv_parser_test_target(csv_test
     test_csv_field.cpp
     test_csv_format.cpp
     test_csv_row.cpp
+    test_row_callback.cpp
     test_csv_row_json.cpp
     test_csv_ranges.cpp
     test_error_handling.cpp

@@ -215,6 +215,12 @@ namespace csv {
             return false;
         }
 
+        void CSVParserDriverBase::next_direct(const ParseDirectWindow& parse) {
+            read_window(format.format.get_chunk_size(), [&](const CSVSourceWindow& window, size_t) {
+                return parse_orchestrator_->parse_direct(window, parse, error_);
+            }, false);
+        }
+
         bool CSVParserDriverBase::next_bound(size_t bytes, BoundRowSink& sink) {
             const bool produced = read_window(bytes, [&](const CSVSourceWindow& window, size_t) {
                 const bool resume = resume_bound_;

@@ -57,6 +57,7 @@ namespace csv {
      *  @endcode
      */
     class CSVReader {
+        template<class> friend class internals::RowVisitor;
         template<class Record>
         using CanCollectRecord = std::integral_constant<bool,
             std::is_default_constructible<Record>::value &&

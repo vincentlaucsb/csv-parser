@@ -42,24 +42,37 @@ namespace csv {
         internals::throw_column_not_found(col_name);
     }
 #endif
-    CSVField CSVRow::try_field(size_t index, CSVError& error) const {
-        error.clear();
-        if (index >= size()) {
-            internals::fail_static(error, CSVErrorCode::IndexOutOfBounds, internals::CSV_ERROR_INDEX_OUT_OF_BOUNDS);
-            return CSVField(csv::string_view());
+    namespace internals {
+        bool check_field_index(size_t index, size_t width, CSVError& error) {
+            error.clear();
+            return index < width || fail_static(error, CSVErrorCode::IndexOutOfBounds, CSV_ERROR_INDEX_OUT_OF_BOUNDS);
         }
-        return make_field(index);
+
+        int checked_column_index(const ColNames* names, csv::string_view name, CSVError& error) {
+            const int index = names ? names->index_of(name) : CSV_NOT_FOUND;
+            if (index == CSV_NOT_FOUND)
+                fail(error, CSVErrorCode::ColumnNotFound, make_prefixed_message(ERROR_COLUMN_NOT_FOUND, name));
+            return index;
+        }
+    }
+
+    CSVField CSVRow::try_field(size_t index, CSVError& error) const {
+        return internals::check_field_index(index, size(), error)
+            ? make_field(index) : CSVField(csv::string_view());
     }
 
     CSVField CSVRow::try_field(csv::string_view name, CSVError& error) const {
-        error.clear();
-        const int index = data && data->col_names ? data->col_names->index_of(name) : CSV_NOT_FOUND;
-        if (index == CSV_NOT_FOUND) {
-            internals::fail(error, CSVErrorCode::ColumnNotFound,
-                internals::make_prefixed_message(internals::ERROR_COLUMN_NOT_FOUND, name));
-            return CSVField(csv::string_view());
-        }
-        return try_field(static_cast<size_t>(index), error);
+        const int index = internals::checked_column_index(data ? data->col_names.get() : nullptr, name, error);
+        return index == CSV_NOT_FOUND ? CSVField(csv::string_view()) : try_field(static_cast<size_t>(index), error);
+    }
+
+    csv::string_view CSVRowView::try_field(size_t index, CSVError& error) const {
+        return internals::check_field_index(index, size(), error) ? (*this)[index] : csv::string_view();
+    }
+
+    csv::string_view CSVRowView::try_field(csv::string_view name, CSVError& error) const {
+        const int index = internals::checked_column_index(names_, name, error);
+        return index == CSV_NOT_FOUND ? csv::string_view() : try_field(static_cast<size_t>(index), error);
     }
 
     CSVRow::operator std::vector<std::string>() const {

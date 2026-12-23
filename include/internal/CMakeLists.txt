@@ -25,6 +25,7 @@ set(_reader_sources
 		speculative/scanner.hpp
 		speculative/validator.hpp
 		csv_reader.hpp
+		csv_callback.hpp
 		csv_reader.cpp
 		csv_reader_iterator.cpp
 		csv_row.hpp

@@ -5,7 +5,7 @@ module;
 // C linkage, including users of Boost.Math.
 #include <x86intrin.h>
 #endif
-#include "internal/csv_reader.hpp"
+#include "internal/csv_callback.hpp"
 
 export module csv.reader;
 
