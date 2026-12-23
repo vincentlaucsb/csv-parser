@@ -8,8 +8,8 @@ header handling, parsing, aggregation and teardown. It excludes startup,
 output formatting and verification.
 
 See the [member traversal measurements](traversal/README.md) for the
-current API, including stop intervals and comparisons against the previous
-beta. The original measurements below predate compact parallel batches.
+master (v5.10.2) comparison, stop intervals, ordered SonicSV and historical
+experiments. The original measurements below predate compact parallel batches.
 
 ## Original results
 

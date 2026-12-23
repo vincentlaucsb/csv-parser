@@ -7,7 +7,69 @@ The readers used comma, double quote, header zero and strict width checks.
 One worker ran synchronously on logical CPU 6. At 4 and 12 workers the
 speculation threshold was zero and the original affinity was restored.
 
-## Matched beta comparison
+## Release comparison against master
+
+The [raw samples](master.csv) compare v5.10.2 on master (`1ba67e8f`,
+`rel5102`), PR #374 (`711461c2`, `rel511`) and SonicSV (`571ed1f8`,
+`relSonic`). Master has no row callback. Its baseline is owning
+`CSVReader::read_row` with `to_sv_range()`. The PR's owning path uses
+the same loop. Other PR modes use `CSVReader::for_each_row`. SonicSV
+runs ordered with `parallel_unordered = false`. All modes skip the header
+and feed the eight decoded fields by index to the same
+[profile aggregator](../../../comparisons/analysis/analysis.cpp).
+Stops resume immediately. Times include file open through reader
+destruction and exclude process creation and result verification.
+
+Use the standard quoted fixture (431,812,901 bytes, SHA-256
+`3918971be12ab3bfc67a1b18529b653eeb8067fa8b5f11d982817566c46eb051`).
+At each worker count run each mode once for warmup (round −1). Then
+shuffle with Python's `random.Random(511)` on even rounds and reverse
+on odd rounds. Run a fresh process per sample. All 216 profiles matched
+the Python reference for rows, width, longest record, empty counts,
+maximum field lengths and total decoded bytes per column. The last raw
+column records the longest record. Speculative chunk counts were
+positive for all parallel csv-parser runs and zero for serial runs.
+
+Rates are median decimal MB/s. Gain is the median of
+`100 × (master time / measured time − 1)` within each round. MAD is the
+median absolute deviation of the gains in percentage points. Wins count
+pairs faster than master. Peak working set includes mapped pages and
+was sampled only in the warmup process.
+
+| Workers | Mode | MB/s | Gain vs master | MAD | Wins | Peak MiB |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | master CSVRow | 436 | — | — | — | 18.6 |
+| 1 | PR CSVRow | 513 | +15.3% | 7.2 | 8/8 | 18.6 |
+| 1 | PR void | 751 | +73.3% | 4.3 | 8/8 | 14.5 |
+| 1 | PR true | 524 | +25.8% | 3.9 | 8/8 | 14.5 |
+| 1 | PR empty error | 544 | +24.7% | 2.0 | 8/8 | 14.5 |
+| 1 | PR stop 10,000 | 554 | +25.3% | 5.0 | 8/8 | 14.5 |
+| 1 | PR stop 100 | 543 | +25.6% | 2.9 | 8/8 | 14.5 |
+| 1 | SonicSV ordered | 634 | +45.4% | 2.9 | 8/8 | 416.5 |
+| 4 | master CSVRow | 687 | — | — | — | 61.0 |
+| 4 | PR CSVRow | 867 | +28.6% | 6.0 | 8/8 | 61.6 |
+| 4 | PR void | 1,582 | +130.9% | 5.1 | 8/8 | 76.6 |
+| 4 | PR true | 1,041 | +52.6% | 3.5 | 8/8 | 57.0 |
+| 4 | PR empty error | 1,071 | +56.5% | 4.7 | 8/8 | 57.2 |
+| 4 | PR stop 10,000 | 999 | +44.7% | 2.5 | 8/8 | 63.8 |
+| 4 | PR stop 100 | 1,010 | +46.7% | 6.0 | 8/8 | 64.0 |
+| 4 | SonicSV ordered | 1,651 | +144.6% | 9.9 | 8/8 | 433.9 |
+| 12 | master CSVRow | 929 | — | — | — | 170.8 |
+| 12 | PR CSVRow | 1,056 | +15.1% | 3.6 | 8/8 | 170.5 |
+| 12 | PR void | 1,592 | +72.2% | 7.1 | 8/8 | 264.4 |
+| 12 | PR true | 1,332 | +41.0% | 6.9 | 8/8 | 152.3 |
+| 12 | PR empty error | 1,351 | +47.3% | 1.1 | 8/8 | 155.4 |
+| 12 | PR stop 10,000 | 1,177 | +26.9% | 3.9 | 8/8 | 158.4 |
+| 12 | PR stop 100 | 1,115 | +21.9% | 1.8 | 8/8 | 159.6 |
+| 12 | SonicSV ordered | 1,971 | +115.0% | 8.1 | 8/8 | 471.1 |
+
+The PR's owning reader was faster in all eight pairs at every worker
+count. Borrowing adds a further benefit here, with the highest csv-parser
+rates from unconditional traversal. Its twelve-worker throughput was
+nearly flat relative to four workers, while its warmup working set rose
+from 77 to 264 MiB. Ordered SonicSV led both parallel medians.
+
+## Historical experiment against the earlier beta
 
 [Process samples](api.csv) and [all medians](api_summary.csv) compare
 `visit0` (`5bd26fd0`) and `visit1` (member traversal, before adding a check for a pending worker exception at pipeline startup). One warmup per

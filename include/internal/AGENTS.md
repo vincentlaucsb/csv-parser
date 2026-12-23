@@ -23,5 +23,7 @@ commits and experimental baselines in the benchmark notes.
 Mark added, removed and bypassed stages and identify affected public
 APIs. Explain eligibility and fallback conditions, changes
 to allocation, copies, lifetime, synchronization and thread affinity.
-Update the workflow matrix. For experiments identify exactly which stages
+Update the workflow matrix. Compare PR performance against master as
+well. For a new API, name the equivalent workload on master and include a
+same-API control when available. In experiment notes identify which stages
 change and which remain fixed, with evidence of execution and limitations.
