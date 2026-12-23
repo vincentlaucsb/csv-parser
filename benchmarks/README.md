@@ -61,6 +61,33 @@ The Glaze benchmark targets are compiled with C++23 flags because current Glaze
 headers use C++23 library facilities. The rest of the benchmark project remains
 configured as C++20.
 
+### Apache Arrow C++ comparisons
+
+The [optional adapter](shared/arrow_reader.cpp) uses the native CSV
+TableReader. The desktop run linked Arrow 24.0.0 from the Windows PyArrow
+wheel. Python locates the SDK and runs the comparisons outside the timers.
+Set up an x64 developer shell with the matching wheel installed.
+
+```powershell
+$arrow = python -c "from pathlib import Path; import pyarrow; print(Path(pyarrow.__file__).parent)"
+$env:Path = "$arrow;$arrow/../pyarrow.libs;$env:Path"
+$arrowArgs = @("-DCSV_BENCH_ARROW=ON", "-DARROW_INCLUDE_DIR=$arrow/include", "-DARROW_LIBRARY=$arrow/arrow.lib")
+```
+
+Pass `@arrowArgs` to the CMake configure step. A standalone Arrow C++ SDK
+also works with its own header directory, shared library and runtime path.
+The option defaults to off and only affects `csv_parser_multi_pass_bench`.
+
+[Native structs](comparisons/native_structs/README.md),
+[profiling and frequencies](comparisons/analysis/README.md) and
+[vehicle IDs](comparisons/vehicle_ids/README.md) request 1, 4 and 12 workers.
+One worker disables Arrow's parallel CSV reader. Higher settings limit its
+CPU thread pool. Both libraries can use fewer threads on short inputs.
+Parsing, temporary table construction, conversion to the requested result
+and reader teardown are timed. Both readers accept quoted newlines.
+The DataFrame comparison retains rapidcsv to measure editable documents.
+The other refreshed comparisons omit rapidcsv to shorten the benchmark run.
+
 ## Datasets
 
 The generated fixtures use the following eight columns. The row-count benchmark

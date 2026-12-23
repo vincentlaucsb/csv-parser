@@ -1,5 +1,8 @@
 #include "bench_common.hpp"
 #include "comparison_commands.hpp"
+#ifdef CSV_BENCH_HAS_ARROW
+#include "arrow_reader.hpp"
+#endif
 #include "id_aggregation.hpp"
 
 #include <chrono>
@@ -245,6 +248,11 @@ namespace {
 #endif
 
     IdReader get_reader(std::string_view engine) {
+#ifdef CSV_BENCH_HAS_ARROW
+        if (engine == "arrow1") return [](const std::string& p) { return csv_bench::arrow_ids(p, 1); };
+        if (engine == "arrow4") return [](const std::string& p) { return csv_bench::arrow_ids(p, 4); };
+        if (engine == "arrow12") return [](const std::string& p) { return csv_bench::arrow_ids(p, 12); };
+#endif
 #if defined(CSV_BENCH_HAS_GLAZE)
         if (engine == "glaze") {
             return aggregate_glaze_id;
