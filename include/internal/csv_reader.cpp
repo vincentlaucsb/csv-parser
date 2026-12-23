@@ -164,7 +164,7 @@ namespace csv {
         return accept_width(width, parser->resident_text(offset).substr(0, length));
     }
 
-    void CSVReader::finish_bound_read() {
+    void CSVReader::finish_special_read() {
 #if CSV_ENABLE_THREADS
         if (active_queue_) {
             read_scheduler_.join();
@@ -183,8 +183,8 @@ namespace csv {
         active_plan_.reset();
     }
 
-    bool CSVReader::read_buffered_row_for_binding(CSVRow& row) {
-        finish_bound_read();
+    bool CSVReader::read_buffered_row(CSVRow& row) {
+        finish_special_read();
         do {
             while (records->has_rows()) {
                 CSVRow candidate = records->pop();
@@ -211,7 +211,7 @@ namespace csv {
     bool CSVReader::read_csv(size_t bytes) {
         // Protected entry point for derived readers. Preserve worker completion
         // notification on both normal and exceptional exits.
-        if (active_plan_) finish_bound_read();
+        if (active_plan_ || active_queue_) finish_special_read();
         read_scheduler_.join();
         read_scheduler_.rethrow_exception_if_any();
         // Keep the current window available for width diagnostics until its queue drains.
@@ -225,7 +225,7 @@ namespace csv {
 
     bool CSVReader::try_read_row(CSVRow& row, CSVError& error) {
         error.clear();
-        if (active_plan_) finish_bound_read();
+        if (active_plan_ || active_queue_) finish_special_read();
         while (this->check_for_rows()) {
             CSVRow candidate = records->pop();
             if (accept_ordinary_row(candidate)) {
@@ -241,7 +241,7 @@ namespace csv {
 
     bool CSVReader::try_has_next_row(CSVError& error) {
         error.clear();
-        if (active_plan_) finish_bound_read();
+        if (active_plan_ || active_queue_) finish_special_read();
         while (this->check_for_rows()) {
             CSVRow candidate;
             if (!this->records->try_copy_front(candidate)) {
@@ -278,7 +278,7 @@ namespace csv {
     bool CSVReader::try_read_chunk(std::vector<CSVRow>& out, size_t max_rows, CSVError& error) {
         out.clear();
         if (!validate_chunk_size(max_rows, error)) return false;
-        if (active_plan_) finish_bound_read();
+        if (active_plan_ || active_queue_) finish_special_read();
 
         const auto prepare = [&out, max_rows](size_t count) {
             const size_t needed = out.size() + count;

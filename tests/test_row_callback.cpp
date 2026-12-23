@@ -1,9 +1,15 @@
-#include "shared/explicit_error_helpers.hpp"
+#include "bound_reads/fixtures.hpp"
 #include <thread>
 
 namespace {
     using namespace csv;
     static_assert(std::is_trivially_copyable<CSVRowView>::value, "Views must stay cheap to pass by value");
+
+    struct ImplicitBool { operator bool() const; };
+    static_assert(!internals::is_row_callback_result<ImplicitBool>::value, "No implicit conversion");
+    static_assert(!internals::is_row_callback_result<int>::value, "Reject integer returns");
+    static_assert(!internals::is_row_callback_result<const char*>::value, "Reject string literals");
+    static_assert(!internals::is_row_callback_result<CSVError&>::value, "Return errors by value");
 
     CSVFormat callback_format(bool parallel) {
         CSVFormat format;
@@ -15,14 +21,16 @@ namespace {
 
     template<class Callback>
     CSVError visit(const std::string& path, bool stream, const CSVFormat& format, Callback&& callback) {
-        if (stream) {
-            std::ifstream input(path, std::ios::binary);
-            return for_each_row(input, format, callback);
-        }
-        return for_each_row(path, format, callback);
+        CSVError error;
+        std::ifstream input;
+        if (stream) input.open(path, std::ios::binary);
+        auto reader = stream ? CSVReader::try_open(input, error, format)
+                             : CSVReader::try_open(path, error, format);
+        return reader ? reader->for_each_row(callback) : error;
     }
 
-    void compare_rows(const std::string& path, bool stream, CSVFormat format, size_t expected_count) {
+    void compare_rows(const std::string& path, bool stream, CSVFormat format,
+        size_t expected_count, bool resume = false) {
         CSVError error;
         auto serial = format;
         serial.threading(false);
@@ -45,7 +53,36 @@ namespace {
             if (i != row.size()) FAIL("Incomplete iteration");
             ++count;
         };
-        REQUIRE_FALSE(visit(path, stream, format, check));
+        if (resume) {
+            std::ifstream file;
+            std::ostringstream contents;
+            if (stream) {
+                file.open(path, std::ios::binary);
+                contents << file.rdbuf();
+            }
+            NonSeekableStream input(contents.str());
+            auto actual = stream ? CSVReader::try_open(input, error, format)
+                                 : CSVReader::try_open(path, error, format);
+            REQUIRE(actual);
+            unsigned seed = 517;
+            size_t stop = 1;
+            do {
+                const auto result = actual->for_each_row([&](CSVRowView row) {
+                    check(row);
+                    return count < stop;
+                });
+                REQUIRE_FALSE(result);
+                REQUIRE(count == stop);
+                REQUIRE(actual->n_rows() == count);
+                if (stop == expected_count) break;
+                seed = seed * 1664525U + 1013904223U;
+                stop = (std::min)(expected_count, stop + 1 + seed % 4001);
+            } while (true);
+            REQUIRE_FALSE(actual->for_each_row(check));
+            REQUIRE_FALSE(actual->try_has_next_row(error));
+        } else {
+            REQUIRE_FALSE(visit(path, stream, format, check));
+        }
         REQUIRE(count == expected_count);
         REQUIRE_FALSE(reader->try_read_row(expected, error));
         REQUIRE_FALSE(error);
@@ -112,7 +149,7 @@ TEST_CASE("Checked access, cancellation and errors share reader semantics", "[ca
             REQUIRE(row.try_get(0, value));
             REQUIRE_FALSE(row.try_get(99, value));
             REQUIRE(value == static_cast<int>(count * 5));
-            return ++count == 3 ? CSVRowAction::Stop : CSVRowAction::Continue;
+            return ++count < 3;
         };
         REQUIRE_FALSE(visit(path, stream, format, stop));
         REQUIRE(count == 3);
@@ -144,25 +181,33 @@ TEST_CASE("Stopping at a matching row is successful", "[callback]") {
     auto check = [](auto& source) {
         //! [row callback]
         std::string found;
-        auto error = csv::for_each_row(source, csv::CSVFormat().header_row(0),
+        csv::CSVError error;
+        auto reader = csv::CSVReader::try_open(source, error, csv::CSVFormat().header_row(0));
+        if (!reader) return error;
+        error = reader->for_each_row(
             [&](csv::CSVRowView row) {
                 int id = 0;
                 if (!row.try_get(0, id) || id != 2)
-                    return csv::CSVRowAction::Continue;
+                    return true;
                 found.assign(row[1].data(), row[1].size());
-                return csv::CSVRowAction::Stop;
+                return false;
             });
         //! [row callback]
         REQUIRE_FALSE(error);
         REQUIRE(found == "Banana");
+        error = reader->for_each_row([&](CSVRowView row) {
+            CHECK(row[1] == "Pear");
+        });
+        CHECK(reader->n_rows() == 3);
+        return error;
     };
     SECTION("mmap") {
         std::ofstream(file.filename, std::ios::binary) << text;
-        check(file.filename);
+        REQUIRE_FALSE(check(file.filename));
     }
     SECTION("stream") {
         std::istringstream input(text);
-        check(input);
+        REQUIRE_FALSE(check(input));
     }
 }
 
@@ -170,7 +215,10 @@ TEST_CASE("Borrowed callbacks support format inference and report open errors", 
     FileGuard file("tests/data/fake_data/callback_guess.csv");
     auto check = [](auto& source) {
         int total = 0;
-        auto error = for_each_row(source, [&](CSVRowView row) {
+        CSVError error;
+        auto reader = CSVReader::try_open(source, error);
+        REQUIRE(reader);
+        error = reader->for_each_row([&](CSVRowView row) {
             int value = 0;
             REQUIRE(row.try_get(1, value));
             total += value;
@@ -179,14 +227,18 @@ TEST_CASE("Borrowed callbacks support format inference and report open errors", 
         REQUIRE(total == 42);
     };
     SECTION("mmap") {
-        REQUIRE(for_each_row(file.filename, [](CSVRowView) {}).code == CSVErrorCode::OpenFailed);
+        CSVError error;
+        REQUIRE_FALSE(CSVReader::try_open(file.filename, error));
+        REQUIRE(error.code == CSVErrorCode::OpenFailed);
         std::ofstream(file.filename, std::ios::binary) << "key|value\na|19\nb|23\n";
         check(file.filename);
     }
     SECTION("stream") {
         std::istringstream bad;
         bad.setstate(std::ios::badbit);
-        REQUIRE(for_each_row(bad, [](CSVRowView) {}).code == CSVErrorCode::ReadFailed);
+        CSVError error;
+        REQUIRE_FALSE(CSVReader::try_open(bad, error));
+        REQUIRE(error.code == CSVErrorCode::ReadFailed);
         std::istringstream input("key|value\na|19\nb|23\n");
         check(input);
     }
@@ -215,9 +267,19 @@ TEST_CASE("Continuing callbacks handle split CRLF, ignored widths and an untermi
                 REQUIRE(row[1] == "last");
                 REQUIRE(row.byte_offset() == budget + 13);
             }
-            return CSVRowAction::Continue;
+            return true;
         };
-        REQUIRE_FALSE(visit(file.filename, stream, format, next));
+        CSVError open_error;
+        std::ifstream input(file.filename, std::ios::binary);
+        auto reader = stream ? CSVReader::try_open(input, open_error, format)
+                             : CSVReader::try_open(file.filename, open_error, format);
+        REQUIRE(reader);
+        REQUIRE_FALSE(reader->for_each_row([&](CSVRowView row) {
+            next(row);
+            return false;
+        }));
+        REQUIRE(count == 1);
+        REQUIRE_FALSE(reader->for_each_row(next));
         REQUIRE(count == 2);
     };
     SECTION("mmap") { check(false); }
@@ -244,13 +306,29 @@ TEST_CASE("Borrowed callback batches preserve repaired and partial records", "[c
     REQUIRE(format.try_chunk_size(512000, error));
     auto check = [&](bool stream) {
         compare_rows(file.filename, stream, format, 500000);
+        compare_rows(file.filename, stream, format, 500000, true);
+        auto serial = format;
+        serial.threading(false);
+        compare_rows(file.filename, stream, serial, 500000, true);
         size_t count = 0;
         auto stop = [&](CSVRowView row) {
             if (row[0] != std::to_string(count)) FAIL("Reordered callback");
-            return ++count == 60003 ? CSVRowAction::Stop : CSVRowAction::Continue;
+            return ++count < 60003;
         };
         REQUIRE_FALSE(visit(file.filename, stream, format, stop));
         REQUIRE(count == 60003);
+        count = 0;
+        std::ifstream source(file.filename, std::ios::binary);
+        CSVError open_error;
+        auto reader = stream ? CSVReader::try_open(source, open_error, format)
+                             : CSVReader::try_open(file.filename, open_error, format);
+        REQUIRE(reader);
+        REQUIRE_FALSE(reader->for_each_row(stop));
+        REQUIRE_FALSE(reader->for_each_row([&](CSVRowView row) {
+            if (row[0] != std::to_string(count++)) FAIL("Lost a pending callback batch");
+        }));
+        CHECK(count == 500000);
+        CHECK(reader->n_rows() == count);
         count = 0;
         auto fail = [&](CSVRowView row) {
             CSVError result;
@@ -271,3 +349,135 @@ TEST_CASE("Borrowed callback batches preserve repaired and partial records", "[c
     SECTION("mmap") { check(false); }
     SECTION("stream") { check(true); }
 }
+
+TEST_CASE("Callbacks share the cursor with lookahead and typed reads", "[callback][resume]") {
+    auto format = callback_format(GENERATE(false, true));
+    format.variable_columns(VariableColumnPolicy::IGNORE_ROW);
+    const std::string input = "id,note\r\n1,one\r\nskipped\r\n2,\"t\"\"wo\"\n"
+        "3,three\n4,\"line\nfour\"\r\n5,five\n6,six\n7,seven\ninvalid,last";
+    csv_test::bound_reads::for_bound_sources(input, format, [](CSVReader& reader, CSVError& error) {
+        REQUIRE(reader.empty());
+        REQUIRE(reader.try_has_next_row(error));
+        CHECK(reader.empty());
+        CSVRow row;
+        REQUIRE(reader.try_read_row(row, error));
+        REQUIRE(row.try_field(0, error).get_sv() == "1");
+        REQUIRE_FALSE(reader.for_each_row([](CSVRowView view) {
+            CHECK(view[0] == "2");
+            CHECK(view[1] == "t\"wo");
+            return false;
+        }));
+        REQUIRE(reader.n_rows() == 2);
+        REQUIRE_FALSE(reader.empty());
+        int id = 0;
+        csv::string_view note;
+        auto binding = reader.try_bind_columns(error, id, note);
+        REQUIRE_FALSE(error);
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(id == 3);
+        CHECK(note == "three");
+        REQUIRE_FALSE(reader.for_each_row([](CSVRowView view) {
+            CHECK(view[1] == "line\nfour");
+            return false;
+        }));
+        REQUIRE(reader.try_has_next_row(error));
+        REQUIRE(reader.try_read_row(row, error));
+        CHECK(row.try_field(0, error).get_sv() == "5");
+        REQUIRE_FALSE(reader.for_each_row([](CSVRowView view) {
+            CHECK(view[0] == "6");
+            return false;
+        }));
+        REQUIRE(reader.try_read_row(binding, error));
+        CHECK(id == 7);
+        CHECK(reader.n_rows() == 7);
+        REQUIRE_FALSE(reader.try_read_row(binding, error));
+        CHECK(error.code == CSVErrorCode::ConversionFailed);
+        CHECK(error.message().find("Record 9, column 0") != std::string::npos);
+    });
+}
+
+TEST_CASE("A stopped callback can switch consumers in the final window", "[callback][resume]") {
+    const auto format = callback_format(GENERATE(false, true));
+    const std::string input = "id,note\n1,\"a\"\"b\"\r\n2,two\n3,\"three\nlines\"\n4,last";
+    csv_test::bound_reads::for_bound_sources(input, format, [](CSVReader& reader, CSVError& error) {
+        auto first = [](CSVRowView row) {
+            REQUIRE(row[1] == "a\"b");
+            return false;
+        };
+        REQUIRE_FALSE(reader.for_each_row(first));
+        REQUIRE(reader.n_rows() == 1);
+        CSVReader moved(std::move(reader));
+        int id = 0;
+        auto binding = moved.try_bind_columns(error, column("id", id));
+        REQUIRE(moved.try_read_row(binding, error));
+        REQUIRE(id == 2);
+        REQUIRE_FALSE(moved.for_each_row([](CSVRowView row) {
+            REQUIRE(row[1] == "three\nlines");
+            return false;
+        }));
+        REQUIRE(moved.try_has_next_row(error));
+        REQUIRE_FALSE(moved.for_each_row([](CSVRowView row) {
+            REQUIRE(row[1] == "last");
+            return CSVError{};
+        }));
+        REQUIRE(moved.n_rows() == 4);
+        REQUIRE_FALSE(moved.try_has_next_row(error));
+        REQUIRE_FALSE(error);
+    });
+}
+
+TEST_CASE("Empty callback input stays exhausted", "[callback][resume]") {
+    auto format = callback_format(GENERATE(false, true));
+    const std::string input = GENERATE(std::string(), std::string("id,note\n"));
+    csv_test::bound_reads::for_bound_sources(input, format, [](CSVReader& reader, CSVError& error) {
+        REQUIRE_FALSE(reader.for_each_row([](CSVRowView) { FAIL("Unexpected data row"); }));
+        REQUIRE_FALSE(reader.try_has_next_row(error));
+        REQUIRE_FALSE(error);
+        CHECK(reader.empty());
+    });
+}
+
+TEST_CASE("Callback failures remain observable by later reads", "[callback][resume]") {
+    auto format = callback_format(GENERATE(false, true));
+    csv_test::bound_reads::for_bound_sources("id\n1\n2\n", format, [](CSVReader& reader, CSVError& error) {
+        SECTION("application error") {
+            auto result = reader.for_each_row([](CSVRowView) {
+                return CSVError(CSVErrorCode::InvalidArgument, "stopped");
+            });
+            REQUIRE(result.code == CSVErrorCode::InvalidArgument);
+            CHECK(reader.for_each_row([](CSVRowView) {}).context == "stopped");
+        }
+#if CSV_EXCEPTIONS_ENABLED
+        SECTION("user exception") {
+            struct Stop {};
+            REQUIRE_THROWS_AS(reader.for_each_row([](CSVRowView) { throw Stop{}; }), Stop);
+        }
+#endif
+        CSVRow row;
+        REQUIRE_FALSE(reader.try_read_row(row, error));
+        CHECK(error);
+        CHECK(reader.n_rows() == 1);
+    });
+}
+
+#if CSV_ENABLE_THREADS
+TEST_CASE("A stop preserves the unread packed fallback batch", "[callback][resume]") {
+    auto format = callback_format(true);
+    CSVError setup;
+    // An exhausted preview exercises the large-budget dispatch without
+    // asking a stream to allocate a two-gigabyte input window.
+    REQUIRE(format.try_chunk_size(size_t(1) << 31, setup));
+    csv_test::bound_reads::for_bound_sources("id\n1\n2\n3\n4\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            REQUIRE(reader.parse_worker_count() > 1);
+            REQUIRE_FALSE(reader.for_each_row([](CSVRowView row) { return row[0] != "2"; }));
+            REQUIRE(reader.n_rows() == 2);
+            std::vector<CSVRow> rows;
+            REQUIRE(reader.try_read_chunk(rows, 1, error));
+            REQUIRE(rows.size() == 1);
+            CHECK(rows[0].try_field(0, error).get_sv() == "3");
+            REQUIRE_FALSE(reader.for_each_row([](CSVRowView row) { CHECK(row[0] == "4"); }));
+            CHECK(reader.n_rows() == 4);
+        });
+}
+#endif

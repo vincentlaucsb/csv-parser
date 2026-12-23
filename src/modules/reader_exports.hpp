@@ -10,8 +10,6 @@ export namespace csv {
     using csv::CSVReader;
     using csv::CSVRow;
     using csv::CSVRowView;
-    using csv::CSVRowAction;
-    using csv::for_each_row;
     using csv::DataType;
     using csv::VariableColumnPolicy;
     using csv::column;

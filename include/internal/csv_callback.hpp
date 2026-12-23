@@ -6,19 +6,31 @@
 #include "parser/callback_batch.hpp"
 
 namespace csv {
-    /** Return Stop from a row callback to finish successfully. */
-    enum class CSVRowAction { Continue, Stop };
-
     namespace internals {
+        template<class T>
+        struct is_row_callback_result : std::integral_constant<bool,
+            std::is_same<T, void>::value || std::is_same<T, bool>::value ||
+            std::is_same<T, CSVError>::value> {};
+
         template<class Callback>
         class RowVisitor {
-            using Result = decltype(std::declval<Callback&>()(std::declval<CSVRowView>()));
+            using Result = decltype(std::declval<Callback&>()(std::declval<CSVRowView&>()));
             using Unconditional = typename std::is_void<Result>::type;
 
         public:
             RowVisitor(CSVReader& reader, Callback& callback) : reader_(reader), callback_(callback) {}
 
             CSVError run() {
+                static_assert(is_row_callback_result<Result>::value,
+                    "CSVReader::for_each_row callback must return void, bool or CSVError");
+                if (reader_.error_) return reader_.error_;
+                // Lookahead or an earlier read may have filled the packed
+                // queue. A saved callback queue already owns the next row.
+                if (reader_.active_plan_ || !reader_.active_queue_) {
+                    CSVRow row;
+                    while (!done_ && reader_.read_buffered_row(row)) visit_packed(row);
+                    if (done_ || reader_.error_) return reader_.error_;
+                }
                 auto& source = *reader_.parser;
                 if (source.parse_worker_count() > 1) {
 #if CSV_ENABLE_THREADS
@@ -35,10 +47,11 @@ namespace csv {
                         CSVScanner<DirectOutput> scanner(flags, whitespace);
                         return scan(scanner, bytes, offset, exhausted, Unconditional{});
                     };
-                    while (!done_ && !source.eof() && !source.error()) source.next_direct(parse);
-                    if (!done_ && source.error()) return source.error();
+                    while (!done_ && !source.eof() && !source.error())
+                        source.next_direct(parse, !Unconditional::value);
+                    if (!done_ && source.error()) reader_.error_ = source.error();
                 }
-                return std::move(reader_.error_);
+                return reader_.error_;
             }
 
         private:
@@ -56,6 +69,9 @@ namespace csv {
                 Join join{scheduler};
                 parser::CallbackQueue* active = &front;
                 parser::CallbackQueue* spare = &back;
+                // A stopped demand-driven scan may have left an exception
+                // behind its last validated batch. Check before run clears it.
+                scheduler.rethrow_exception_if_any();
                 if (!reader_.source_can_read_more()) return;
                 scheduler.run([this, active] { produce_borrowed(*active); });
                 for (;;) {
@@ -78,10 +94,11 @@ namespace csv {
             }
 
             void consume_borrowed(parser::CallbackQueue& queue) {
-                auto batch = queue.pop_front();
+                auto batch = queue.take();
                 const char* bases[] = {batch.input.data(), batch.decoded.get()};
-                for (size_t i = batch.first; i < batch.rows.size() && !done_; ++i) {
+                for (size_t i = batch.first; i < batch.rows.size(); ++i) {
                     const auto& row = batch.rows[i];
+                    ++reader_.physical_record_;
                     if (!reader_.matches_nonempty_width(row.width) &&
                         !reader_.accept_width(row.width, batch.input.substr(row.start, row.length))) {
                         if (reader_.error_) break;
@@ -90,6 +107,15 @@ namespace csv {
                     const auto* fields = row.width ? batch.fields.data() + row.first : nullptr;
                     invoke(CSVRowView(fields, bases, reader_.col_names.get(), row.width,
                         batch.base + row.start, row.length), Unconditional{});
+                    IF_CONSTEXPR (!Unconditional::value) {
+                        if (done_) {
+                            if (i + 1 < batch.rows.size()) {
+                                batch.first = i + 1;
+                                queue.partial = std::move(batch);
+                            }
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -104,18 +130,28 @@ namespace csv {
             }
 
             void visit_borrowed() {
-                parser::CallbackQueue queue;
-                if (Unconditional::value && reader_.parser->callback_prefetch_eligible()) {
-                    parser::CallbackQueue next;
-                    pipeline(queue, next);
-                    return;
+                using Queue = parser::CallbackQueue;
+                auto& saved = reader_.active_queue_;
+                if (!saved) {
+                    saved = std::make_shared<Queue>();
+                    reader_.next_offset_ = Queue::next_offset;
                 }
-                Join join{reader_.read_scheduler_};
-                const auto request = [this, &queue] { produce_borrowed(queue); };
-                while (!done_ && !reader_.error_) {
-                    if (!queue.empty()) consume_borrowed(queue);
-                    else if (!reader_.request_rows(queue, request)) break;
+                auto& queue = *static_cast<Queue*>(saved.get());
+                // A previous stoppable traversal joined its worker before
+                // returning. Drain that window even if the driver is at EOF.
+                while (queue.has_rows() && !done_ && !reader_.error_) consume_borrowed(queue);
+                if (!done_ && !reader_.error_) {
+                    if (Unconditional::value && reader_.parser->callback_prefetch_eligible()) {
+                        Queue next;
+                        pipeline(queue, next);
+                    } else {
+                        Join join{reader_.read_scheduler_};
+                        const auto request = [this, &queue] { produce_borrowed(queue); };
+                        while (!done_ && !reader_.error_ && reader_.ensure_queued_rows(queue, request))
+                            consume_borrowed(queue);
+                    }
                 }
+                if (reader_.error_ || !queue.has_rows()) saved.reset();
             }
 #endif
 
@@ -125,22 +161,31 @@ namespace csv {
                 while (!done_ && reader_.check_for_rows()) {
                     reader_.drain_reader_batch(*reader_.records, (std::numeric_limits<size_t>::max)(),
                         [](size_t) {}, [this](const CSVRow& row) {
-                            if (reader_.accept_ordinary_row(row))
-                                invoke(CSVRowView(nullptr, &row, reader_.col_names.get(), row.size(),
-                                    row.byte_offset(), row.raw_length()), Unconditional{});
+                            if (reader_.accept_ordinary_row(row)) visit_packed(row);
                             return !done_ && !reader_.error_;
                         });
                     // Release the borrowed records before the next detach.
                     // Replacing a populated batch under the queue lock would
                     // destroy all its shared references on the producer's path.
-                    reader_.records->local().clear();
+                    if (reader_.records->local().empty()) reader_.records->local().clear();
                 }
             }
 
-            CSV_FORCE_INLINE void invoke(CSVRowView row, std::true_type) { callback_(row); }
-            CSV_FORCE_INLINE void invoke(CSVRowView row, std::false_type) { handle(callback_(row)); }
+            CSV_FORCE_INLINE void visit_packed(const CSVRow& row) {
+                invoke(CSVRowView(nullptr, &row, reader_.col_names.get(), row.size(),
+                    row.byte_offset(), row.raw_length()), Unconditional{});
+            }
 
-            void handle(CSVRowAction action) { done_ = action == CSVRowAction::Stop; }
+            CSV_FORCE_INLINE void invoke(CSVRowView row, std::true_type) {
+                ++reader_._n_rows;
+                callback_(row);
+            }
+            CSV_FORCE_INLINE void invoke(CSVRowView row, std::false_type) {
+                ++reader_._n_rows;
+                handle(callback_(row));
+            }
+
+            void handle(bool more) { done_ = !more; }
             void handle(CSVError error) {
                 if (error) {
                     reader_.error_ = std::move(error);
@@ -207,6 +252,7 @@ namespace csv {
                     sink->used_ = 0;
                     auto& reader = sink->reader_;
                     if (sink->done_) return;
+                    ++reader.physical_record_;
                     if (!reader.matches_nonempty_width(width) &&
                         !reader.accept_width(width, bytes.substr(start, end - start))) {
                         sink->done_ = static_cast<bool>(reader.error_);
@@ -238,7 +284,8 @@ namespace csv {
                     if (!next.complete_prefix_length) break;
                     result.complete_prefix_length += next.complete_prefix_length;
                 }
-                if (exhausted) result.complete_prefix_length = bytes.size();
+                // A stop in the final window still leaves unread records.
+                if (exhausted && !done_) result.complete_prefix_length = bytes.size();
                 return result;
             }
 
@@ -256,36 +303,14 @@ namespace csv {
         };
     }
 
-    /** Visit data rows in order on the calling thread. The source may be
-     *  a filename or an input stream. Header, width and parallel parsing
-     *  settings follow CSVReader. Buffered reads may advance a stream
-     *  beyond the last delivered row.
-     *
-     *  The callback takes a CSVRowView and returns void, CSVRowAction or
-     *  CSVError. A stop or error prevents any further calls. All borrowed
-     *  text expires on return from the callback.
-     *
-     *  @return An empty error on completion or intentional stop. Otherwise
-     *  returns the first operational or callback error. Exceptions thrown
-     *  by the callback propagate to the caller.
-     */
-    template<class Source, class Callback>
-#ifdef CSV_HAS_CXX17
-    [[nodiscard]]
-#endif
-    CSVError for_each_row(Source&& source, const CSVFormat& format, Callback&& callback) {
-        CSVError error;
-        auto reader = CSVReader::try_open(std::forward<Source>(source), error, format);
-        if (!reader) return error;
-        return internals::RowVisitor<Callback>(*reader, callback).run();
-    }
-
-    /** Visit borrowed rows with the same format detection as CSVReader. */
-    template<class Source, class Callback>
-#ifdef CSV_HAS_CXX17
-    [[nodiscard]]
-#endif
-    CSVError for_each_row(Source&& source, Callback&& callback) {
-        return for_each_row(std::forward<Source>(source), CSVFormat::guess_csv(), std::forward<Callback>(callback));
+    template<class Callback>
+    CSVError CSVReader::for_each_row(Callback&& callback) {
+        CSV_TRY {
+            return internals::RowVisitor<Callback>(*this, callback).run();
+        }
+        CSV_CATCH((...), {
+            internals::fail_static(error_, CSVErrorCode::ReadFailed, "Row traversal interrupted by exception.");
+            throw;
+        })
     }
 }

@@ -102,7 +102,7 @@ was removed. Use `raw_length()` for the original byte count and
 
 ### Visiting borrowed rows
 
-Use `for_each_row` to inspect decoded text in source order. This example
+Use `CSVReader::for_each_row` to inspect decoded text in source order. This example
 counts empty fields without keeping any rows.
 
 ```cpp
@@ -110,7 +110,8 @@ counts empty fields without keeping any rows.
 
 int main() {
     std::size_t empty = 0;
-    auto error = csv::for_each_row("trades.csv", [&](csv::CSVRowView row) {
+    csv::CSVReader reader("trades.csv");
+    auto error = reader.for_each_row([&](csv::CSVRowView row) {
         for (auto field : row) empty += field.empty();
     });
     return error ? 1 : 0;
@@ -120,7 +121,12 @@ int main() {
 The view and all borrowed text expire when the callback returns. Copy text
 you need later into a `std::string`. Check `row.size()` before indexing or
 use `row.try_field(index, error)`. The callback always runs on the calling
-thread, even with parallel parsing. See [callback controls and error handling](https://vincentlaucsb.github.io/csv-parser/reading_apis.html#row_callbacks).
+thread, even with parallel parsing. Return `false` to stop successfully.
+The next read on the same reader starts after the row you just visited.
+For a full scan, prefer a `void` callback. Returning `bool` or `CSVError`
+limits serial batching and disables parallel window prefetching, even
+when the callback always continues.
+See [callback controls and error handling](https://vincentlaucsb.github.io/csv-parser/reading_apis.html#row_callbacks).
 
 ### Reading into local variables
 

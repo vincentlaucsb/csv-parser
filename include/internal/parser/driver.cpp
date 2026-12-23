@@ -218,10 +218,10 @@ namespace csv {
             return false;
         }
 
-        void CSVParserDriverBase::next_direct(const ParseDirectWindow& parse) {
+        void CSVParserDriverBase::next_direct(const ParseDirectWindow& parse, bool retain_suffix) {
             read_window(format.format.get_chunk_size(), [&](const CSVSourceWindow& window, size_t) {
                 return parse_orchestrator_->parse_direct(window, parse, error_);
-            }, false);
+            }, retain_suffix);
         }
 
         bool CSVParserDriverBase::next_bound(size_t bytes, BoundRowSink& sink) {

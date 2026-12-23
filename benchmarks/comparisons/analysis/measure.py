@@ -59,7 +59,7 @@ def run(exe, engine, task, path, expected):
     if lines != expected:
         raise ValueError(f"{engine} {task} disagrees with the reference")
     seconds, chunks = timing.split("\t")
-    if (int(chunks) > 0) != (engine in ("cpp4", "cpp12")):
+    if (int(chunks) > 0) != (engine in ("cpp4", "cpp12", "callback4", "callback12")):
         raise ValueError(f"Unexpected speculation for {engine}")
     return {"engine": engine, "seconds": float(seconds), "chunks": int(chunks)}
 

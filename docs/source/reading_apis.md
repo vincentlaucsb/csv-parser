@@ -32,10 +32,9 @@ were within 2.4% of each other by paired median throughput.
 
 @section row_callbacks Borrowed row callbacks
 
-Use `csv::for_each_row` with a filename or input stream. Passing a
-`CSVFormat` is optional. The default detects the delimiter and header as
-`CSVReader` does. The example reads an ID and name, then saves the first
-name matching ID 2.
+Call `CSVReader::for_each_row` on an open reader. Use the usual
+constructor or `CSVReader::try_open` for a file or stream. The example
+saves the first name matching ID 2.
 
 \snippet tests/test_row_callback.cpp row callback
 
@@ -45,16 +44,48 @@ The callback receives decoded text in input order on the calling thread.
 returns false if the index is missing or conversion fails. Copy any text
 you want to keep. Copies of the view still expire when the callback returns.
 
-A callback returning `void` visits all accepted rows. Return `CSVRowAction`
-to stop early, or return `CSVError` to report an application failure.
-The traversal returns an empty `CSVError` on completion or intentional
-stop. Check the result in both compiler exception modes. Exceptions thrown
-by your callback propagate. No earlier callbacks are rolled back.
+The callback must return exactly one of these types.
+
+| Return type | Continue | Finish |
+|---|---|---|
+| `void` | Every accepted row | End of input |
+| `bool` | `true` | `false` stops successfully |
+| `CSVError` | Empty error | Populated error stops and propagates |
+
+Traversal returns an empty `CSVError` at EOF or after a successful stop.
+Check the result in both compiler exception modes. A callback exception
+propagates unchanged. Errors and exceptions are terminal for the reader.
+Do not read from, move or destroy the same reader inside a callback.
+
+The delivered row counts toward `n_rows()` even when it stops traversal.
+After a successful stop, call `for_each_row` again, read a row or chunk,
+or use a column binding. All start with the next unread record. Pending
+rows from earlier lookahead or reads are visited first.
 
 `CSVFormat::threading(false)` selects synchronous parsing. With multiple
 parser workers the callback sees only validated rows, in source order.
-A stream may have been read ahead when traversal stops. Use `CSVReader`
-when you need to resume reading the remaining rows.
+A stream may have been read ahead when traversal stops. Continue through
+the same reader so buffered bytes remain available on non-seekable input.
+
+### Choosing a callback return type
+
+Use `void` when every row should be visited. It allows the serial reader
+to process a whole window with the SIMD block parser on eligible input.
+Parallel file reads can prefetch one more window during delivery.
+
+A `bool` or `CSVError` callback can stop at any row. Even if it always
+continues, serial parsing checks one record at a time, and parallel reads
+request windows on demand. Parallel workers can still scan whole blocks.
+A stop waits for work already in flight. The reader can retain a window
+and decoded batches until you resume or destroy it. Switching to ordinary
+or typed reads can require parsing the unread part of that window again.
+
+Immediate processing can still save work compared with owning each row.
+For example, in a beta benchmark on five million quoted rows with twelve
+workers, stopping every 100 rows and immediately resuming reached
+1,030 MB/s. Owning rows reached 951 MB/s and uninterrupted `void` callbacks
+reached 1,360 MB/s. These desktop results include full decoded profiling.
+Measure your own stop interval and worker count on representative data.
 
 The comparisons below measure the original three read APIs.
 

@@ -25,18 +25,36 @@ int main(int argc, char** argv) {
     auto consume = [&](csv::CSVRowView row) { profile(row); };
     const auto start = std::chrono::steady_clock::now();
     csv::CSVError error;
-    if (mode == "callback") {
-        error = csv::for_each_row(argv[3], format, consume);
-    } else {
+    {
         auto reader = csv::CSVReader::try_open(argv[3], error, format);
         if (!reader || reader->parse_worker_count() != workers) return 1;
         if (mode == "reader") {
             csv::CSVRow row;
             while (reader->try_read_row(row, error)) profile(row.to_sv_range());
-        } else if (mode == "probe") {
-            // Diagnostic run only. Observe the same visitor's actual chunks.
-            error = csv::internals::RowVisitor<decltype(consume)>(*reader, consume).run();
+        } else if (mode == "callback") {
+            error = reader->for_each_row(consume);
+        } else if (mode == "bool") {
+            error = reader->for_each_row([&](csv::CSVRowView row) {
+                profile(row);
+                return true;
+            });
+        } else if (mode == "error") {
+            error = reader->for_each_row([&](csv::CSVRowView row) {
+                profile(row);
+                return csv::CSVError{};
+            });
+        } else if (mode == "stop100" || mode == "stop10000") {
+            const size_t interval = mode == "stop100" ? 100 : 10000;
+            size_t left;
+            do {
+                left = interval;
+                error = reader->for_each_row([&](csv::CSVRowView row) {
+                    profile(row);
+                    return --left != 0;
+                });
+            } while (!error && !left);
         } else return 2;
+        if (reader->n_rows() != result.rows) return 1;
         result.chunks = reader->speculative_diagnostics().chunks;
     }
     const auto elapsed = std::chrono::steady_clock::now() - start;

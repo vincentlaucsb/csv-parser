@@ -37,9 +37,9 @@ def sample(exe, mode, workers, path, expected):
     if lines != expected:
         raise ValueError('Decoded profile mismatch')
     seconds, chunks = timing.split()
-    if mode != 'callback' and (int(chunks) > 0) != (workers > 1):
+    if (int(chunks) > 0) != (workers > 1):
         raise ValueError('Unexpected speculative chunk count')
-    return float(seconds), chunks if mode != 'callback' else ''
+    return float(seconds), chunks
 
 
 def measure(args):
@@ -58,7 +58,7 @@ def measure(args):
             _, expected = reference(path, 'quoted')
             for workers in [1, 4, 12]:
                 pin(args.cpu if workers == 1 else None)
-                order = ['reader', 'callback']
+                order = ['reader', args.mode]
                 times = {mode: [] for mode in order}
                 valid = True
                 for repeat in range(-1, args.rounds):
@@ -66,8 +66,7 @@ def measure(args):
                         rng.shuffle(order)
                     elif repeat > 0:
                         order.reverse()
-                    modes = ['probe'] + order if repeat < 0 else order
-                    for position, mode in enumerate(modes):
+                    for position, mode in enumerate(order):
                         try:
                             seconds, chunks = sample(args.exe, mode, workers, path, expected['profile'])
                             if repeat >= 0:
@@ -80,7 +79,7 @@ def measure(args):
                         output.flush()
                 if valid:
                     rates = [median(size / t / 1e6 for t in times[mode]) for mode in times]
-                    gains = [100 * (a / b - 1) for a, b in zip(times['reader'], times['callback'])]
+                    gains = [100 * (a / b - 1) for a, b in zip(times['reader'], times[args.mode])]
                     print(f'{fixture} {workers}: {rates[0]:.1f} -> {rates[1]:.1f} MB/s '
                           f'{median(gains):+.1f}% [{min(gains):+.1f}, {max(gains):+.1f}]', flush=True)
     return failed
@@ -92,5 +91,7 @@ if __name__ == '__main__':
     parser.add_argument('data', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--cpu', type=int, default=6)
+    parser.add_argument('--mode', default='callback',
+                        choices=['callback', 'bool', 'error', 'stop100', 'stop10000'])
     parser.add_argument('--rounds', type=int, default=8)
     sys.exit(measure(parser.parse_args()))

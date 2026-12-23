@@ -64,12 +64,12 @@ uses transparent lookup to copy a text key only on insertion. All readers
 pass decoded numeric text through the same `std::from_chars` call and
 require complete consumption.
 
-**Adapters.** The csv-parser profile uses `for_each_row` with an ordered
+**Adapters.** The csv-parser profile uses `CSVReader::for_each_row` with an ordered
 callback. The results also record `CSVRow::to_sv_range()` as a control.
 Frequencies bind two string views. Each mode uses a comma delimiter,
 header row zero and quoted fields. One worker runs synchronously.
-Only the reader and bound adapters expose speculative chunk counts.
-A zero in the callback or Arrow metadata means unavailable.
+The reader, binding and member callback adapters report speculative
+chunk counts. Older callback results and Arrow report zero when unavailable.
 
 Apache Arrow C++ uses its native TableReader. For profiling, generated
 column names let us request text for every column of both fixtures

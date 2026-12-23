@@ -71,10 +71,12 @@ namespace {
         csv::CSVFormat format;
         format.delimiter(',').header_row(0).variable_columns(csv::VariableColumnPolicy::THROW)
             .threading(workers > 1).speculative_parallel_threads(workers).speculative_parallel_min_bytes(0);
+        csv::CSVReader reader(path, format);
+        if (reader.parse_worker_count() != workers) throw std::runtime_error("Unexpected worker count");
         if (callback) {
             if (result.first) throw std::invalid_argument("Callback benchmark requires profile");
             std::vector<Cell> fields;
-            const auto error = csv::for_each_row(path, format, [&](csv::CSVRowView row) {
+            const auto error = reader.for_each_row([&](csv::CSVRowView row) {
                 if (fields.empty()) {
                     result.columns.resize(row.size());
                     fields.resize(row.size());
@@ -84,11 +86,7 @@ namespace {
                 result.add(fields.data(), fields.size());
             });
             if (error) throw std::runtime_error("CSV callback failed");
-            return;
-        }
-        csv::CSVReader reader(path, format);
-        if (reader.parse_worker_count() != workers) throw std::runtime_error("Unexpected worker count");
-        if (result.first) {
+        } else if (result.first) {
             csv::string_view a, b;
             auto binding = reader.bind_columns(csv::column(result.first, a), csv::column(result.second, b));
             while (reader.read_row(binding)) {

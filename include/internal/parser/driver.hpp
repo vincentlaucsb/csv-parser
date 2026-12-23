@@ -277,7 +277,7 @@ namespace csv {
                 parse_orchestrator_->set_output(queue.local());
             }
 
-            void next_direct(const ParseDirectWindow& parse);
+            void next_direct(const ParseDirectWindow& parse, bool retain_suffix);
             void next_header(size_t bytes, size_t limit);
             CSVRow pop_header_row();
             size_t record_capacity_hint(size_t record_size, bool native) const;

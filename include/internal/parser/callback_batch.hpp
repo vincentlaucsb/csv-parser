@@ -32,7 +32,25 @@ namespace csv {
 
         struct CallbackQueue : ThreadSafeDeque<CallbackBatch> {
             CallbackQueue() : ThreadSafeDeque<CallbackBatch>(1) {}
-            bool has_rows() const { return !empty(); }
+            // Only the caller accesses the partially delivered batch.
+            // Producers keep appending validated batches to the FIFO.
+            CallbackBatch partial;
+            bool has_rows() const { return partial.first < partial.rows.size() || !empty(); }
+
+            CallbackBatch take() {
+                if (partial.first >= partial.rows.size()) return pop_front();
+                CallbackBatch batch;
+                std::swap(batch, partial);
+                return batch;
+            }
+
+            static bool next_offset(void* ptr, size_t& offset) {
+                auto& queue = *static_cast<CallbackQueue*>(ptr);
+                if (!queue.has_rows()) return false;
+                const auto batch = queue.take();
+                offset = batch.base + batch.rows[batch.first].start;
+                return true;
+            }
         };
 
         inline void csv_append_rows(CallbackQueue& queue, CallbackBatch&& batch) {

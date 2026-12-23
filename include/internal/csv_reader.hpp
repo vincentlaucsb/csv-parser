@@ -41,10 +41,10 @@ namespace csv {
      *  - By default, rows that are too short or too long are dropped
      *  - Custom behavior can be defined by overriding bad_row_handler in a subclass
      *
-     *  **Streaming semantics:** CSVReader is a single-pass streaming reader. Every read
-     *  operation — read_row(), read_chunk(), and the iterator interface — pulls rows
-     *  permanently from the internal queue. Rows consumed by one interface are not
-     *  visible to another. has_next_row()/try_has_next_row() can check for a
+     *  **Streaming semantics:** CSVReader is a single-pass streaming reader.
+     *  read_row(), read_chunk(), for_each_row() and iteration share one cursor.
+     *  Each operation consumes the rows it delivers. The next operation starts
+     *  at the next unread record. has_next_row()/try_has_next_row() can check for a
      *  logical next row without consuming it, but there is no rewind or seek.
      *
     *  **Ownership and sharing:** CSVReader is non-copyable and move-enabled. It manages
@@ -721,6 +721,28 @@ namespace csv {
         }
         ///@}
 
+        /** Visit remaining data rows in order on the calling thread.
+         *
+         *  The callback receives a CSVRowView. All borrowed text expires
+         *  when it returns. Return void to visit every row, bool to
+         *  continue (true) or stop successfully (false), or CSVError to
+         *  continue on success and stop on error. A successful stop consumes
+         *  the delivered row. The next read starts at the following record.
+         *
+         *  Prefer void for a full scan. Stoppable callbacks use bounded
+         *  serial reads and disable parallel window prefetching even when
+         *  they always continue. A stop may wait for in-flight workers.
+         *
+         *  Do not read from, move or destroy this reader inside a callback.
+         *  Callback exceptions propagate unchanged. Errors and exceptions
+         *  end traversal and leave the reader in a failed state.
+         *
+         *  @return An empty error on completion or intentional stop, or
+         *          the first reader or callback error.
+         */
+        template<class Callback>
+        CSVError for_each_row(Callback&& callback);
+
         /** @name CSV Metadata: Attributes */
         ///@{
         /** Whether no data rows have been successfully returned yet.
@@ -799,10 +821,12 @@ namespace csv {
     private:
         CSVReader() = default;
         CSVError error_;
-        // A binding determines T at runtime. Only a change of read mode needs
-        // type erasure; producing and consuming records both use ReaderQueue<T>.
+        // Binding plans determine the staged record type at runtime. The
+        // reader needs type erasure only when changing consumption modes.
         std::shared_ptr<const void> active_plan_;
-        // A queue is installed with the plan only for background bound reads.
+        // With a plan this holds staged bound records. Without a plan it
+        // holds unread callback batches after a successful stop. Both
+        // provide the next resident offset when changing read modes.
         std::shared_ptr<void> active_queue_;
         bool (*next_offset_)(void*, size_t&) = nullptr;
         size_t physical_record_ = 0;
@@ -945,13 +969,13 @@ namespace csv {
         CSV_FORCE_INLINE bool matches_nonempty_width(size_t width) const noexcept {
             return width == n_cols && width != 0;
         }
-        void finish_bound_read();
-        bool read_buffered_row_for_binding(CSVRow& row);
+        void finish_special_read();
+        bool read_buffered_row(CSVRow& row);
 
         template<class Binding, class Publish>
         bool read_buffered_binding(Binding& binding, const Publish& publish) {
             CSVRow row;
-            if (!read_buffered_row_for_binding(row) ||
+            if (!read_buffered_row(row) ||
                 !binding.convert_ordinary(physical_record_, row, error_, publish)) return false;
             ++_n_rows;
             return true;
