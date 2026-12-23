@@ -1,13 +1,17 @@
 # Ordered row callbacks in v5.11.0-beta
 
-Compare the public `for_each_row` and `CSVReader::try_read_row` APIs
+Compare the public `CSVReader::for_each_row` and `CSVReader::try_read_row` APIs
 on the same build. Both feed eight decoded fields to the repository's
 [profile aggregator](../../comparisons/analysis/analysis.cpp).
 A single consumer runs on the calling thread. This measures file open,
 header handling, parsing, aggregation and teardown. It excludes startup,
 output formatting and verification.
 
-## Results
+See the [member traversal measurements](traversal/README.md) for the
+current API, including stop intervals and comparisons against the previous
+beta. The original measurements below predate compact parallel batches.
+
+## Original results
 
 Median decimal MB/s over eight paired rounds. Gain is the median of
 100 × (reader seconds / callback seconds − 1) within each round. The
@@ -27,7 +31,7 @@ include the order of each pair, fixture hashes and speculative chunk counts.
 | Quoted 5M | 12 | 672.8 | 687.4 | +2.9% | −5.6 to +11.0 | 87 |
 
 Serial profiles improved consistently. Direct delivery skips packing
-and queuing data rows. Parallel reads still pack rows and validate
+and queuing data rows. Parallel reads in this earlier build packed rows and validated
 speculation. The callback borrows these rows in place and avoids a
 second descriptor array in the reader. All parallel ranges include
 losses. The small inputs offer too few chunks to saturate 12 workers.
@@ -55,12 +59,15 @@ Windows 11, Core i5-12400, MSVC 19.51 x64, C++20, Release, AVX2, threads
 enabled, bundled fast_float. Based on upstream 1ba67e8f. The runner uses
 a fresh process for each measurement, warms both modes and shuffles
 the order then reverses it in the next round. Serial runs use logical
-processor 6. Parallel runs use the original affinity. A separate untimed
-probe opens a reader and runs the same internal visitor to verify
-speculation. The public function exposes no diagnostic counters.
+processor 6. Parallel runs use the original affinity. Both adapters now
+check the speculative chunk count after traversal.
 
 From x64 Developer PowerShell at the repository root with Python 3.11+
 and Ninja, run the following commands. Use a fresh output CSV each time.
+The default `callback` mode visits all rows with a void callback. Pass
+`--mode bool` or `--mode error` for always-continuing stoppable callbacks.
+`--mode stop100` and `--mode stop10000` resume the same reader after each
+group of 100 or 10,000 accepted records.
 
 ```powershell
 $b = 'benchmarks/internal/row_callback'
