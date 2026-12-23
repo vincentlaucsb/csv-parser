@@ -849,7 +849,7 @@ namespace csv {
 
             bool read(CSVReader& reader, void* destination, CSVError& error) override {
                 return reader.try_read_binding(binding_, error,
-                    [this, &reader, destination](typename CSVBinding<T...>::Record& row) {
+                    [&, destination](typename CSVBinding<T...>::Record& row) {
                         std::shared_ptr<void>* published = nullptr;
                         constexpr size_t views = CSVBinding<T...>::view_count;
                         IF_CONSTEXPR (views != 0) {
