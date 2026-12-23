@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <memory>
 #include <string_view>
 #include <tuple>
@@ -175,17 +176,24 @@ namespace csv {
             return CSVConversionError::None;
         }
 
+        // Shared by the string fields of one complete-record attempt.
+        // Neither the scalar callbacks nor numeric records need this state.
+        struct BoundStringScan {
+            const SentinelVecs& sentinels;
+            const ParseFlagMap& flags;
+            csv::string_view bytes;
+            StructuralMasks masks;
+        };
+
         // Parse into staging storage. A prefix becomes a field only once
         // the caller has checked its delimiter or record terminator.
         struct BoundCursor {
             const char* pos;
             const char* end;
-            // Only a complete record has a delimiter and string scanner.
-            // The field path always leaves strings to the CSV scanner.
-            const SentinelVecs* sentinels;
+            BoundStringScan* strings;
 
-            CSV_FORCE_INLINE bool delimiter() {
-                return pos != end && *pos++ == sentinels->v_delim[0];
+            CSV_FORCE_INLINE bool delimiter(char expected) {
+                return pos != end && *pos++ == expected;
             }
 
             template<class T>
@@ -223,22 +231,66 @@ namespace csv {
                     assign_scalar(parsed, value) == CSVConversionError::None;
             }
 
-            CSV_FORCE_INLINE bool read(csv::string_view& value) {
-                if (!sentinels) return false;
+            static std::string* storage(std::string& value) { return &value; }
+            static std::string* storage(csv::string_view&) { return nullptr; }
+
+            template<class String>
+            bool read_quoted(String& value) {
+                const char marker = *pos++;
                 const char* start = pos;
-                pos += find_next_non_special(csv::string_view(pos, end - pos), 0, *sentinels);
-                while (pos != end && *pos != sentinels->v_delim[0] && *pos != sentinels->v_quote[0] &&
-                    *pos != '\r' && *pos != '\n') ++pos;
-                value = csv::string_view(start, pos - start);
+                auto* owned = storage(value);
+                size_t pairs = 0;
+                while (pos != end) {
+                    const auto quote = static_cast<const char*>(std::memchr(pos, marker, end - pos));
+                    if (!quote || quote + 1 == end) return false;
+                    const auto action = quote_action(strings->flags[quote[1] + CHAR_OFFSET]);
+                    if (action == QuoteAction::Doubled) {
+                        // Escaped views need the scanner's retained quote arena.
+                        if (!owned) return false;
+                        ++pairs;
+                        pos = quote + 2;
+                        continue;
+                    }
+                    // Keep permissive literal quotes and ambiguous input
+                    // on the scanner path, starting at the original record.
+                    if (action != QuoteAction::Close) return false;
+                    pos = quote + 1;
+                    const csv::string_view field(start, quote - start);
+                    if (pairs) {
+                        // Each accepted pair loses exactly one byte. Sizing
+                        // for the raw span can force a short string to allocate.
+                        owned->resize(field.size() - pairs);
+                        compact_doubled_quotes(field, &(*owned)[0], strings->flags);
+                    } else {
+                        stage_bound_value(field, value);
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            template<class String>
+            CSV_FORCE_INLINE bool read_string(String& value) {
+                if (!strings) return false;
+                const auto& flags = strings->flags;
+                if (pos != end && flags[*pos + CHAR_OFFSET] == ParseFlags::QUOTE)
+                    return read_quoted(value);
+
+                const char* start = pos;
+#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+                // Numeric and quoted fields can skip past the cached
+                // block. Always resume relative to this record's base.
+                const auto base = strings->bytes.data();
+                pos = base + find_next_non_special(strings->bytes, pos - base,
+                    strings->sentinels, false, strings->masks);
+#endif
+                while (pos != end && flags[*pos + CHAR_OFFSET] == ParseFlags::NOT_SPECIAL) ++pos;
+                stage_bound_value(csv::string_view(start, pos - start), value);
                 return true;
             }
 
-            CSV_FORCE_INLINE bool read(std::string& value) {
-                csv::string_view text;
-                if (!read(text)) return false;
-                stage_bound_value(text, value);
-                return true;
-            }
+            CSV_FORCE_INLINE bool read(csv::string_view& value) { return read_string(value); }
+            CSV_FORCE_INLINE bool read(std::string& value) { return read_string(value); }
         };
 
         template<class T>
@@ -260,12 +312,13 @@ namespace csv {
             return record->*member;
         }
 
-        constexpr size_t bound_view_count(std::tuple<>*) { return 0; }
+        template<class Value>
+        constexpr size_t bound_type_count(std::tuple<>*) { return 0; }
 
-        template<class First, class... Rest>
-        constexpr size_t bound_view_count(std::tuple<First, Rest...>*) {
-            return std::is_same<First, csv::string_view>::value +
-                bound_view_count(static_cast<std::tuple<Rest...>*>(nullptr));
+        template<class Value, class First, class... Rest>
+        constexpr size_t bound_type_count(std::tuple<First, Rest...>*) {
+            return std::is_same<First, Value>::value +
+                bound_type_count<Value>(static_cast<std::tuple<Rest...>*>(nullptr));
         }
 
         inline bool fail_bound_read(CSVError& error, CSVErrorCode code,
@@ -320,7 +373,8 @@ namespace csv {
     private:
         friend class CSVReader;
 
-        static constexpr size_t view_count = internals::bound_view_count(static_cast<std::tuple<T...>*>(nullptr));
+        static constexpr size_t view_count =
+            internals::bound_type_count<csv::string_view>(static_cast<std::tuple<T...>*>(nullptr));
 
         struct Record : internals::BoundViewOwner<(view_count != 0)> {
             std::tuple<T...> values{};
@@ -366,18 +420,18 @@ namespace csv {
 
             template<size_t I>
             static const char* read_value(void* record, const char* start, const char* end,
-                const internals::SentinelVecs* sentinels) {
-                internals::BoundCursor cursor{start, end, sentinels};
+                internals::BoundStringScan* strings) {
+                internals::BoundCursor cursor{start, end, strings};
                 auto& value = std::get<I>(static_cast<Record*>(record)->values);
                 return cursor.read(value) ? cursor.pos : nullptr;
             }
 
             // A one-to-one permutation can still consume the input in
             // physical order. Identity mappings inline each conversion.
-            CSV_FORCE_INLINE bool read_permuted(internals::BoundCursor& cursor, Record& row) const {
+            CSV_FORCE_INLINE bool read_permuted(internals::BoundCursor& cursor, char delimiter, Record& row) const {
                 for (size_t i = 0; i < sizeof...(T); ++i) {
-                    if (i && !cursor.delimiter()) return false;
-                    cursor.pos = readers[i](&row, cursor.pos, cursor.end, cursor.sentinels);
+                    if (i && !cursor.delimiter(delimiter)) return false;
+                    cursor.pos = readers[i](&row, cursor.pos, cursor.end, cursor.strings);
                     if (!cursor.pos) return false;
                 }
                 return true;
@@ -385,23 +439,37 @@ namespace csv {
 
             template<size_t I>
             static CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T), bool>::type
-            read_fields(internals::BoundCursor&, Record&) { return true; }
+            read_fields(internals::BoundCursor&, char, Record&) { return true; }
 
             template<size_t I>
             static CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T), bool>::type
-            read_fields(internals::BoundCursor& cursor, Record& row) {
+            read_fields(internals::BoundCursor& cursor, char delimiter, Record& row) {
                 IF_CONSTEXPR (I != 0) {
-                    if (!cursor.delimiter()) return false;
+                    if (!cursor.delimiter(delimiter)) return false;
                 }
-                return cursor.read(std::get<I>(row.values)) && read_fields<I + 1>(cursor, row);
+                return cursor.read(std::get<I>(row.values)) && read_fields<I + 1>(cursor, delimiter, row);
             }
 
             // A zero length leaves the entire record to the CSV scanner,
-            // including quotes, short windows and conversion diagnostics.
+            // including ambiguous quotes, short windows and conversion diagnostics.
             CSV_FORCE_INLINE size_t read_record(csv::string_view bytes,
-                const internals::SentinelVecs& sentinels, const std::shared_ptr<void>& owner, Record& row) const {
-                internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), &sentinels};
-                const bool parsed = ordered ? read_fields<0>(cursor, row) : read_permuted(cursor, row);
+                const internals::SentinelVecs& sentinels, const internals::ParseFlagMap& flags,
+                const std::shared_ptr<void>& owner, Record& row) const {
+                constexpr auto strings = view_count +
+                    internals::bound_type_count<std::string>(static_cast<std::tuple<T...>*>(nullptr));
+                const char delimiter = sentinels.v_delim[0];
+                IF_CONSTEXPR (strings != 0) {
+                    internals::BoundStringScan scan{sentinels, flags, bytes, {}};
+                    return scan_record(bytes, delimiter, owner, row, &scan);
+                }
+                return scan_record(bytes, delimiter, owner, row, nullptr);
+            }
+
+            CSV_FORCE_INLINE size_t scan_record(csv::string_view bytes, char delimiter,
+                const std::shared_ptr<void>& owner, Record& row, internals::BoundStringScan* strings) const {
+                internals::BoundCursor cursor{bytes.data(), bytes.data() + bytes.size(), strings};
+                const bool parsed = ordered ? read_fields<0>(cursor, delimiter, row) :
+                    read_permuted(cursor, delimiter, row);
                 if (!parsed || cursor.pos == cursor.end || cursor.pos == bytes.data()) return 0;
                 const size_t length = static_cast<size_t>(cursor.pos - bytes.data());
                 if (*cursor.pos == '\r') ++cursor.pos;

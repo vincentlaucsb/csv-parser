@@ -767,7 +767,7 @@ namespace {
 
         std::array<BoundRowSink::Read, 3> readers;
         static constexpr bool dense = false;
-        static size_t read_record(csv::string_view, const SentinelVecs&,
+        static size_t read_record(csv::string_view, const SentinelVecs&, const ParseFlagMap&,
             const std::shared_ptr<void>&, TypedTestRecord&) { return 0; }
 
         void begin(TypedTestRecord& row) const { row = TypedTestRecord(); }

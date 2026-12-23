@@ -272,7 +272,7 @@ namespace csv {
             void next_direct(const ParseDirectWindow& parse);
             void next_header(size_t bytes, size_t limit);
             CSVRow pop_header_row();
-            size_t record_capacity_hint(size_t record_size) const;
+            size_t record_capacity_hint(size_t record_size, bool native) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
 
             template<class Plan, class Record>
@@ -281,7 +281,7 @@ namespace csv {
                 if (refill_window_ || window_.offset == 0 || eof_ || error_) return false;
                 const auto* sentinels = this->scalar_sentinels();
                 if (!sentinels) return false;
-                const size_t consumed = plan.read_record(window_.bytes, *sentinels, window_.owner, row);
+                const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);
                 if (!consumed) return false;
                 consume_window(consumed, false);
                 return true;

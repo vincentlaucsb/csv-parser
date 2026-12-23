@@ -1006,7 +1006,7 @@ TEST_CASE("Vector capacity uses complete data records from the winning delimiter
     } else if (mode == "trimmed") {
         REQUIRE(format.try_trim({' '}, error));
     }
-    auto check = [&](CSVParserDriverBase& driver, size_t expected) {
+    auto check = [&](CSVParserDriverBase& driver, size_t bytes, size_t mean) {
         REQUIRE_FALSE(driver.error());
         REQUIRE(driver.get_resolved_format().format.get_header() == 2);
         RowCollection rows;
@@ -1017,7 +1017,11 @@ TEST_CASE("Vector capacity uses complete data records from the winning delimiter
             REQUIRE_FALSE(rows.empty());
             driver.pop_header_row();
         }
-        CHECK(driver.record_capacity_hint(sizeof(ChunkIdentity)) == expected);
+        const size_t expected = bytes / mean;
+        CHECK(driver.record_capacity_hint(sizeof(ChunkIdentity), true) == expected);
+        CHECK(driver.record_capacity_hint(2 * mean, true) == expected);
+        CHECK(driver.record_capacity_hint(2 * mean + 1, true) == bytes / (2 * mean + 1));
+        CHECK(driver.record_capacity_hint(2 * mean, false) == bytes / (2 * mean));
     };
 #if !defined(__EMSCRIPTEN__)
     SECTION("Memory-mapped file") {
@@ -1025,12 +1029,12 @@ TEST_CASE("Vector capacity uses complete data records from the winning delimiter
         REQUIRE(size > 0);
         MmapParser driver(filename, format);
         const size_t mean = mode == "guessed" ? 1040 : 1024;
-        check(driver, fits_preview ? 0 : (static_cast<size_t>(size) - header.size()) / mean);
+        check(driver, fits_preview ? 0 : static_cast<size_t>(size) - header.size(), mean);
     }
 #endif
     SECTION("File stream") {
         std::ifstream input(filename, std::ios::binary);
         StreamParser<std::ifstream> driver(input, format);
-        check(driver, 0);
+        check(driver, 0, 1024);
     }
 }

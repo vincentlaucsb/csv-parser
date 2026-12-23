@@ -32,7 +32,8 @@ namespace csv {
                 size_t offset = result.complete_prefix_length;
                 if (!offset || offset == bytes.size()) return result;
                 while (offset < bytes.size()) {
-                    const size_t consumed = plan_->read_record(bytes.substr(offset), *sentinels, source, row_);
+                    const size_t consumed = plan_->read_record(bytes.substr(offset), *sentinels,
+                        scanner_.parse_flags(), source, row_);
                     if (!consumed) break;
                     row_.source_offset = options.source_start + offset;
                     output.push_back(std::move(row_));
@@ -223,16 +224,23 @@ namespace csv {
             }
 
         private:
-            // Reserve once using the density already measured by the speculative prefix scan.
-            // A dense prefix can misrepresent the rest. Limit the hint to twice the input bytes.
+            // Use the existing prefix sample. Bound records include staging
+            // metadata and can exceed twice the input even for integers.
+            // Raise the cap only if the estimated rows fit within the space
+            // a vector growing from the old cap could use during one resize
+            // (two input sizes plus three for the replacement).
             static size_t estimated_rows(const SpeculativeParseChunk& chunk) noexcept {
                 const auto& sample = chunk.speculation;
                 const size_t rows = sample.assumed_start_state.quote_escape
                     ? sample.inside_scan.records_seen : sample.outside_scan.records_seen;
                 if (!rows || !sample.prefix_length) return 0;
                 const size_t bytes_per_row = std::max(size_t(1), sample.prefix_length / rows);
-                const size_t max_bytes = std::min(chunk.bytes.size(), (std::numeric_limits<size_t>::max)() / 2) * 2;
-                const size_t limit = max_bytes / sizeof(typename Payload::value_type);
+                using Row = typename Payload::value_type;
+                const bool fits = !std::is_same<Row, CSVRow>::value && bytes_per_row >= (sizeof(Row) + 4) / 5;
+                const size_t factor = fits ? 5 : 2;
+                const size_t max_bytes = std::min(chunk.bytes.size(),
+                    (std::numeric_limits<size_t>::max)() / factor) * factor;
+                const size_t limit = max_bytes / sizeof(Row);
                 const size_t estimate = std::min(limit, chunk.bytes.size() / bytes_per_row);
                 return estimate + std::min(estimate / 10, limit - estimate);
             }

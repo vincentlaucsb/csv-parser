@@ -188,43 +188,61 @@ namespace csv {
     using RowCollection = internals::ThreadSafeDeque<CSVRow>;
 
     namespace internals {
+        enum class QuoteAction { Close, Doubled, Literal };
+
+        // A quote inside a quoted field needs one byte of lookahead.
+        // A missing byte stays pending until the scanner resolves EOF.
+        CSV_FORCE_INLINE QuoteAction quote_action(ParseFlags next) noexcept {
+            if (next >= ParseFlags::DELIMITER) return QuoteAction::Close;
+            return next == ParseFlags::QUOTE ? QuoteAction::Doubled : QuoteAction::Literal;
+        }
+
         inline size_t compact_doubled_quotes(
             csv::string_view field,
             char* out,
             const ParseFlagMap& parse_flags
         ) noexcept {
+            size_t read = 0, used = 0;
 #if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
             const size_t n = field.size();
-            if (n >= 16 && n <= 64 && parse_flags['"' + CHAR_OFFSET] == ParseFlags::QUOTE) {
+            if (n >= 16 && parse_flags['"' + CHAR_OFFSET] == ParseFlags::QUOTE) {
                 const char* src = field.data();
-                const auto quotes = field_quote_mask(src, n);
-                std::uint64_t pairs = quotes & (quotes >> 1);
-                size_t read = 0, used = 0;
-                while (pairs) {
-                    const auto low = static_cast<std::uint32_t>(pairs);
-                    const unsigned pos = low ? first_mask_bit(low)
-                        : 32 + first_mask_bit(static_cast<std::uint32_t>(pairs >> 32));
-                    const size_t bytes = pos + 1 - read;
-                    std::memcpy(out + used, src + read, bytes);
-                    used += bytes;
-                    read = pos + 2;
-                    // Never pair the second quote again in a longer run.
-                    pairs &= ~(std::uint64_t(3) << pos);
-                }
-                if (read < n) std::memcpy(out + used, src + read, n - read);
-                return used + (n - read);
+                do {
+                    const size_t base = read;
+                    const size_t width = (std::min)(n - base, size_t(64));
+                    const auto quotes = field_quote_mask(src + base, width);
+                    std::uint64_t pairs = quotes & (quotes >> 1);
+                    // Many tiny copies cost more than scalar decoding.
+                    if (n > 64 && (pairs & (pairs - 1))) break;
+                    while (pairs) {
+                        const auto low = static_cast<std::uint32_t>(pairs);
+                        const unsigned pos = low ? first_mask_bit(low)
+                            : 32 + first_mask_bit(static_cast<std::uint32_t>(pairs >> 32));
+                        const size_t bytes = base + pos + 1 - read;
+                        std::memcpy(out + used, src + read, bytes);
+                        used += bytes;
+                        read = base + pos + 2;
+                        // Never pair the second quote again in a longer run.
+                        pairs &= ~(std::uint64_t(3) << pos);
+                    }
+                    // Leave the last byte for the next block if it could
+                    // begin a pair. A pair ending there already consumed it.
+                    size_t end = base + width;
+                    if (end < n && read < end && src[end - 1] == '"') --end;
+                    if (read < end) std::memcpy(out + used, src + read, end - read);
+                    used += end - read;
+                    read = end;
+                } while (n - read >= 16);
             }
 #endif
-            size_t length = 0;
-            size_t i = 0;
-            while (i < field.size()) {
-                const bool doubled_quote = parse_flags[field[i] + CHAR_OFFSET] == ParseFlags::QUOTE
-                    && i + 1 < field.size()
-                    && parse_flags[field[i + 1] + CHAR_OFFSET] == ParseFlags::QUOTE;
-                out[length++] = field[i];
-                i += doubled_quote ? 2 : 1;
+            while (read < field.size()) {
+                const bool doubled_quote = parse_flags[field[read] + CHAR_OFFSET] == ParseFlags::QUOTE
+                    && read + 1 < field.size()
+                    && parse_flags[field[read + 1] + CHAR_OFFSET] == ParseFlags::QUOTE;
+                out[used++] = field[read];
+                read += doubled_quote ? 2 : 1;
             }
-            return length;
+            return used;
         }
 
         template<class Sink>
@@ -385,6 +403,8 @@ namespace csv {
             RowSink& output() noexcept {
                 return this->output_policy_.output();
             }
+
+            const ParseFlagMap& parse_flags() const noexcept { return parse_flags_; }
 
             const SentinelVecs* scalar_sentinels() const noexcept {
                 const char delimiter = simd_sentinels_.v_delim[0];
@@ -553,6 +573,71 @@ namespace csv {
                 return ws_flags_.data()[ch + CHAR_OFFSET];
             }
 
+#if defined(CSV_SIMD_AVX2) && !defined(CSV_DISABLE_BOLT_ON)
+            // Only publish complete fields. At any exit data_pos_ is the
+            // first uncommitted field, even if it began in an earlier block.
+            void BoltOnSIMDParser() {
+                const char* data = bytes_.data();
+                const size_t size = bytes_.size();
+                size_t start = data_pos_;
+                BoltQuoteState state;
+                bool carried_escape = false;
+                constexpr size_t batch = 4;
+                BoltBlock blocks[batch];
+                for (size_t base = start; size - base >= 64;) {
+                    const size_t count = (std::min)(batch, (size - base) / 64);
+                    for (size_t i = 0; i < count; ++i)
+                        blocks[i] = BoltBlock::load(data + base + 64 * i, simd_sentinels_);
+                    for (size_t i = 0; i < count; ++i, base += 64) {
+                        std::uint64_t separators, doubled;
+                        if (!state.boundaries(blocks[i], separators, doubled)) {
+                            data_pos_ = start;
+                            return;
+                        }
+                        // A doubled quote in an unfinished field belongs
+                        // to the first separator, even at bit zero.
+                        doubled |= std::uint64_t(carried_escape);
+                        while (separators) {
+                            const size_t end = base + BoltBlock::first(separators);
+                            const auto through = separators ^ (separators - 1);
+                            separators &= separators - 1;
+                            if (end < start) continue; // LF already consumed with CR.
+                            const bool delimiter = data[end] == ',';
+                            if (start != end) {
+                                const size_t strip = data[start] == '"';
+                                // BoundOutput can stage several consecutive scalars.
+                                // Its slot advances, so later span callbacks skip
+                                // them. Keep the structural cursor independent.
+                                if (!strip) {
+                                    size_t column = field_count_, position = start;
+                                    output_policy_.try_scalar(column, position);
+                                }
+                                output_policy_.push_field(row_start_, field_count_, start - row_start_ + strip,
+                                    end - start - 2 * strip, (doubled & through) != 0);
+                                ++field_count_;
+                            } else if (delimiter || field_count_) {
+                                // An empty physical line has no fields. Other unquoted
+                                // empties have zero offset and length in the DFA.
+                                output_policy_.push_field(row_start_, field_count_, 0, 0, false);
+                                ++field_count_;
+                            }
+                            doubled &= ~through;
+                            start = end + 1;
+                            if (!delimiter) {
+                                if (data[end] == '\r') {
+                                    if (start == size) pending_linefeed_ = true;
+                                    else if (data[start] == '\n') ++start;
+                                }
+                                emit_row(end, start);
+                            }
+                        }
+                        carried_escape = doubled != 0;
+                    }
+                }
+                data_pos_ = start;
+            }
+#endif
+
             template<bool Bounded>
             void parse(size_t& remaining_rows) {
                 const auto& in = this->bytes_;
@@ -564,6 +649,20 @@ namespace csv {
                     this->start_boundary_pending_ = false;
                 }
 
+#if defined(CSV_SIMD_AVX2) && !defined(CSV_DISABLE_BOLT_ON)
+                // A speculative slice can start inside a field. Finish its
+                // first record with the DFA before consuming whole blocks.
+                // Bounded reads, including headers, never batch ahead.
+                IF_CONSTEXPR (!Bounded) {
+                    if (in.size() - data_pos_ >= 64 && !has_ws_trimming_ &&
+                        parse_flag(',') == ParseFlags::DELIMITER && parse_flag('"') == ParseFlags::QUOTE) {
+                        size_t first = 1;
+                        parse<true>(first);
+                        if (first || pending_linefeed_) return;
+                        BoltOnSIMDParser();
+                    }
+                }
+#endif
                 // BEGIN PROTECTED DFA LOOP (checked by csv_parser_dfa_loop)
                 while (this->data_pos_ < in.size()) {
                     const size_t raw_end = this->data_pos_;
@@ -649,15 +748,15 @@ namespace csv {
                     return;
                 }
 
-                const ParseFlags next_ch = this->parse_flag(in[this->data_pos_]);
+                const auto action = quote_action(this->parse_flag(in[this->data_pos_]));
                 this->pending_quote_ = false;
 
-                if (next_ch >= ParseFlags::DELIMITER) {
+                if (action == QuoteAction::Close) {
                     this->quote_escape_ = false;
                     return;
                 }
 
-                if (next_ch == ParseFlags::QUOTE) {
+                if (action == QuoteAction::Doubled) {
                     this->quote_escape_ = true;
                     this->field_has_double_quote_ = true;
                     this->field_length_++;

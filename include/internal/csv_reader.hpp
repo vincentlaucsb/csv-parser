@@ -638,7 +638,8 @@ namespace csv {
             if (parser && !error_ && physical_record_ == 0) {
                 // Even non-consuming lookahead can have started a worker.
                 read_scheduler_.join();
-                const size_t hint = parser->record_capacity_hint(sizeof(Record));
+                const size_t hint = parser->record_capacity_hint(
+                    sizeof(Record), !std::is_same<Record, CSVRow>::value);
                 if (hint && hint <= out.max_size()) {
                     try {
                         out.reserve(hint);
@@ -851,7 +852,7 @@ namespace csv {
                     [this, &reader, destination](typename CSVBinding<T...>::Record& row) {
                         std::shared_ptr<void>* published = nullptr;
                         constexpr size_t views = CSVBinding<T...>::view_count;
-                        if (views) {
+                        IF_CONSTEXPR (views != 0) {
                             if (!reader.record_views_) reader.record_views_.reset(new RecordViews);
                             auto& storage = *reader.record_views_;
                             if (storage.retain_previous) {

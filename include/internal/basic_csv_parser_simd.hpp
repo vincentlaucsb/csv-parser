@@ -215,6 +215,73 @@ namespace csv {
             return result;
         }
 
+#if defined(CSV_SIMD_AVX2) && !defined(CSV_DISABLE_BOLT_ON)
+        struct BoltBlock {
+            std::uint64_t special;
+            std::uint64_t quotes;
+
+            static CSV_FORCE_INLINE BoltBlock load(const char* bytes, const SentinelVecs& sentinels) noexcept {
+                const auto low = classify_csv_block(bytes, 0, sentinels);
+                const auto high = classify_csv_block(bytes, 32, sentinels);
+                return {low.special | (std::uint64_t(high.special) << 32),
+                    low.quotes | (std::uint64_t(high.quotes) << 32)};
+            }
+
+            static CSV_FORCE_INLINE unsigned first(std::uint64_t mask) noexcept {
+#if defined(_MSC_VER) && defined(_M_X64)
+                unsigned long index;
+                _BitScanForward64(&index, mask);
+                return static_cast<unsigned>(index);
+#elif defined(_MSC_VER)
+                const auto low = static_cast<std::uint32_t>(mask);
+                return low ? first_mask_bit(low) : 32 + first_mask_bit(static_cast<std::uint32_t>(mask >> 32));
+#else
+                return static_cast<unsigned>(__builtin_ctzll(mask));
+#endif
+            }
+
+            static CSV_FORCE_INLINE std::uint64_t parity(std::uint64_t mask) noexcept {
+                mask ^= mask << 1;
+                mask ^= mask << 2;
+                mask ^= mask << 4;
+                mask ^= mask << 8;
+                mask ^= mask << 16;
+                return mask ^ (mask << 32);
+            }
+        };
+
+        struct BoltQuoteState {
+            bool inside = false;
+            bool previous_close = false;
+            bool previous_special = true;
+
+            // Validate before emitting any boundary in this block. Inside
+            // a conventional quoted field each adjacent close/open pair
+            // represents one doubled quote. Literal quotes need the DFA.
+            CSV_FORCE_INLINE bool boundaries(BoltBlock block, std::uint64_t& separators,
+                std::uint64_t& doubled) noexcept {
+                const auto special = block.special;
+                const auto quotes = block.quotes;
+                separators = special;
+                doubled = 0;
+                if (quotes || inside || previous_close) {
+                    const auto quoted = BoltBlock::parity(quotes) ^ (0ULL - inside);
+                    const auto opens = quotes & quoted;
+                    const auto closes = quotes & ~quoted;
+                    if ((opens & ~((special << 1) | std::uint64_t(previous_special))) ||
+                        (closes & ~(special >> 1) & (~0ULL >> 1)) ||
+                        (previous_close && !(special & 1))) return false;
+                    doubled = opens & ((closes << 1) | std::uint64_t(previous_close));
+                    separators &= ~(quoted | quotes);
+                    inside = (quoted >> 63) != 0;
+                    previous_close = (closes >> 63) != 0;
+                }
+                previous_special = (special >> 63) != 0;
+                return true;
+            }
+        };
+#endif
+
         // Reuse only the block containing pos in one immutable chunk with fixed sentinels.
         // Reset block_end to zero before a new chunk. The DFA owns all quote
         // transitions and may advance over multiple bytes between calls.
