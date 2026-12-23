@@ -3,6 +3,7 @@
  */
 #pragma once
 #include "csv_reader.hpp"
+#include "parser/callback_batch.hpp"
 
 namespace csv {
     /** Return Stop from a row callback to finish successfully. */
@@ -20,6 +21,12 @@ namespace csv {
             CSVError run() {
                 auto& source = *reader_.parser;
                 if (source.parse_worker_count() > 1) {
+#if CSV_ENABLE_THREADS
+                    // An extra field can follow a final delimiter. Keep local
+                    // descriptor indices and offsets strictly below 2^31.
+                    if (reader_._format.get_chunk_size() < (size_t(1) << 31)) visit_borrowed();
+                    else
+#endif
                     visit_batches();
                 }
                 else {
@@ -35,6 +42,83 @@ namespace csv {
             }
 
         private:
+#if CSV_ENABLE_THREADS
+            struct Join {
+                CSVReadScheduler& scheduler;
+                ~Join() { scheduler.join(); }
+            };
+
+            // A single coordinator owns the source. At most one later window
+            // may be in flight, and the caller joins it on every exit.
+            void pipeline(parser::CallbackQueue& front, parser::CallbackQueue& back) {
+                auto& source = *reader_.parser;
+                auto& scheduler = reader_.read_scheduler_;
+                Join join{scheduler};
+                parser::CallbackQueue* active = &front;
+                parser::CallbackQueue* spare = &back;
+                if (!reader_.source_can_read_more()) return;
+                scheduler.run([this, active] { produce_borrowed(*active); });
+                for (;;) {
+                    scheduler.join();
+                    auto failure = scheduler.take_exception();
+                    const bool more = !failure && !source.error() && !source.eof();
+                    if (more) scheduler.run([this, spare] { produce_borrowed(*spare); });
+                    while (!done_ && !reader_.error_ && active->has_rows())
+                        consume_borrowed(*active);
+                    if (done_ || reader_.error_) return;
+                    if (!more) {
+#if CSV_EXCEPTIONS_ENABLED
+                        if (failure) std::rethrow_exception(failure);
+#endif
+                        if (source.error()) reader_.error_ = source.error();
+                        return;
+                    }
+                    std::swap(active, spare);
+                }
+            }
+
+            void consume_borrowed(parser::CallbackQueue& queue) {
+                auto batch = queue.pop_front();
+                const char* bases[] = {batch.input.data(), batch.decoded.get()};
+                for (size_t i = batch.first; i < batch.rows.size() && !done_; ++i) {
+                    const auto& row = batch.rows[i];
+                    if (!reader_.matches_nonempty_width(row.width) &&
+                        !reader_.accept_width(row.width, batch.input.substr(row.start, row.length))) {
+                        if (reader_.error_) break;
+                        continue;
+                    }
+                    const auto* fields = row.width ? batch.fields.data() + row.first : nullptr;
+                    invoke(CSVRowView(fields, bases, reader_.col_names.get(), row.width,
+                        batch.base + row.start, row.length), Unconditional{});
+                }
+            }
+
+            void produce_borrowed(parser::CallbackQueue& queue) {
+                const parser::ParseBoundWindow parse = [this, &queue](const parser::CSVSourceWindow& window,
+                    const ParseFlagMap& flags, const WhitespaceMap& ws,
+                    const std::shared_ptr<parallel::IndexedTaskPool>& pool,
+                    const std::vector<speculative::SpeculativeParseChunk>& chunks) {
+                    return parser::parse_callback_batches(window, flags, ws, pool, chunks, reader_.col_names, queue);
+                };
+                reader_.parser->next_callback_window(parse);
+            }
+
+            void visit_borrowed() {
+                parser::CallbackQueue queue;
+                if (Unconditional::value && reader_.parser->callback_prefetch_eligible()) {
+                    parser::CallbackQueue next;
+                    pipeline(queue, next);
+                    return;
+                }
+                Join join{reader_.read_scheduler_};
+                const auto request = [this, &queue] { produce_borrowed(queue); };
+                while (!done_ && !reader_.error_) {
+                    if (!queue.empty()) consume_borrowed(queue);
+                    else if (!reader_.request_rows(queue, request)) break;
+                }
+            }
+#endif
+
             // Borrow packed records in place, after validation and seam repair.
             // Batch detachment happens before calling any user code.
             void visit_batches() {

@@ -2,6 +2,9 @@
 
 # Internal Architecture
 
+See the [workflow diagrams and dispatch matrix](../../docs/architecture/paths.md)
+for the versioned read paths and the [maintenance rules](AGENTS.md).
+
 This document describes the high-level architecture of the CSV parser internals and how major classes interact.
 
 Scope:

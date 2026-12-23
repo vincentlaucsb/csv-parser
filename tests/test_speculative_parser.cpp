@@ -7,6 +7,9 @@
 #include "internal/speculative/validator.hpp"
 #include "shared/file_guard.hpp"
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -403,6 +406,57 @@ TEST_CASE("Speculative validator carries split rows across chunks without record
     REQUIRE(output[1][0] == "1");
     REQUIRE(output[1][1] == "alpha beta gamma");
     REQUIRE(output[1][2] == "ok");
+}
+
+namespace {
+    struct PrefixSink {
+        std::vector<CSVRow> rows;
+        std::mutex mutex;
+        std::condition_variable ready;
+        bool timed_out = false;
+    };
+
+    void csv_append_rows(PrefixSink& sink, std::vector<CSVRow>&& rows) {
+        std::lock_guard<std::mutex> lock(sink.mutex);
+        csv::internals::csv_append_rows(sink.rows, std::move(rows));
+        sink.ready.notify_one();
+    }
+
+    struct PausingParser : ChunkParserCore {
+        PausingParser(const ParseFlagMap& flags, const WhitespaceMap& whitespace, PrefixSink* sink)
+            : ChunkParserCore(flags, whitespace), sink_(sink) {}
+
+        using ChunkParserCore::parse_chunk;
+        ParserChunkResult parse_chunk(csv::string_view text, std::shared_ptr<void> owner,
+                                      std::vector<CSVRow>& rows, const ParserChunkOptions& options) {
+            if (options.source_start == 7) {
+                std::unique_lock<std::mutex> lock(sink_->mutex);
+                sink_->timed_out = !sink_->ready.wait_for(lock, std::chrono::seconds(3),
+                    [this] { return !sink_->rows.empty(); });
+            }
+            return ChunkParserCore::parse_chunk(text, std::move(owner), rows, options);
+        }
+
+        PrefixSink* sink_;
+    };
+}
+
+TEST_CASE("Parallel parser releases the validated prefix before a later slice finishes",
+          "[speculative][parallel][ordered]") {
+    const auto flags = internals::make_parse_flags(',', '"');
+    auto bytes = std::make_shared<std::string>("a,1\nb,2\nc,3\n");
+    const auto chunks = make_speculative_parse_chunks(*bytes, bytes, 7, SpeculativeScanner(flags));
+    PrefixSink sink;
+    ParallelChunkParser<PausingParser, std::vector<CSVRow>, PrefixSink*> parser(
+        flags, WhitespaceMap(), 2, &sink);
+    const auto result = parser.parse_chunks(chunks, sink);
+
+    REQUIRE(result.chunks_processed == 2);
+    REQUIRE_FALSE(sink.timed_out);
+    REQUIRE(sink.rows.size() == 3);
+    REQUIRE(sink.rows[0][0] == "a");
+    REQUIRE(sink.rows[1][1] == "2");
+    REQUIRE(sink.rows[2][0] == "c");
 }
 
 TEST_CASE("ParallelCSVParser repairs speculative worker output in order", "[raw_csv_parse][speculative][parallel]") {

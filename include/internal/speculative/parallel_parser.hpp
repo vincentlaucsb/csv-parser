@@ -198,12 +198,30 @@ namespace csv {
                 }
 
                 std::vector<ParsedChunk<Payload>> parsed(chunks.size());
-                this->parse_chunks_into(chunks, parsed);
-
                 Parser repair_parser(this->parse_flags_, this->ws_flags_, this->config_);
                 SpeculativeParseValidator<RowSink, Parser, Payload> validator(repair_parser, output);
-                for (size_t i = 0; i < parsed.size(); ++i) {
-                    validator.validate_and_release(std::move(parsed[i]));
+                const auto release = [&](size_t index) {
+                    validator.validate_and_release(std::move(parsed[index]));
+                };
+                const auto parse = [&](size_t worker, size_t index) {
+                    CSV_DEBUG_ASSERT(worker < this->worker_parsers_.size());
+                    parsed[index] = this->parse_chunk_with(this->worker_parsers_[worker], chunks[index]);
+                };
+                const bool parallel = this->task_pool_->worker_count() > 1 && chunks.size() > 1;
+                // Only packed rows consistently benefit from waking the
+                // coordinator for each ready prefix. Bound records and
+                // compact batches keep a single barrier per window.
+                if (parallel && std::is_same<Payload, std::vector<CSVRow>>::value) {
+                    this->task_pool_->parallel_for_ordered(chunks.size(), parse, release);
+                }
+                else {
+                    if (parallel) this->task_pool_->parallel_for(chunks.size(), parse);
+                    else {
+                        Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
+                        for (size_t i = 0; i < chunks.size(); ++i)
+                            parsed[i] = this->parse_chunk_with(parser, chunks[i]);
+                    }
+                    for (size_t i = 0; i < parsed.size(); ++i) release(i);
                 }
                 validator.finish(finish);
 
@@ -260,37 +278,6 @@ namespace csv {
                 );
                 parser.release_chunk();
                 return parsed;
-            }
-
-            void parse_chunks_into(
-                const std::vector<SpeculativeParseChunk>& chunks,
-                std::vector<ParsedChunk<Payload>>& parsed
-            ) {
-                if (this->task_pool_->worker_count() > 1 && chunks.size() > 1) {
-                    this->parse_chunks_parallel(chunks, parsed);
-                    return;
-                }
-
-                Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
-                for (size_t i = 0; i < chunks.size(); ++i) {
-                    parsed[i] = this->parse_chunk_with(parser, chunks[i]);
-                }
-            }
-
-            void parse_chunks_parallel(
-                const std::vector<SpeculativeParseChunk>& chunks,
-                std::vector<ParsedChunk<Payload>>& parsed
-            ) {
-                this->task_pool_->parallel_for(chunks.size(), [this, &chunks, &parsed](
-                    size_t worker_index,
-                    size_t task_index
-                ) {
-                    CSV_DEBUG_ASSERT(worker_index < this->worker_parsers_.size());
-                    parsed[task_index] = this->parse_chunk_with(
-                        this->worker_parsers_[worker_index],
-                        chunks[task_index]
-                    );
-                });
             }
 
             void init_worker_parsers() {

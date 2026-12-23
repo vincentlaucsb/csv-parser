@@ -855,6 +855,7 @@ namespace csv {
 
     namespace internals {
         template<class Callback> class RowVisitor;
+        struct CallbackSpan { std::uint32_t source, length; };
     }
 
     /** A borrowed row of decoded text, valid only during its callback.
@@ -871,7 +872,10 @@ namespace csv {
         /** Unchecked access. Requires index < size(). */
         CSV_FORCE_INLINE value_type operator[](size_t index) const noexcept {
             CSV_DEBUG_ASSERT(index < width_);
-            return fields_ ? fields_[index] : packed_->get_field(index);
+            if (fields_) return fields_[index];
+            if (packed_) return packed_->get_field(index);
+            const auto span = spans_[index];
+            return value_type(bases_[span.source >> 31] + (span.source & 0x7fffffffU), span.length);
         }
 
         /** Checked access. Inspect error to distinguish an absent field
@@ -924,9 +928,16 @@ namespace csv {
             size_t width, size_t offset, size_t length) noexcept
             : fields_(fields), packed_(packed), names_(names), width_(width), offset_(offset), length_(length) {}
 
+        CSVRowView(const internals::CallbackSpan* spans, const char* const* bases,
+            const internals::ColNames* names, size_t width, size_t offset, size_t length) noexcept
+            : fields_(nullptr), packed_(nullptr), names_(names), width_(width), offset_(offset),
+              length_(length), spans_(spans), bases_(bases) {}
+
         const value_type* fields_;
         const CSVRow* packed_;
         const internals::ColNames* names_;
         size_t width_, offset_, length_;
+        const internals::CallbackSpan* spans_ = nullptr;
+        const char* const* bases_ = nullptr;
     };
 }

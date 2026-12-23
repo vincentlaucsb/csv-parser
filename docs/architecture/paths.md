@@ -1,0 +1,185 @@
+# Read paths at v5.11.0-beta
+
+This describes the integrated beta branch, pending release. The original
+beta used packed rows for every parallel callback. The integrated path
+keeps them for large budgets and adds a compact batch for smaller ones.
+The diagrams describe paths reached after format and header resolution.
+
+## Public dispatch
+
+```mermaid
+flowchart LR
+  F[File or stream] --> D[Driver and header preview]
+  D --> R[CSVReader]
+  R --> O[Ordinary rows]
+  R --> N[Bound reads]
+  D --> V[for_each_row]
+  V -->|one effective worker| S[DirectOutput]
+  V -->|multiple workers and budget below 2 GiB| A[CallbackOutput]
+  V -->|multiple workers and larger budget| O
+  click D "../../include/internal/parser/driver.cpp"
+  click R "../../include/internal/csv_reader.hpp"
+  click V "../../include/internal/csv_callback.hpp"
+```
+
+## Scanning and classification
+
+```mermaid
+flowchart LR
+  I[Source window] --> B[BOM and carried boundary state]
+  B --> C[CSVScanner DFA]
+  C -->|first record complete and eligible| X[BoltOnSIMDParser]
+  X -->|complete fields| P
+  X -->|tail or uncertain quoting| C
+  click X "../../include/internal/parser/core.hpp"
+  C -->|available backend| M[SIMD structural masks]
+  C -->|scalar or tail| L[Byte search]
+  M --> C
+  L --> C
+  C --> P[Compile-time output policy]
+  click C "../../include/internal/parser/core.hpp"
+  click M "../../include/internal/basic_csv_parser_simd.hpp"
+```
+
+With AVX2 enabled, unbounded scans of comma-separated, double-quoted
+input without trimming can take the block path. After pending boundary
+state and a DFA record, it classifies up to four 64-byte blocks at a time.
+Shift-XOR quote parity masks embedded separators. Placement checks and
+doubled-quote state cross blocks. The DFA resumes at the first uncommitted
+field on ambiguous quotes or a partial block. Headers, bounded scans,
+other dialects and other instruction sets stay on the existing scanner.
+Defining CSV_DISABLE_BOLT_ON disables this hook for comparisons.
+
+## Field materialization and ownership
+
+```mermaid
+flowchart LR
+  P[CSVRowOutput] --> W[PackedWriter]
+  W --> H[Width and cumulative 32-bit offsets]
+  W --> D[Concatenated decoded bytes]
+  H --> A[RawCSVData block]
+  D --> A
+  R[CSVRow] -->|shared ownership| A
+  V[Parallel CSVRowView] -->|large budget fallback| R
+  V -->|borrows descriptors| B[CallbackBatch]
+  B --> I[Shared input slice or repaired seam]
+  B --> E[Decoded escape storage on first use]
+  click B "../../include/internal/parser/callback_batch.hpp"
+  click W "../../include/internal/raw_csv_data.hpp"
+  click V "../../include/internal/csv_row.hpp"
+```
+
+Adjacent offsets delimit a field. Owning rows retain their block independently
+of input windows. Views and their field spans expire on callback return.
+
+## Scheduling and speculation
+
+```mermaid
+flowchart LR
+  Q[Caller needs rows] --> D[Coordinator requests one window]
+  D -->|large enough| S[Split and speculate]
+  D -->|preview or short input| L[Local scanner]
+  S --> W[Indexed workers]
+  W -->|bound or compact| B[Finish generation]
+  W -->|packed rows ready prefix| V
+  B --> V[Validate in order]
+  V -->|wrong initial state| R[Repair slice]
+  R --> J[Join fragments]
+  V --> J
+  J --> O[Publish batches]
+  L --> O
+  O --> C[Caller drains]
+  C -->|on demand| Q
+  O -->|eligible callback prefetch| D
+  click S "../../include/internal/parser/orchestrator.hpp"
+  click W "../../include/internal/speculative/parallel_parser.hpp"
+  click V "../../include/internal/speculative/validator.hpp"
+```
+
+Multiple workers require a threaded build, enabled threading and eligible
+source size. Stream extent may become known incrementally. Small windows can
+take the local scanner even with multiple workers configured. The scheduler
+joins before inspecting source errors and exhaustion.
+
+Packed workers signal readiness under the pool mutex. The coordinator
+validates the contiguous prefix in order, releasing the lock for seam
+repair and handoff. Exceptions drain workers before captured state dies.
+Compact batches skip a discarded speculative row with a starting index.
+Bound and compact workers still complete a generation before validation.
+
+## Native binding
+
+```mermaid
+flowchart LR
+  B[Bound columns or records] --> H[Consume buffered rows first]
+  H -->|serial| D{Dense plan and eligible input}
+  H -->|parallel| S[Bound chunk parser]
+  S --> F[Scanner establishes first boundary]
+  F --> D
+  D -->|mapped scalars| T[Typed conversion]
+  D -->|strings| M[Reuse masks or search for closing quote]
+  M -->|safe span or owning decode| T
+  M -->|needs backing storage or more input| G
+  D -->|no or incomplete| G[Bound scanner with field readers]
+  T --> O[Staged typed output]
+  G --> O
+  click B "../../include/internal/csv_reader.hpp"
+  click S "../../include/internal/speculative/parallel_parser.hpp"
+```
+
+Dense conversion depends on the column plan, sentinels and each record.
+Sparse mappings keep field readers. An already buffered row uses its own
+conversion path. Parallel plans use the existing splitter and validator.
+
+String plans cache masks relative to a contiguous window. Numeric-only
+cursors omit the cache. Safe dense reads bypass the general scanner.
+Quoted fields use the pending-quote decision and doubled-quote decoder.
+Escaped borrowed text falls back. Guarded capacity estimates use the
+file preview or splitter sample and leave small inputs on normal growth.
+
+## Callback delivery
+
+```mermaid
+flowchart LR
+  S[DirectOutput] -->|ordinary text| I[Input spans]
+  S -->|doubled quotes| T[Reusable decode scratch]
+  T --> A[Reusable field views]
+  I --> A
+  B[Compact queue] --> F[Offset and length spans]
+  F --> V
+  P[Packed queue] --> D[Detach vector]
+  D --> R[Borrow CSVRow]
+  A --> V[CSVRowView]
+  R --> V
+  V --> C[Ordered caller callback]
+  click S "../../include/internal/csv_callback.hpp"
+  click D "../../include/internal/thread_safe_deque.hpp"
+```
+
+Serial callbacks start with 16 inline field views and can grow. Stoppable
+serial callbacks scan bounded prefixes. Parallel compact batches store four
+32-bit values per row and two per field. The high offset bit selects decoded
+storage. Absolute source offsets use the slice base. Only void callbacks
+on files larger than the configured budget can overlap delivery with one
+additional window. Streams and callbacks returning an action or error
+request work on demand. All callbacks run on the caller in source order.
+Cancellation and exceptions join the coordinator before destroying queues.
+
+## Optimization coverage
+
+| Workflow after headers | Output | Block scan on eligible AVX2 input | Scheduling |
+|---|---|---|---|
+| CSVReader | Packed rows | Unbounded scans | Ordered prefix for parallel slices |
+| Serial callback | Direct views | Unbounded scans | Caller |
+| Parallel callback below 2 GiB | Compact spans | Unbounded scans | Window barrier, optional overlap |
+| Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
+| Dense native record | Typed fields | Bypassed on success | Local or window barrier |
+| Bound scanner fallback | Field readers | Unbounded scans only | Local or window barrier |
+| Writer | Escaped bytes | None | Caller |
+
+[Serialization](../../include/internal/csv_writer.hpp) buffers a range
+until record-boundary drains or the final flush. DataFrame output visits
+visible cells directly, and string fields avoid temporary copies. The
+ordinary writer retains its auto-flush setting. The public callback
+lifetime and order are unchanged. The view layout has changed since
+the first beta snapshot, so rebuild consumers together.

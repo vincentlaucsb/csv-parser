@@ -247,12 +247,20 @@ namespace csv {
             /** Share the automatic budget between input and decoded CSVRow
              *  bytes. read_window retries long records at the full budget.
              *  Explicit budgets and bound reads keep their original windows. */
-            void next_rows() {
+            size_t row_window_budget() const {
                 const auto budget = format.format.get_chunk_size();
                 // Avoid a second parse window when the entire file fits in one.
                 const bool fits = source_size_ != 0 && source_size_ <= budget;
-                next(uses_automatic_source_budget() && !fits ? budget / 2 : budget);
+                return uses_automatic_source_budget() && !fits ? budget / 2 : budget;
             }
+
+            void next_rows() { next(row_window_budget()); }
+
+#if CSV_ENABLE_THREADS
+            void next_callback_window(const ParseBoundWindow& parse) {
+                next_bound_window(row_window_budget(), parse);
+            }
+#endif
 
             void set_output(RowCollection& output) {
                 CSVParserCore<>::set_output(output);
@@ -290,6 +298,10 @@ namespace csv {
             csv::string_view resident_text(size_t offset) const noexcept;
 #if CSV_ENABLE_THREADS
             void resume_at_record(size_t offset);
+
+            bool callback_prefetch_eligible() const noexcept {
+                return source_size_ > format.format.get_chunk_size();
+            }
 
             template<class Plan, class Record>
             void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output) {

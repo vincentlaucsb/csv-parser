@@ -61,6 +61,34 @@ TEST_CASE("IndexedTaskPool propagates task exceptions and remains reusable", "[i
 }
 
 #if CSV_ENABLE_THREADS
+TEST_CASE("Ordered tasks drain failures and reuse the same workers", "[indexed_task_pool][ordered]") {
+    IndexedTaskPool pool(3);
+    const auto noop = [](size_t, size_t) {};
+    REQUIRE_THROWS_AS(pool.parallel_for_ordered(32, [](size_t, size_t index) {
+        if (index == 0) throw std::runtime_error("worker");
+    }, [](size_t) {}), std::runtime_error);
+
+    REQUIRE_THROWS_AS(pool.parallel_for_ordered(32, noop, [](size_t) {
+        throw std::logic_error("coordinator");
+    }), std::logic_error);
+
+    const auto caller = std::this_thread::get_id();
+    for (size_t generation = 0; generation < 100; ++generation) {
+        std::vector<size_t> values(64);
+        size_t next = 0;
+        bool ordered = true;
+        pool.parallel_for_ordered(values.size(), [&](size_t, size_t index) {
+            values[index] = index + 1;
+        }, [&](size_t index) {
+            ordered = ordered && std::this_thread::get_id() == caller
+                && index == next && values[index] == next + 1;
+            ++next;
+        });
+        REQUIRE(ordered);
+        REQUIRE(next == values.size());
+    }
+}
+
 TEST_CASE("IndexedTaskPool distributes indexed work across repeated generations", "[indexed_task_pool][threads]") {
     IndexedTaskPool pool(3);
 

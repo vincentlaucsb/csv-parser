@@ -223,3 +223,51 @@ TEST_CASE("Continuing callbacks handle split CRLF, ignored widths and an untermi
     SECTION("mmap") { check(false); }
     SECTION("stream") { check(true); }
 }
+
+TEST_CASE("Borrowed callback batches preserve repaired and partial records", "[callback][seam]") {
+    FileGuard file("tests/data/fake_data/callback_batches.csv");
+    {
+        std::ofstream out(file.filename, std::ios::binary);
+        out << "\xef\xbb\xbf" "id,city,note,total\r\n";
+        unsigned state = 113;
+        for (size_t i = 0; i < 500000; ++i) {
+            state = state * 1664525U + 1013904223U;
+            if (i) out << ((state & 1) ? "\n" : "\r\n");
+            out << i << ",\"Bo,ston\",\"" << std::string((state >> 8) % 67, 'x');
+            if (i == 30001) out << std::string(315000, 'q');
+            out << "\"\"\"\"\n" << state << "\",";
+            if (i % 4) out << i * 9;
+        }
+    }
+    CSVError error;
+    auto format = callback_format(true);
+    REQUIRE(format.try_chunk_size(512000, error));
+    auto check = [&](bool stream) {
+        compare_rows(file.filename, stream, format, 500000);
+        size_t count = 0;
+        auto stop = [&](CSVRowView row) {
+            if (row[0] != std::to_string(count)) FAIL("Reordered callback");
+            return ++count == 60003 ? CSVRowAction::Stop : CSVRowAction::Continue;
+        };
+        REQUIRE_FALSE(visit(file.filename, stream, format, stop));
+        REQUIRE(count == 60003);
+        count = 0;
+        auto fail = [&](CSVRowView row) {
+            CSVError result;
+            if (++count == 61003) row.try_field(1000, result);
+            return result;
+        };
+        REQUIRE(visit(file.filename, stream, format, fail).code == CSVErrorCode::IndexOutOfBounds);
+        REQUIRE(count == 61003);
+#if CSV_EXCEPTIONS_ENABLED
+        count = 0;
+        auto throwing = [&](CSVRowView) {
+            if (++count == 70003) throw std::runtime_error("callback failed");
+        };
+        REQUIRE_THROWS_AS(visit(file.filename, stream, format, throwing), std::runtime_error);
+        REQUIRE(count == 70003);
+#endif
+    };
+    SECTION("mmap") { check(false); }
+    SECTION("stream") { check(true); }
+}

@@ -10,6 +10,7 @@ set(_reader_sources
 		reader_queue.hpp
 		parser/core.hpp
 		parser/bound_row.hpp
+		parser/callback_batch.hpp
 		parser/driver.hpp
 		parser/driver.cpp
 		parser/guessing.cpp
