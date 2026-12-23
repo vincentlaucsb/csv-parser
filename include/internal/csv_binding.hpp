@@ -498,7 +498,9 @@ namespace csv {
                 for (size_t i = indices.size(); i != 0;) {
                     --i;
                     if (indices[i] != i) ordered = false;
-                    const size_t slot = static_cast<size_t>(
+                    // A single destination always occupies slot zero, even
+                    // when it projects a later physical column.
+                    const size_t slot = sizeof...(T) == 1 ? 0 : static_cast<size_t>(
                         std::lower_bound(columns.begin(), columns.end(), indices[i]) - columns.begin());
                     // Duplicate destinations share a single scanned span.
                     readers[slot] = heads[slot] == sizeof...(T) ? by_argument[i] : nullptr;
