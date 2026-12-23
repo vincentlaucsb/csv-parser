@@ -10,6 +10,13 @@ Keep common workflows and correctness pitfalls beside the examples in the README
 For Doxygen examples, prefer `\snippet` regions from unit tests that exercise
 the documented behavior. Follow the examples in `docs/source/csv_writing.md`.
 
+When accepting an external contribution, review the README acknowledgments.
+Add or update the contributor's entry in the next maintainer-owned change
+or release, including documented reports that led to fixes. Preserve Git
+authorship and co-author trailers, order entries by newest accepted work
+and verify every link. Do not expand a contributor's PR just to ask them
+to update their own credit.
+
 ## Critical: single_include/csv.hpp Is A Shim
 
 `single_include/csv.hpp` is intentionally **non-functional** and exists only as a compatibility shim.
