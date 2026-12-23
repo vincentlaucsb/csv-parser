@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   validate-release:
+    if: ${{ !github.event.release.prerelease }}
     name: Validate release metadata
     runs-on: ubuntu-latest
     outputs:
