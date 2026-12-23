@@ -1,4 +1,4 @@
-<svg aria-label="Load a small CSV into native structs. 10 fields per row, 1 thread · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51. 96 round means per case. Logarithmic axis. csv-parser, 30 rows (2.3 KB), median 40.13 µs, range 33.9 – 87.02. Glaze, 30 rows (2.3 KB), median 36.94 µs, range 30.43 – 74.41. fast-cpp-csv-parser*, 30 rows (2.3 KB), median 410.7 µs, range 358.2 – 678.7. csv-parser, 1,177 rows (100 KB), median 241.1 µs, range 208.2 – 378.3. Glaze, 1,177 rows (100 KB), median 301.2 µs, range 264.5 – 454.5. fast-cpp-csv-parser*, 1,177 rows (100 KB), median 715.7 µs, range 652.7 – 964.3." class="ranked-chart ranked-theme-auto" height="368.0" role="img" viewBox="0.0 0.0 940.0 368.0" width="940.0" xmlns="http://www.w3.org/2000/svg">
+<svg aria-label="Load a small CSV into native structs. 10 fields per row, 1 thread · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51. 96 round means per case. Logarithmic axis. csv-parser, 30 rows (2.3 KB), median 40.13 µs, range 33.9 – 87.02. Glaze, 30 rows (2.3 KB), median 36.94 µs, range 30.43 – 74.41. fast-cpp-csv-parser*, 30 rows (2.3 KB), median 410.7 µs, range 358.2 – 678.7. csv-parser, 1,177 rows (100 KB), median 241.1 µs, range 208.2 – 378.3. Glaze, 1,177 rows (100 KB), median 301.2 µs, range 264.5 – 454.5. fast-cpp-csv-parser*, 1,177 rows (100 KB), median 715.7 µs, range 652.7 – 964.3." class="ranked-chart ranked-theme-auto" height="368.0" role="img" viewBox="0.0 0.0 1067.0 368.0" width="1067.0" xmlns="http://www.w3.org/2000/svg">
 	<style type="text/css">
 		<![CDATA[
 			.ranked-chart {
@@ -42,88 +42,88 @@
 	</style>
 	<title>Load a small CSV into native structs</title>
 	<text class="ranked-title" font-size="23" font-weight="700" text-anchor="start" x="20.0" y="31.0">Load a small CSV into native structs</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="920.0" y="31.0">µs · log scale · lower is better</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="1047.0" y="31.0">µs · log scale · lower is better</text>
 	<text class="ranked-muted" font-size="14" text-anchor="start" x="20.0" y="55.0">10 fields per row, 1 thread · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51</text>
 	<text class="ranked-muted" font-size="14" font-weight="700" text-anchor="start" x="20.0" y="89.0">96 round means per case</text>
-	<text class="ranked-muted" font-size="14" text-anchor="start" x="200.0" y="89.0">Box shows middle 50% · whiskers show full range</text>
+	<text class="ranked-muted" font-size="14" text-anchor="start" x="253.0" y="89.0">Box shows middle 50% · whiskers show full range</text>
 	<text class="ranked-muted" font-size="15" font-weight="700" text-anchor="start" x="20.0" y="127.0">Reader</text>
-	<line class="ranked-grid" x1="560.0" x2="560.0" y1="106.0" y2="330.0" />
-	<text class="ranked-title" font-size="19" font-weight="700" text-anchor="start" x="200.0" y="127.0">30 rows (2.3 KB)</text>
-	<text class="ranked-muted" font-size="14" font-weight="700" text-anchor="end" x="550.0" y="127.0">Median / range</text>
-	<line class="ranked-grid" x1="237.8" x2="237.8" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="237.8" y="353.0">50</text>
-	<line class="ranked-grid" x1="279.0" x2="279.0" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="279.0" y="353.0">100</text>
-	<line class="ranked-grid" x1="320.2" x2="320.2" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="320.2" y="353.0">200</text>
-	<line class="ranked-grid" x1="374.7" x2="374.7" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="374.7" y="353.0">500</text>
-	<line class="ranked-grid" x1="415.9" x2="415.9" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="415.9" y="353.0">1000</text>
-	<line class="ranked-grid" x1="20.0" x2="920.0" y1="144.0" y2="144.0" />
+	<line class="ranked-grid" x1="650.0" x2="650.0" y1="106.0" y2="330.0" />
+	<text class="ranked-title" font-size="19" font-weight="700" text-anchor="start" x="253.0" y="127.0">30 rows (2.3 KB)</text>
+	<text class="ranked-muted" font-size="14" font-weight="700" text-anchor="end" x="640.0" y="127.0">Median / range</text>
+	<line class="ranked-grid" x1="297.0" x2="297.0" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="297.0" y="353.0">50</text>
+	<line class="ranked-grid" x1="345.1" x2="345.1" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="345.1" y="353.0">100</text>
+	<line class="ranked-grid" x1="393.2" x2="393.2" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="393.2" y="353.0">200</text>
+	<line class="ranked-grid" x1="456.8" x2="456.8" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="456.8" y="353.0">500</text>
+	<line class="ranked-grid" x1="504.9" x2="504.9" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="504.9" y="353.0">1000</text>
+	<line class="ranked-grid" x1="20.0" x2="1047.0" y1="144.0" y2="144.0" />
 	<text class="reader" font-size="16" font-weight="700" text-anchor="start" x="20.0" y="180.0">csv-parser</text>
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="214.6" x2="220.1" y1="175.0" y2="175.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="233.9" x2="270.7" y1="175.0" y2="175.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="214.6" x2="214.6" y1="170.0" y2="180.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="270.7" x2="270.7" y1="170.0" y2="180.0" />
-	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="13.8" x="220.1" y="166.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="224.7" x2="224.7" y1="164.0" y2="186.0" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="550.0" y="173.0">40.13 µs</text>
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="550.0" y="192.0">33.9 – 87.02</text>
-	<line class="ranked-grid" x1="20.0" x2="920.0" y1="206.0" y2="206.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="270.1" x2="276.5" y1="175.0" y2="175.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="292.6" x2="335.5" y1="175.0" y2="175.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="270.1" x2="270.1" y1="170.0" y2="180.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="335.5" x2="335.5" y1="170.0" y2="180.0" />
+	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="16.1" x="276.5" y="166.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="281.8" x2="281.8" y1="164.0" y2="186.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="640.0" y="173.0">40.13 µs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="640.0" y="192.0">33.9 – 87.02</text>
+	<line class="ranked-grid" x1="20.0" x2="1047.0" y1="206.0" y2="206.0" />
 	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="242.0">Glaze</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="208.2" x2="216.5" y1="237.0" y2="237.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="227.1" x2="261.4" y1="237.0" y2="237.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="208.2" x2="208.2" y1="232.0" y2="242.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="261.4" x2="261.4" y1="232.0" y2="242.0" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="10.6" x="216.5" y="228.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="219.7" x2="219.7" y1="226.0" y2="248.0" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="550.0" y="235.0">36.94 µs</text>
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="550.0" y="254.0">30.43 – 74.41</text>
-	<line class="ranked-grid" x1="20.0" x2="920.0" y1="268.0" y2="268.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="262.6" x2="272.2" y1="237.0" y2="237.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="284.6" x2="324.6" y1="237.0" y2="237.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="262.6" x2="262.6" y1="232.0" y2="242.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="324.6" x2="324.6" y1="232.0" y2="242.0" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="12.4" x="272.2" y="228.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="276.0" x2="276.0" y1="226.0" y2="248.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="640.0" y="235.0">36.94 µs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="640.0" y="254.0">30.43 – 74.41</text>
+	<line class="ranked-grid" x1="20.0" x2="1047.0" y1="268.0" y2="268.0" />
 	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="304.0">fast-cpp-csv-parser*</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="354.9" x2="358.2" y1="299.0" y2="299.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="367.7" x2="392.9" y1="299.0" y2="299.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="354.9" x2="354.9" y1="294.0" y2="304.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="392.9" x2="392.9" y1="294.0" y2="304.0" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="9.5" x="358.2" y="290.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="363.0" x2="363.0" y1="288.0" y2="310.0" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="550.0" y="297.0">410.7 µs</text>
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="550.0" y="316.0">358.2 – 678.7</text>
-	<text class="ranked-title" font-size="19" font-weight="700" text-anchor="start" x="570.0" y="127.0">1,177 rows (100 KB)</text>
-	<text class="ranked-muted" font-size="14" font-weight="700" text-anchor="end" x="920.0" y="127.0">Median / range</text>
-	<line class="ranked-grid" x1="607.8" x2="607.8" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="607.8" y="353.0">50</text>
-	<line class="ranked-grid" x1="649.0" x2="649.0" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="649.0" y="353.0">100</text>
-	<line class="ranked-grid" x1="690.2" x2="690.2" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="690.2" y="353.0">200</text>
-	<line class="ranked-grid" x1="744.7" x2="744.7" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="744.7" y="353.0">500</text>
-	<line class="ranked-grid" x1="785.9" x2="785.9" y1="144.0" y2="330.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="785.9" y="353.0">1000</text>
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="692.6" x2="697.3" y1="175.0" y2="175.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="707.1" x2="728.1" y1="175.0" y2="175.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="692.6" x2="692.6" y1="170.0" y2="180.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="728.1" x2="728.1" y1="170.0" y2="180.0" />
-	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="9.8" x="697.3" y="166.0" />
-	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="701.3" x2="701.3" y1="164.0" y2="186.0" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="920.0" y="173.0">241.1 µs</text>
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="920.0" y="192.0">208.2 – 378.3</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="706.8" x2="711.6" y1="237.0" y2="237.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="723.3" x2="739.0" y1="237.0" y2="237.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="706.8" x2="706.8" y1="232.0" y2="242.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="739.0" x2="739.0" y1="232.0" y2="242.0" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="11.7" x="711.6" y="228.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="714.6" x2="714.6" y1="226.0" y2="248.0" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="920.0" y="235.0">301.2 µs</text>
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="920.0" y="254.0">264.5 – 454.5</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="760.6" x2="764.0" y1="299.0" y2="299.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="770.8" x2="783.8" y1="299.0" y2="299.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="760.6" x2="760.6" y1="294.0" y2="304.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="783.8" x2="783.8" y1="294.0" y2="304.0" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="6.8" x="764.0" y="290.0" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="766.0" x2="766.0" y1="288.0" y2="310.0" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="920.0" y="297.0">715.7 µs</text>
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="920.0" y="316.0">652.7 – 964.3</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="433.7" x2="437.5" y1="299.0" y2="299.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="448.6" x2="478.0" y1="299.0" y2="299.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="433.7" x2="433.7" y1="294.0" y2="304.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="478.0" x2="478.0" y1="294.0" y2="304.0" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="11.1" x="437.5" y="290.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="443.2" x2="443.2" y1="288.0" y2="310.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="640.0" y="297.0">410.7 µs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="640.0" y="316.0">358.2 – 678.7</text>
+	<text class="ranked-title" font-size="19" font-weight="700" text-anchor="start" x="660.0" y="127.0">1,177 rows (100 KB)</text>
+	<text class="ranked-muted" font-size="14" font-weight="700" text-anchor="end" x="1047.0" y="127.0">Median / range</text>
+	<line class="ranked-grid" x1="704.0" x2="704.0" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="704.0" y="353.0">50</text>
+	<line class="ranked-grid" x1="752.1" x2="752.1" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="752.1" y="353.0">100</text>
+	<line class="ranked-grid" x1="800.2" x2="800.2" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="800.2" y="353.0">200</text>
+	<line class="ranked-grid" x1="863.8" x2="863.8" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="863.8" y="353.0">500</text>
+	<line class="ranked-grid" x1="911.9" x2="911.9" y1="144.0" y2="330.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="911.9" y="353.0">1000</text>
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="803.0" x2="808.6" y1="175.0" y2="175.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="820.0" x2="844.5" y1="175.0" y2="175.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="803.0" x2="803.0" y1="170.0" y2="180.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="844.5" x2="844.5" y1="170.0" y2="180.0" />
+	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="11.4" x="808.6" y="166.0" />
+	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="813.2" x2="813.2" y1="164.0" y2="186.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="1047.0" y="173.0">241.1 µs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="1047.0" y="192.0">208.2 – 378.3</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="819.7" x2="825.2" y1="237.0" y2="237.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="838.8" x2="857.2" y1="237.0" y2="237.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="819.7" x2="819.7" y1="232.0" y2="242.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="857.2" x2="857.2" y1="232.0" y2="242.0" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="13.6" x="825.2" y="228.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="828.7" x2="828.7" y1="226.0" y2="248.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="1047.0" y="235.0">301.2 µs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="1047.0" y="254.0">264.5 – 454.5</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="882.3" x2="886.3" y1="299.0" y2="299.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="894.2" x2="909.4" y1="299.0" y2="299.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="882.3" x2="882.3" y1="294.0" y2="304.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="909.4" x2="909.4" y1="294.0" y2="304.0" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="7.9" x="886.3" y="290.0" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="888.7" x2="888.7" y1="288.0" y2="310.0" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="1047.0" y="297.0">715.7 µs</text>
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="1047.0" y="316.0">652.7 – 964.3</text>
 </svg>

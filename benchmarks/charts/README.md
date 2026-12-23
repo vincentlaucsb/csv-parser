@@ -42,8 +42,8 @@ is logarithmic when the slowest time is
 more than ten times the fastest. An asterisk flags rounded prices in the
 [recorded samples](../comparisons/small_files/README.md).
 
-The native-struct, analysis, vehicle and small-file charts use a
-[local box plot extension](box_plot.hpp) to the pinned svgplot library.
+The native-struct, analysis, vehicle and small-file charts use
+[svgplot 2.5.0 box plots](https://github.com/vincentlaucsb/svgplot/tree/2.5.0#box-and-whisker-plots).
 The whiskers cover the entire observed range. The box spans the 25th
 through 75th percentiles and the line marks the median. For percentile
 fraction p, interpolate between sorted times at zero-based position

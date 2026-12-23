@@ -15,7 +15,7 @@ FetchContent_Declare(nlohmann_json
 )
 FetchContent_Declare(svgplot
     GIT_REPOSITORY https://github.com/vincentlaucsb/svgplot.git
-    GIT_TAG 63b69a268cbe90cacbfd46f0ca3982ce65bd5556 # 2.4.0
+    GIT_TAG 90d7ad43d7c8d31534fdca661153447ad5385ed5 # 2.5.0
     # Use only the headers. svgplot's examples and tests have their own dependencies.
     SOURCE_SUBDIR include
 )

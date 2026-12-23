@@ -1,7 +1,7 @@
 #include "csv.hpp"
 
 #include <nlohmann/json.hpp>
-#include "box_plot.hpp"
+#include <svgplot/box_plot/box_plot.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -27,7 +27,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
-using Boxes = std::vector<benchmark_charts::BoxRow>;
+using Boxes = std::vector<svgplot::BoxPlotRow>;
 using Rankings = std::vector<svgplot::RankedBarRow>;
 using Samples = std::map<std::int64_t, double>;
 constexpr auto zsv_case = "BM_zsv_collect_trade_8col/real_time";
@@ -173,7 +173,22 @@ double wall_seconds(const Json& result, const std::string& name) {
     return time * scale->second;
 }
 
-benchmark_charts::BoxRow benchmark_throughput(const Reader& reader, const BenchmarkReport& report,
+// Interpolate elapsed time first so the displayed rate agrees with
+// file size divided by median time, including even-sized samples.
+svgplot::BoxPlotRow distribution(svgplot::RankedBarRow reader, std::vector<double> times,
+                                 double gigabytes = 0) {
+    auto row = svgplot::box_plot_row(std::move(reader.label), std::move(times),
+                                    std::move(reader.sublabel), reader.highlight);
+    if (gigabytes) {
+        std::swap(row.low, row.high);
+        std::swap(row.q1, row.q3);
+        for (auto* value : {&row.low, &row.q1, &row.median, &row.q3, &row.high})
+            *value = gigabytes / *value;
+    }
+    return row;
+}
+
+svgplot::BoxPlotRow benchmark_throughput(const Reader& reader, const BenchmarkReport& report,
                                               const std::string& name) {
     Samples samples;
     double reported_median = 0;
@@ -206,7 +221,7 @@ benchmark_charts::BoxRow benchmark_throughput(const Reader& reader, const Benchm
                                name + ": missing median or incomplete repetition set");
     require(close(median(times), reported_median),
             name + ": reported median disagrees with recorded repetitions");
-    return benchmark_charts::distribution(reader.row(0), std::move(times), report.bytes / 1e9);
+    return distribution(reader.row(0), std::move(times), report.bytes / 1e9);
 }
 
 Boxes struct_rankings(const fs::path& path, const fs::path& zsv_path, bool archived) {
@@ -303,13 +318,19 @@ std::string small_file_chart(const fs::path& path, const std::string& subtitle) 
         for (const auto& reader : {parser_readers[0], glaze, strasser}) {
             auto label = reader.row(0);
             if (rounded[reader.id]) label.label += '*';
-            label.sublabel = rows == 30 ? "30 rows (2.3 KB)" : "1,177 rows (100 KB)";
-            boxes.push_back(benchmark_charts::distribution(label,
+            label.sublabel.clear();
+            boxes.push_back(distribution(label,
                 timed_samples(samples.at({reader.id, rows}), 0, rounds, "Missing small-file measurements")));
         }
     }
-    return benchmark_charts::box_plot(boxes, "Load a small CSV into native structs",
-                                      subtitle, "\xC2\xB5s", true);
+    const double fastest = std::ranges::min_element(boxes, {}, &svgplot::BoxPlotRow::low)->low;
+    const double slowest = std::ranges::max_element(boxes, {}, &svgplot::BoxPlotRow::high)->high;
+    return svgplot::box_plot(boxes, {
+        .title = "Load a small CSV into native structs", .subtitle = subtitle,
+        .unit = "\xC2\xB5s", .note = "lower is better", .sample_label = "round means",
+        .panel_titles = {"30 rows (2.3 KB)", "1,177 rows (100 KB)"}, .row_heading = "Reader",
+        .logarithmic = slowest / fastest > 10
+    }).str();
 }
 
 Boxes vehicle_rankings(const fs::path& path, bool require_all_peers) {
@@ -357,7 +378,7 @@ Boxes vehicle_rankings(const fs::path& path, bool require_all_peers) {
         if (!require_all_peers && samples.at(engine).empty() && engine.first != "cpp" && engine.first != "rust") continue;
         auto times = timed_samples(samples.at(engine), 1, static_cast<std::int64_t>(runs_per_reader),
             path_text(path) + ": missing or inconsistent vehicle ID aggregation runs");
-        ranks.push_back(benchmark_charts::distribution(reader.row(0), std::move(times), bytes / 1e9));
+        ranks.push_back(distribution(reader.row(0), std::move(times), bytes / 1e9));
     }
     return ranks;
 }
@@ -486,7 +507,7 @@ Boxes analysis_rankings(const fs::path& path, const std::string& dataset, bool p
     Boxes ranks;
     const auto add = [&](const std::string& name, const Reader& reader) {
         auto times = measured_seconds(report, name, task);
-        ranks.push_back(benchmark_charts::distribution(reader.row(0), std::move(times), bytes / 1e9));
+        ranks.push_back(distribution(reader.row(0), std::move(times), bytes / 1e9));
     };
     // Custom reports can predate callbacks or omit optional libraries.
     // Require complete worker series whenever a reader is present.
@@ -564,11 +585,11 @@ void write_svg(const fs::path& output, const std::string& svg) {
     require(!file.fail(), "Cannot write " + path_text(output));
 }
 
-bool display_megabytes(const auto& ranks) {
+bool display_megabytes(const auto& ranks, auto metric) {
     std::map<std::string_view, double> fastest_by_library;
     for (const auto& row : ranks) {
         auto& fastest = fastest_by_library[row.label];
-        fastest = std::max(fastest, row.value);
+        fastest = std::max(fastest, row.*metric);
     }
     const auto slower = std::count_if(fastest_by_library.begin(), fastest_by_library.end(),
                                       [](const auto& library) { return library.second < 1.0; });
@@ -576,23 +597,26 @@ bool display_megabytes(const auto& ranks) {
 }
 
 void write_chart(Boxes rows, const std::string& title, const std::string& subtitle, const fs::path& output) {
-    const bool megabytes = display_megabytes(rows);
+    const bool megabytes = display_megabytes(rows, &svgplot::BoxPlotRow::median);
     if (megabytes) {
         for (auto& row : rows) {
             row.low *= 1000;
             row.q1 *= 1000;
-            row.value *= 1000;
+            row.median *= 1000;
             row.q3 *= 1000;
             row.high *= 1000;
         }
     }
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.value > b.value; });
-    write_svg(output, benchmark_charts::box_plot(rows, title, subtitle, megabytes ? "MB/s" : "GB/s"));
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.median > b.median; });
+    write_svg(output, svgplot::box_plot(rows, {
+        .title = title, .subtitle = subtitle, .unit = megabytes ? "MB/s" : "GB/s",
+        .note = "higher is better", .sample_label = "runs"
+    }).str());
 }
 
 void write_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
                  std::string extra_heading = {}) {
-    const bool use_megabytes = display_megabytes(ranks);
+    const bool use_megabytes = display_megabytes(ranks, &svgplot::RankedBarRow::value);
     if (use_megabytes) {
         for (auto& row : ranks) row.value *= 1000.0;
     }
