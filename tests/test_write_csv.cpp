@@ -407,7 +407,7 @@ TEST_CASE("CSV Writer - row-like operator<< and write_row()", "[test_csv_row_lik
         REQUIRE(output.str() == correct.str());
     }
 
-    SECTION("DataFrameRow write_row() uses to_sv_range() without adapter overloads") {
+    SECTION("DataFrameRow write_row() writes visible fields") {
         auto reader =
             "id,name,age\n"
             "1,Alice,30\n"
@@ -538,6 +538,31 @@ TEST_CASE("CSV Writer: DataFrame header-only documents and quoting", "[test_csv_
     REQUIRE(output.str() == "\"first\",\"second\"\n");
 }
 
+TEST_CASE("DataFrame output consumes edited text before the cell expires", "[writer][document_io]") {
+    std::istringstream input("value\nold\nempty\n");
+    CSVReader reader(input);
+    DataFrame<> frame(reader);
+    const auto prefix = std::string(128, 'x');
+    frame.at(0)[0] = prefix + ",\"quoted\"\nnext";
+    frame.at(1)[0] = "";
+    std::ostringstream output;
+    auto writer = make_csv_writer(output);
+    std::string expected;
+    SECTION("Document") {
+        writer << frame;
+        expected = "value\n";
+    }
+#ifdef CSV_HAS_CXX20
+    SECTION("Individual rows") {
+        writer.write_row(frame.at(0)).write_row(frame.at(1));
+    }
+    SECTION("Mutable row range") {
+        writer.write_rows(frame);
+    }
+#endif
+    REQUIRE(output.str() == expected + "\"" + prefix + ",\"\"quoted\"\"\nnext\"\n\"\"\n");
+}
+
 TEST_CASE("CSV Writer: DataFrame document obeys flush policy", "[test_csv_writer][document_io]") {
     struct CountingBuffer : std::stringbuf {
         int sync_calls = 0;
@@ -656,6 +681,13 @@ TEST_CASE("Checked DataFrame writing reports short native rows", "[explicit_erro
     REQUIRE(frame);
     std::ostringstream output;
     CSVWriter<std::ostringstream> writer(output);
+#if CSV_EXCEPTIONS_ENABLED
+    SECTION("Throwing document writer retains only completed rows") {
+        REQUIRE_THROWS_AS(writer << *frame, std::runtime_error);
+        writer.flush();
+        REQUIRE(output.str() == "a,b\n");
+    }
+#endif
     SECTION("Complete frame including header") {
         REQUIRE_FALSE(writer.try_write_frame(*frame, error));
         REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
@@ -722,6 +754,17 @@ TEST_CASE("Checked DataFrame writing retains edits and escapes every record", "[
     REQUIRE(writer.try_flush(error));
     REQUIRE_FALSE(error);
     REQUIRE(output.str() == "id,value\n1,\"x,y\"\n2,29\n1,\"x,y\"\n\"x,y\",29\n");
+}
+
+TEST_CASE("Writing owning strings preserves embedded nulls", "[writer][explicit_errors]") {
+    const std::string value = std::string(80, 'v') + std::string("\0,\"x", 4);
+    std::ostringstream output;
+    auto writer = make_csv_writer(output);
+    CSVError error;
+    REQUIRE(writer.try_write_row(error, std::array<std::string, 1>{{value}}));
+    REQUIRE(writer.try_write_row(error, std::tie(value)));
+    const std::string escaped = "\"" + std::string(80, 'v') + std::string("\0,\"\"x\"\n", 7);
+    REQUIRE(output.str() == escaped + escaped);
 }
 
 TEST_CASE("Checked writers preserve a lone empty field", "[explicit_errors][writer][lone_empty_field]") {
@@ -1006,6 +1049,39 @@ TEST_CASE("serialize writes record_traits records with a header", "[serialize]")
     const std::string csv = csv::serialize<WriteTrade>(trades);
     //! [Serialize example]
     REQUIRE(csv == "ticker,quantity\nGLD,12\nSLV,30\n");
+}
+
+TEST_CASE("serialize batches whole records and drains the tail", "[serialize]") {
+    struct BatchBuffer : std::stringbuf {
+        std::vector<std::streamsize> sizes;
+        int syncs = 0;
+        bool fail_tail = false;
+
+        std::streamsize xsputn(const char* data, std::streamsize size) override {
+            sizes.push_back(size);
+            if (fail_tail && sizes.size() == 2) size = 1;
+            return std::stringbuf::xsputn(data, size);
+        }
+        int sync() override { ++syncs; return 0; }
+    } buffer;
+    std::ostream output(&buffer);
+    // Two 32 KiB records reach the batch threshold exactly.
+    const std::string symbol(32765, 'x');
+    const std::vector<WriteTrade> rows{{symbol, 1}, {symbol, 2}, {"last", 3}};
+    const auto batch = symbol + ",1\n" + symbol + ",2\n";
+    SECTION("Complete range") {
+        csv::serialize(output, rows, false);
+        REQUIRE(buffer.str() == batch + "last,3\n");
+        REQUIRE(buffer.syncs >= 1);
+        REQUIRE(buffer.syncs <= 2);
+    }
+    SECTION("Partial final write is never retried") {
+        output.exceptions(std::ios::badbit);
+        buffer.fail_tail = true;
+        REQUIRE_THROWS_AS(csv::serialize(output, rows, false), std::ios_base::failure);
+        REQUIRE(buffer.str() == batch + "l");
+    }
+    REQUIRE(buffer.sizes == std::vector<std::streamsize>{65536, 7});
 }
 
 namespace {

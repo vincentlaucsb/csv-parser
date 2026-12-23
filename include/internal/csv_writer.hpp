@@ -213,6 +213,12 @@ namespace internals {
     template<typename KeyType>
     struct is_data_frame<DataFrame<KeyType>> : std::true_type {};
 
+    template<typename T>
+    struct is_data_frame_row : std::false_type {};
+
+    template<typename KeyType>
+    struct is_data_frame_row<DataFrameRow<KeyType>> : std::true_type {};
+
     /** SFINAE trait: detects if a type is iterable (has std::begin/end). */
     template<typename T, typename = void>
     struct is_iterable : std::false_type {};
@@ -405,9 +411,8 @@ namespace internals {
 #ifdef CSV_HAS_CXX20
             return write_rows(frame);
 #else
-            // Older standards use the existing visible-row conversion path.
             for (const auto& row : frame) {
-                append_range_fields(std::vector<std::string>(row));
+                append_frame_fields(row);
                 end_record();
                 flush_batch_if_needed();
             }
@@ -926,12 +931,39 @@ namespace internals {
             finish_write_call();
         }
 
+#if CSV_EXCEPTIONS_ENABLED
+        template<typename KeyType>
+        void append_frame_fields(const DataFrameRow<KeyType>& row) {
+            const size_t start = batch_buffer_.size();
+            const size_t width = row.size();
+            try {
+                for (size_t i = 0; i < width; ++i) {
+                    if (i) batch_buffer_.push_back(Delim);
+                    // An edited cell owns its text. Consume the view before
+                    // the temporary cell dies at the end of this statement.
+                    write_escaped_field(row.make_cell(i).get_sv());
+                }
+                if (width == 1) quote_lone_empty_field(start);
+            } catch (...) {
+                // A short source row can fail after earlier fields were
+                // appended. Never flush that partial row on destruction.
+                batch_buffer_.resize(start);
+                throw;
+            }
+        }
+#endif
+
 #ifdef CSV_HAS_CXX20
         template<typename Row>
         void append_row_like(Row&& row) {
             IF_CONSTEXPR(internals::csv_string_field_range<Row>) {
                 append_range_fields(std::forward<Row>(row));
             }
+#if CSV_EXCEPTIONS_ENABLED
+            else IF_CONSTEXPR(internals::is_data_frame_row<typename std::decay<Row>::type>::value) {
+                append_frame_fields(row);
+            }
+#endif
             else {
                 append_range_fields(row.to_sv_range());
             }
@@ -939,6 +971,10 @@ namespace internals {
             end_record();
         }
 #endif
+
+        void write_field(const std::string& value) {
+            write_escaped_field(csv::string_view(value.data(), value.size()));
+        }
 
         // Preserve the owning checked field through serialization. This also
         // avoids instantiating the string-conversion fallback in C++11/14.
@@ -1174,6 +1210,9 @@ namespace internals {
             "specialization, or reflectable public members (pass ForcePrivate=true for "
             "an unannotated record with private members).");
         auto writer = make_csv_writer(out);
+        // Serialize the range as one document. Large batches drain at
+        // record boundaries, and the final flush sends the remaining rows.
+        writer.set_auto_flush(false);
         // Class-template dispatch instantiates only the selected write path. Before
         // C++17, IF_CONSTEXPR compiles both arms, and the forced path would fail its
         // static_assert for public records.
