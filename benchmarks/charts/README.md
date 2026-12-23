@@ -36,8 +36,9 @@ at the median load time and ends at the median round-trip time. Use the
 [split-timing harness](../comparisons/dataframe_roundtrip/README.md#reproduce-on-windows)
 for new results.
 
-The small-file chart groups readers by file size on a shared
-elapsed-time axis. It uses a logarithmic axis when the slowest time is
+The small-file chart shows the 30-row and 1,177-row inputs side by side.
+Both panels use the same reader order and elapsed-time scale. The axis
+is logarithmic when the slowest time is
 more than ten times the fastest. An asterisk flags rounded prices in the
 [recorded samples](../comparisons/small_files/README.md).
 

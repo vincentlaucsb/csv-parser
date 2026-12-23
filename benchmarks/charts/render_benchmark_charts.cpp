@@ -299,7 +299,7 @@ std::string small_file_chart(const fs::path& path, const std::string& subtitle) 
     require(rounds % 6 == 0, "Incomplete small-file rotation");
     Boxes boxes;
     for (const auto rows : {30, 1177}) {
-        const auto first = boxes.size();
+        // Keep each reader on the same line across both file sizes.
         for (const auto& reader : {parser_readers[0], glaze, strasser}) {
             auto label = reader.row(0);
             if (rounded[reader.id]) label.label += '*';
@@ -307,8 +307,6 @@ std::string small_file_chart(const fs::path& path, const std::string& subtitle) 
             boxes.push_back(benchmark_charts::distribution(label,
                 timed_samples(samples.at({reader.id, rows}), 0, rounds, "Missing small-file measurements")));
         }
-        std::stable_sort(boxes.begin() + first, boxes.end(),
-                         [](const auto& a, const auto& b) { return a.value < b.value; });
     }
     return benchmark_charts::box_plot(boxes, "Load a small CSV into native structs",
                                       subtitle, "\xC2\xB5s", true);
