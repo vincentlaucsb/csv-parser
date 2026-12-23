@@ -2,6 +2,12 @@
 
 # Internal Architecture
 
+See the [workflow diagrams and dispatch matrix](../../docs/architecture/paths.md)
+for the versioned read paths and the [maintenance rules](AGENTS.md).
+PR diagrams and performance tables compare master with the full PR head.
+[SIMD classification](basic_csv_parser_simd.hpp) feeds both the DFA skip
+and the optional block scan on AVX2, SSE2 and NEON builds.
+
 This document describes the high-level architecture of the CSV parser internals and how major classes interact.
 
 Scope:
@@ -246,6 +252,15 @@ Serial bound reads stage one record at a time while borrowing the source
 driver's active input window. Files and streams both retain the input window
 until its queued records have drained. A mode switch resumes at the first
 unread record's offset in those bytes. A width error uses that same span.
+
+[Member callbacks](csv_callback.hpp) drain buffered ordinary rows before
+switching to direct scanning. A serial stop retains the driver suffix.
+Parallel stops retain validated [callback batches](parser/callback_batch.hpp)
+in the existing active queue slot without a binding plan. Another callback
+continues at the saved batch index. Switching consumers instead restores
+the resident input offset through the same hook used by bound reads.
+The [dispatch diagrams](../../docs/architecture/paths.md) describe the
+bounded and unbounded scanner paths and the limits on prefetching.
 
 Direct typed reads retain the latest record mapping on `CSVReader` and share
 the bound-read machinery and active queue. The mapping stores member pointers

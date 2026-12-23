@@ -63,7 +63,7 @@ def run_sample(case, workload, path, size, expected):
         mode = "collect-vector" if engine == "cpp" and workload == "collect" else workload
         command = [executable, mode, path, str(workers)]
     else:
-        command = [executable, "--vehicle-id", engine, path]
+        command = [executable, "--vehicle-id", f"arrow{workers}" if engine == "arrow" else engine, path]
     result = subprocess.run(command, capture_output=True, text=True)
     context = f"{engine} {workload} {path.name} ({workers} workers)"
     if result.returncode:
@@ -125,7 +125,7 @@ def parse_args():
     parser.add_argument("--data-dir", type=Path, help="Generated datasets directory")
     parser.add_argument("--vehicles-only", action="store_true", help="Measure only ID aggregation on vehicles.csv")
     parser.add_argument("--vehicle-peers", type=Path, help="csv_parser_multi_pass_bench executable for additional readers")
-    parser.add_argument("--vehicle-engines", nargs="+", choices=("glaze", "rapidcsv", "zsv", "strasser"),
+    parser.add_argument("--vehicle-engines", nargs="+", choices=("glaze", "rapidcsv", "zsv", "strasser", "arrow"),
                         help="Additional readers built into --vehicle-peers")
     parser.add_argument("--rows", default=2_500_000, type=positive_int, help="Rows per generated fixture")
     parser.add_argument("--runs", default=8, type=positive_int, help="Measured runs per configuration")
@@ -157,7 +157,11 @@ def print_summary(samples, cases):
 def compare(args):
     cases = [("cpp", args.cpp.resolve(), workers) for workers in args.workers]
     cases.append(("rust", args.rust.resolve(), 1))
-    vehicle_cases = cases + [(engine, args.vehicle_peers.resolve(), 1) for engine in (args.vehicle_engines or ())]
+    vehicle_cases = cases + [
+        (engine, args.vehicle_peers.resolve(), count)
+        for engine in (args.vehicle_engines or ())
+        for count in (args.workers if engine == "arrow" else [1])
+    ]
     profiles = () if args.vehicles_only else PROFILES
     generated = [
         (profile, args.data_dir / f"bench_8col_{profile}_{args.rows}_rows_standard.csv")

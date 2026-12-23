@@ -11,6 +11,7 @@ This library tries to be **fast for developers** and **fast for your computer**.
   - [Choosing a read API](#choosing-a-read-api)
   - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+  - [Visiting borrowed rows](#visiting-borrowed-rows)
   - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
@@ -34,10 +35,11 @@ This library tries to be **fast for developers** and **fast for your computer**.
 
 - [Bind local variables](#reading-into-local-variables) to sum a few known columns in a loop.
 - [Read into a struct](#reading-into-a-struct) to pass related values to another function as one record.
+- [Visit borrowed rows](#visiting-borrowed-rows) to inspect decoded fields during a callback.
 - [Read a `CSVRow`](#streaming-large-files-with-iterators) to explore an unfamiliar schema or keep a complete row for later.
 
 The [read API guide](https://vincentlaucsb.github.io/csv-parser/reading_apis.html)
-compares all three with numbers, string views and owning strings at 1, 4 and 12 parser workers.
+compares bindings, structs and `CSVRow` with numbers, string views and owning strings at 1, 4 and 12 parser workers.
 
 These examples use `trades.csv`.
 
@@ -97,6 +99,34 @@ while using a borrowed field view. **API change** — `CSVRow::raw_str()`
 was removed. Use `raw_length()` for the original byte count and
 `byte_offset()` to locate the record in an unchanged source.
 [Migration and record boundaries](https://vincentlaucsb.github.io/csv-parser/row_iterators.html)
+
+### Visiting borrowed rows
+
+Use `CSVReader::for_each_row` to inspect decoded text in source order. This example
+counts empty fields without keeping any rows.
+
+```cpp
+#include "csv.hpp"
+
+int main() {
+    std::size_t empty = 0;
+    csv::CSVReader reader("trades.csv");
+    auto error = reader.for_each_row([&](csv::CSVRowView row) {
+        for (auto field : row) empty += field.empty();
+    });
+    return error ? 1 : 0;
+}
+```
+
+The view and all borrowed text expire when the callback returns. Copy text
+you need later into a `std::string`. Check `row.size()` before indexing or
+use `row.try_field(index, error)`. The callback always runs on the calling
+thread, even with parallel parsing. Return `false` to stop successfully.
+The next read on the same reader starts after the row you just visited.
+For a full scan, prefer a `void` callback. Returning `bool` or `CSVError`
+limits serial batching and disables parallel window prefetching, even
+when the callback always continues.
+See [callback controls and error handling](https://vincentlaucsb.github.io/csv-parser/reading_apis.html#row_callbacks).
 
 ### Reading into local variables
 
@@ -214,24 +244,25 @@ Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
 ### Show me the numbers
-On modern consumer PCs, this is the fastest production-grade C++ library for large CSV files [as measured by our benchmarks](benchmarks/README.md).
+These [benchmarks](benchmarks/README.md) measure different jobs, from editing
+a document to loading a vector of native records. We ran each comparison
+with a warm file cache on an Intel Core i5-12400 (6 cores, 12 logical CPUs).
+Throughput uses decimal MB/s or GB/s. In the box plots, the line marks the
+median, the box spans the middle 50% of runs and the whiskers show the full range.
 
-These graphs show median times or throughput for warm-cache runs on an Intel Core i5-12400
-(6 cores, 12 logical CPUs). Throughput uses decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
-
-Each chart includes libraries that support the workload and pass output verification.
 With a **dynamic schema**, readers discover the columns at runtime. With a
-**fixed schema**, they populate a predefined record type. Benchmarks marked
-**Selected columns** use only the columns named in the task.
+**fixed schema**, they populate a predefined record type. **Selected columns**
+means the benchmark only uses the named fields. Apache Arrow C++ builds a
+table of the requested columns. We include rapidcsv in the editable
+document comparison.
 
 #### DataFrame vs rapidcsv (Dynamic schema)
 
-**csv-parser finished loading, editing and saving five million rows before
-rapidcsv finished loading them.** With one worker, csv-parser took 3.01 seconds
-for the full round trip. rapidcsv took 3.49 seconds to load and 8.21 seconds
-for the round trip.
+With one worker, csv-parser loaded, edited and saved five million rows in
+**2.56 seconds**. With twelve workers the full round trip took **1.95 seconds**.
+rapidcsv took 3.77 seconds to load the document and 10.30 seconds for the round trip.
 
-![Editable CSV documents. csv-parser loaded, edited and saved in 2.46 seconds with 12 workers or 3.01 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+![Load, edit and save five million records. Median round-trip times were 2.56 s and 1.95 s for csv-parser with one and twelve workers, and 10.30 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries changed the same two cells by column name and saved the
 whole document. We checked every saved byte after timing.
@@ -239,20 +270,24 @@ whole document. We checked every saved byte after timing.
 
 #### Load a vector of native records (Fixed schema)
 
-![File to native structs. csv-parser with 12 workers leads at 815.1 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs with 12 workers. csv-parser reached 758.2 MB/s and Apache Arrow reached 647.4 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
-`std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
+`std::vector<Trade>(reader)` with an explicit format. Arrow reads the three named
+columns into a table and then fills the same owning C++ vector.
+[Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
 #### Profile a CSV before import (Dynamic schema)
 
 How wide should each column be? Each reader discovers the schema at runtime
 and visits all 40 million decoded fields. The profile counts records and
 columns, tracks empty fields, maximum length and total bytes per column,
-and finds the longest decoded record.
+and finds the longest decoded record. csv-parser uses `for_each_row`
+with one ordered callback on the calling thread. The results include
+a separate `CSVRow` control in the [tables](benchmarks/comparisons/analysis/README.md).
 
-![Import profile of five million quoted records. csv-parser with 12 workers reached 825.7 MB/s and libzsv reached 687.5 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. With 12 workers csv-parser reached 1,383.9 MB/s and Apache Arrow reached 824.3 MB/s.](docs/assets/import-profile.svg)
 
 [Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
@@ -262,34 +297,34 @@ Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. csv-parser with 12 workers reached 877.0 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. With 12 workers csv-parser reached 871.7 MB/s and Apache Arrow reached 636.4 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. csv-parser with 12 workers reached 643.5 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. With 12 workers csv-parser reached 642.2 MB/s and Apache Arrow reached 611.0 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
 #### Aggregate vehicle listing IDs (Selected columns)
 
-![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,309 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation. With 12 workers csv-parser reached 4.60 GB/s and Apache Arrow reached 2.67 GB/s.](docs/assets/vehicle-id-aggregation.svg)
 
-Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.34 seconds (4.31 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+With twelve workers csv-parser scanned a 1.45 GB Craigslist CSV in
+**0.315 seconds (4.60 GB/s)** to compute the count, minimum,
+maximum and sum of listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 #### Load a small CSV into native structs
 
-csv-parser is fast on tiny files, too. Glaze finished **1.7 µs ahead**
-on the [2.3 KB file](benchmarks/comparisons/small_files/mixed30.csv), loading
-300 values in 31.07 µs versus 32.77 µs for csv-parser. On the 100 KB file,
-csv-parser finished about **66 µs ahead** of Glaze.
+Glaze loaded the [30-row file](benchmarks/comparisons/small_files/mixed30.csv)
+in 36.94 µs and csv-parser took 40.13 µs. On the 1,177-row file, csv-parser
+took 241.1 µs and Glaze took 301.2 µs.
 
 Both files have the same ten columns, including integers, floating-point
 values, booleans, UTC timestamps, dates and strings.
 
-![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 32.77 and 212.2 µs, Glaze 31.07 and 278.2 µs, and fast-cpp-csv-parser* 367.4 and 649.3 µs.](docs/assets/small-files.svg)
+![Median time per file for 30 and 1,177 rows. csv-parser took 40.13 and 241.1 µs, Glaze 36.94 and 301.2 µs, and fast-cpp-csv-parser* 410.7 and 715.7 µs.](docs/assets/small-files.svg)
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
 larger file to an adjacent `double`. For example, it returned
@@ -867,3 +902,162 @@ making another checked call, then use `try_flush(error)` or an owned file's
 
 An empty field is written as `""` (if standard `"` is used as the quoting character)
 so a row containing a single empty field stays distinct from a row with no fields, which produces a blank line.
+
+## Acknowledgments
+
+Thank you to everyone who has contributed code, tests, documentation,
+bug reports and careful investigations to csv-parser. The
+[contributor history](https://github.com/vincentlaucsb/csv-parser/graphs/contributors)
+records work across the project. We also appreciate the people who
+helped reproduce and fix problems without submitting a patch.
+
+<details>
+<summary>Contributions, newest accepted work first</summary>
+
+Each profile links to the account that submitted the work or report.
+Where GitHub could not match a Git author or co-author to a profile,
+the linked commit preserves the name recorded in Git.
+
+- [@vincentlaucsb](https://github.com/vincentlaucsb) wrote the original parser and added direct field conversion for typed reads. [#373](https://github.com/vincentlaucsb/csv-parser/pull/373) [0b878e1c](https://github.com/vincentlaucsb/csv-parser/commit/0b878e1cee2b71a1dd84beebd1d1eec296673c92)
+- [@mikomikotaishi](https://github.com/mikomikotaishi) added C++20 module support and reflection annotations for renaming or skipping fields. [#367](https://github.com/vincentlaucsb/csv-parser/pull/367) [#362](https://github.com/vincentlaucsb/csv-parser/pull/362)
+- [@g4lb](https://github.com/g4lb) accelerated short-field copies with a single fixed-size copy. [#368](https://github.com/vincentlaucsb/csv-parser/pull/368)
+- [@emincan2000](https://github.com/emincan2000) preserved a lone empty field when writing a record. [#350](https://github.com/vincentlaucsb/csv-parser/pull/350)
+- [@al0fdf](https://github.com/al0fdf) reported the build failure that led to support for disabling exceptions. [#342](https://github.com/vincentlaucsb/csv-parser/pull/342) [#296](https://github.com/vincentlaucsb/csv-parser/issues/296)
+- [@ac1982](https://github.com/ac1982) added whole-file DataFrame loading and writing with headers and edits. [#341](https://github.com/vincentlaucsb/csv-parser/pull/341)
+- [@youdie006](https://github.com/youdie006) fixed serialization of the smallest signed integers and invalid JSON numbers. [#336](https://github.com/vincentlaucsb/csv-parser/pull/336) [#334](https://github.com/vincentlaucsb/csv-parser/pull/334)
+- [@fhgffy](https://github.com/fhgffy) preserved sparse edits when selecting DataFrame rows. [#332](https://github.com/vincentlaucsb/csv-parser/pull/332)
+- [@toxicbloud](https://github.com/toxicbloud) requested consistent v-prefixed release tags. [#330](https://github.com/vincentlaucsb/csv-parser/pull/330) [#320](https://github.com/vincentlaucsb/csv-parser/issues/320)
+- [@Lonely-Dream](https://github.com/Lonely-Dream) added a compile check for floating-point `std::from_chars` support. [#328](https://github.com/vincentlaucsb/csv-parser/pull/328) [#327](https://github.com/vincentlaucsb/csv-parser/issues/327)
+- [@Quplet](https://github.com/Quplet) contributed JSON nulls for empty cells and reported invalid leading zeros in numeric output. [#325](https://github.com/vincentlaucsb/csv-parser/pull/325) [#324](https://github.com/vincentlaucsb/csv-parser/pull/324) [#323](https://github.com/vincentlaucsb/csv-parser/issues/323) [#322](https://github.com/vincentlaucsb/csv-parser/issues/322) [Git author Jonathan Hart](https://github.com/vincentlaucsb/csv-parser/commit/6010f468e6752d5e57d63778abb668e0251cbb67)
+- [@illusionyy](https://github.com/illusionyy) updated the CMake minimum for MSVC runtime selection. [#318](https://github.com/vincentlaucsb/csv-parser/pull/318)
+- [@Grufoony](https://github.com/Grufoony) reported Apple Clang failures that led to macOS coverage and a floating-point fallback fix, and removed a stray semicolon. [#316](https://github.com/vincentlaucsb/csv-parser/pull/316) [#314](https://github.com/vincentlaucsb/csv-parser/pull/314) [#313](https://github.com/vincentlaucsb/csv-parser/issues/313) [#291](https://github.com/vincentlaucsb/csv-parser/pull/291)
+- [@gistrec](https://github.com/gistrec) fixed column lookup for string views without a trailing null. [#315](https://github.com/vincentlaucsb/csv-parser/pull/315)
+- [@phaedon](https://github.com/phaedon) documented how to use the library with Bazel. [#263](https://github.com/vincentlaucsb/csv-parser/pull/263)
+- [@michaeleisel](https://github.com/michaeleisel) requested runtime control over single-threaded parsing. [#312](https://github.com/vincentlaucsb/csv-parser/pull/312) [#301](https://github.com/vincentlaucsb/csv-parser/pull/301) [#276](https://github.com/vincentlaucsb/csv-parser/issues/276)
+- [@kburchfiel](https://github.com/kburchfiel) identified a gap in the guide to reading, editing and writing CSV data. [#308](https://github.com/vincentlaucsb/csv-parser/pull/308) [#270](https://github.com/vincentlaucsb/csv-parser/issues/270)
+- [@chi-Dev04](https://github.com/chi-Dev04) asked how to preserve blank lines, prompting changes to empty-row handling. [#307](https://github.com/vincentlaucsb/csv-parser/pull/307) [#242](https://github.com/vincentlaucsb/csv-parser/issues/242)
+- [@Mindavi](https://github.com/Mindavi) reported that delimiter guessing overrode an explicit header row. [#306](https://github.com/vincentlaucsb/csv-parser/pull/306) [#195](https://github.com/vincentlaucsb/csv-parser/issues/195)
+- [@sjoubert](https://github.com/sjoubert) improved blank-row handling, proposed a fix for oversized records and diagnosed an iterator counting error. [#271](https://github.com/vincentlaucsb/csv-parser/pull/271) [#288](https://github.com/vincentlaucsb/csv-parser/pull/288) [#218](https://github.com/vincentlaucsb/csv-parser/issues/218) [d51f9e46](https://github.com/vincentlaucsb/csv-parser/commit/d51f9e467529a55e32789ac61fc8b8fa0d35c14d) [#173](https://github.com/vincentlaucsb/csv-parser/issues/173)
+- [@mattday](https://github.com/mattday) requested support for general input streams. [#305](https://github.com/vincentlaucsb/csv-parser/pull/305) [#162](https://github.com/vincentlaucsb/csv-parser/issues/162)
+- [@MichaelSteffens](https://github.com/MichaelSteffens) explained why rewinding fails for some streams and narrowed down corruption at chunk boundaries. [#305](https://github.com/vincentlaucsb/csv-parser/pull/305) [#162](https://github.com/vincentlaucsb/csv-parser/issues/162#issuecomment-1023022813) [#180](https://github.com/vincentlaucsb/csv-parser/issues/180#issuecomment-1025739843)
+- [@mnorfolk03](https://github.com/mnorfolk03) requested parsing string views without copying them into a string stream. [#303](https://github.com/vincentlaucsb/csv-parser/pull/303) [#250](https://github.com/vincentlaucsb/csv-parser/issues/250)
+- [@hsdk123](https://github.com/hsdk123) reported Emscripten build failures and missing include paths for CMake consumers. [#301](https://github.com/vincentlaucsb/csv-parser/pull/301) [#138](https://github.com/vincentlaucsb/csv-parser/issues/138) [#220](https://github.com/vincentlaucsb/csv-parser/pull/220) [#133](https://github.com/vincentlaucsb/csv-parser/issues/133)
+- [@addy90](https://github.com/addy90) proposed fixes for noncopyable input streams and MSVC language detection. [#300](https://github.com/vincentlaucsb/csv-parser/pull/300) [#295](https://github.com/vincentlaucsb/csv-parser/issues/295) [#288](https://github.com/vincentlaucsb/csv-parser/pull/288) [#259](https://github.com/vincentlaucsb/csv-parser/issues/259)
+- [@alastairUK](https://github.com/alastairUK) documented 32-bit MSVC conversion warnings. [#300](https://github.com/vincentlaucsb/csv-parser/pull/300) [#136](https://github.com/vincentlaucsb/csv-parser/issues/136)
+- [@YamingPei](https://github.com/YamingPei) fixed a race between queue shutdown and worker notifications. [#298](https://github.com/vincentlaucsb/csv-parser/pull/298)
+- [@jharwell](https://github.com/jharwell) reproduced crashes that exposed lifetime bugs in large-file parsing. [#294](https://github.com/vincentlaucsb/csv-parser/pull/294) [#293](https://github.com/vincentlaucsb/csv-parser/issues/293) [#286](https://github.com/vincentlaucsb/csv-parser/pull/286) [#278](https://github.com/vincentlaucsb/csv-parser/issues/278)
+- [@Plukers](https://github.com/Plukers) reported an extra stream row after a final newline, prompting an EOF regression test. [#294](https://github.com/vincentlaucsb/csv-parser/pull/294) [#149](https://github.com/vincentlaucsb/csv-parser/issues/149)
+- [@digimap2000](https://github.com/digimap2000) explicitly deleted an unusable reader move assignment operator. [#292](https://github.com/vincentlaucsb/csv-parser/pull/292)
+- [@jerome2024](https://github.com/jerome2024) documented a GCC warning in a report closed after stricter CI checks were added. [#291](https://github.com/vincentlaucsb/csv-parser/pull/291) [#233](https://github.com/vincentlaucsb/csv-parser/issues/233)
+- [@g199209](https://github.com/g199209) diagnosed a read past EOF for files whose size exactly matched a multiple of the chunk size. [#290](https://github.com/vincentlaucsb/csv-parser/pull/290) [#267](https://github.com/vincentlaucsb/csv-parser/issues/267)
+- [@kfiring](https://github.com/kfiring) corrected the stream type used when constructing a writer from a filename. [#251](https://github.com/vincentlaucsb/csv-parser/pull/251)
+- [@RUSLoker](https://github.com/RUSLoker) updated the minimum CMake version for newer toolchains. [#284](https://github.com/vincentlaucsb/csv-parser/pull/284)
+- [@distractor](https://github.com/distractor) reported unwanted coverage linkage in Linux debug builds. [#287](https://github.com/vincentlaucsb/csv-parser/pull/287) [#279](https://github.com/vincentlaucsb/csv-parser/issues/279)
+- [@oschonrock](https://github.com/oschonrock) reported coverage linkage, initialization and move warnings, ignored reader settings and incorrect decimal output. [#287](https://github.com/vincentlaucsb/csv-parser/pull/287) [#184](https://github.com/vincentlaucsb/csv-parser/issues/184) [#161](https://github.com/vincentlaucsb/csv-parser/pull/161) [#145](https://github.com/vincentlaucsb/csv-parser/issues/145) [65dae066](https://github.com/vincentlaucsb/csv-parser/commit/65dae066d0a2375e1b1d01eb0f8a57f1135bbca7) [#142](https://github.com/vincentlaucsb/csv-parser/issues/142) [#137](https://github.com/vincentlaucsb/csv-parser/pull/137) [#143](https://github.com/vincentlaucsb/csv-parser/issues/143) [#78](https://github.com/vincentlaucsb/csv-parser/pull/78) [#65](https://github.com/vincentlaucsb/csv-parser/issues/65)
+- [@willson556](https://github.com/willson556) proposed limiting coverage flags to development builds. [#287](https://github.com/vincentlaucsb/csv-parser/pull/287) [#277](https://github.com/vincentlaucsb/csv-parser/pull/277)
+- [@belzebuu](https://github.com/belzebuu) reported failures with empty files and headerless input during delimiter detection. [#286](https://github.com/vincentlaucsb/csv-parser/pull/286) [#285](https://github.com/vincentlaucsb/csv-parser/issues/285) [#126](https://github.com/vincentlaucsb/csv-parser/pull/126) [#116](https://github.com/vincentlaucsb/csv-parser/issues/116)
+- [@fs273](https://github.com/fs273) reported a read failure that terminated the process instead of propagating the error. [#286](https://github.com/vincentlaucsb/csv-parser/pull/286) [#252](https://github.com/vincentlaucsb/csv-parser/issues/252)
+- [@MortenMacFly](https://github.com/MortenMacFly) provided a failing wide-header example for delimiter detection. [#286](https://github.com/vincentlaucsb/csv-parser/pull/286) [#283](https://github.com/vincentlaucsb/csv-parser/issues/283)
+- [@CrustyAuklet](https://github.com/CrustyAuklet) reported a stream chunk-boundary error and an earlier crash on files with comment lines. [#282](https://github.com/vincentlaucsb/csv-parser/pull/282) [#180](https://github.com/vincentlaucsb/csv-parser/issues/180) [#20](https://github.com/vincentlaucsb/csv-parser/pull/20) [#13](https://github.com/vincentlaucsb/csv-parser/issues/13)
+- [@jimbeveridge](https://github.com/jimbeveridge) isolated the chunk-boundary failure to stream reads on Visual Studio. [#282](https://github.com/vincentlaucsb/csv-parser/pull/282) [#180](https://github.com/vincentlaucsb/csv-parser/issues/180#issuecomment-1001301798)
+- [@kiyoshi0205](https://github.com/kiyoshi0205) supplied a failing input that exposed an uncaught worker error. [#282](https://github.com/vincentlaucsb/csv-parser/pull/282) [#264](https://github.com/vincentlaucsb/csv-parser/issues/264)
+- [@lamorlette-cintoo](https://github.com/lamorlette-cintoo) reproduced the stream failure on inputs larger than the default chunk size. [#282](https://github.com/vincentlaucsb/csv-parser/pull/282) [#202](https://github.com/vincentlaucsb/csv-parser/issues/202) [#180](https://github.com/vincentlaucsb/csv-parser/issues/180)
+- [@xing-cg](https://github.com/xing-cg) fixed stream corruption across chunks and propagated memory-mapping errors from worker threads. [#282](https://github.com/vincentlaucsb/csv-parser/pull/282) [#281](https://github.com/vincentlaucsb/csv-parser/issues/281) [#280](https://github.com/vincentlaucsb/csv-parser/issues/280)
+- [@jungjin09](https://github.com/jungjin09) provided a header corruption example for unsigned-character platforms. [#260](https://github.com/vincentlaucsb/csv-parser/pull/260) [#222](https://github.com/vincentlaucsb/csv-parser/issues/222)
+- [@txemaotero](https://github.com/txemaotero) fixed lookup-table bounds on platforms where `char` is unsigned. [#260](https://github.com/vincentlaucsb/csv-parser/pull/260)
+- [@arashbm](https://github.com/arashbm) made `CSVReader` a C++20 input range and added range tests and CI coverage. [#275](https://github.com/vincentlaucsb/csv-parser/pull/275)
+- [@pratzl](https://github.com/pratzl) identified why the reader failed the C++20 input range requirements. [#275](https://github.com/vincentlaucsb/csv-parser/pull/275) [#191](https://github.com/vincentlaucsb/csv-parser/issues/191)
+- [@Markuu-s](https://github.com/Markuu-s) fixed delimiter detection for stream input. [#274](https://github.com/vincentlaucsb/csv-parser/pull/274) [#273](https://github.com/vincentlaucsb/csv-parser/issues/273)
+- [@sangoblin](https://github.com/sangoblin) supplied a file that reproduced incorrect numeric reads during stream delimiter detection. [#274](https://github.com/vincentlaucsb/csv-parser/pull/274) [#272](https://github.com/vincentlaucsb/csv-parser/issues/272)
+- [@hirohira9119](https://github.com/hirohira9119) reset stream parser state between reads, supported string views without a trailing null and investigated unsigned-character indexing. [#245](https://github.com/vincentlaucsb/csv-parser/pull/245) [#248](https://github.com/vincentlaucsb/csv-parser/pull/248) [#247](https://github.com/vincentlaucsb/csv-parser/pull/247)
+- [@UltimateEvil](https://github.com/UltimateEvil) demonstrated that parsing a substring could read beyond the view. [#248](https://github.com/vincentlaucsb/csv-parser/pull/248) [#232](https://github.com/vincentlaucsb/csv-parser/issues/232)
+- [@aluaces](https://github.com/aluaces) corrected the array size in an example. [#246](https://github.com/vincentlaucsb/csv-parser/pull/246)
+- [@cailtin](https://github.com/cailtin) reported a GCC 10 compilation failure. [#239](https://github.com/vincentlaucsb/csv-parser/pull/239) [#194](https://github.com/vincentlaucsb/csv-parser/issues/194)
+- [@cxwx](https://github.com/cxwx) reported unavailable floating-point `from_chars` overloads in the macOS benchmark build. [#239](https://github.com/vincentlaucsb/csv-parser/pull/239) [#257](https://github.com/vincentlaucsb/csv-parser/issues/257)
+- [@Montage-eloise](https://github.com/Montage-eloise) submitted the GCC 10 compilation fix. [#239](https://github.com/vincentlaucsb/csv-parser/pull/239) [Git co-author tianxing](https://github.com/vincentlaucsb/csv-parser/commit/02750927897dbc7e2ebd1a8e35e349a202f8e381)
+- [@vulder](https://github.com/vulder) removed deprecated whitespace in the `_sv` literal declaration. [#258](https://github.com/vincentlaucsb/csv-parser/pull/258)
+- [@ssg-aero](https://github.com/ssg-aero) replaced the `NAN` macro with a typed quiet NaN for column statistics. [#265](https://github.com/vincentlaucsb/csv-parser/pull/265)
+- [@OliverWangData](https://github.com/OliverWangData) corrected the preprocessor checks that detect the C++ standard. [#268](https://github.com/vincentlaucsb/csv-parser/pull/268)
+- [@JonasKellerer](https://github.com/JonasKellerer) provided the AddressSanitizer report that exposed a use-after-free on large files. [#237](https://github.com/vincentlaucsb/csv-parser/pull/237) [#217](https://github.com/vincentlaucsb/csv-parser/issues/217)
+- [@ludovicdelfau](https://github.com/ludovicdelfau) fixed Windows header casing for cross-compilers and diagnosed a field-storage use-after-free. [#237](https://github.com/vincentlaucsb/csv-parser/pull/237) [#235](https://github.com/vincentlaucsb/csv-parser/pull/235#issuecomment-2165690067)
+- [@rajgoel](https://github.com/rajgoel) removed a format copy in delimiter scoring that triggered a GCC warning. [#236](https://github.com/vincentlaucsb/csv-parser/pull/236) [#234](https://github.com/vincentlaucsb/csv-parser/issues/234)
+- [@nbarrios1337](https://github.com/nbarrios1337) identified a case-sensitive Windows header path that broke MinGW cross-compilation. [#235](https://github.com/vincentlaucsb/csv-parser/pull/235) [#204](https://github.com/vincentlaucsb/csv-parser/issues/204)
+- [@wilfz](https://github.com/wilfz) added decimal parsing with a configurable decimal separator. [#226](https://github.com/vincentlaucsb/csv-parser/pull/226)
+- [@msrd0](https://github.com/msrd0) reproduced parsing failures with mixed carriage returns and line feeds. [0abcfad5](https://github.com/vincentlaucsb/csv-parser/commit/0abcfad5df69e3ab216168cc9503ba753c6bf051) [#223](https://github.com/vincentlaucsb/csv-parser/issues/223)
+- [@PabloElSegundo](https://github.com/PabloElSegundo) diagnosed lost signs when writing negative fractions between zero and minus one. [25a4f7a3](https://github.com/vincentlaucsb/csv-parser/commit/25a4f7a30ff7fb57bea92c214ebac34e16dc82a5) [#230](https://github.com/vincentlaucsb/csv-parser/issues/230)
+- [@Starfa](https://github.com/Starfa) reported a dropped final record ending in an empty field. [44ba3e77](https://github.com/vincentlaucsb/csv-parser/commit/44ba3e77a04f304a78c0239baedc4b20e4df5f8f) [#151](https://github.com/vincentlaucsb/csv-parser/issues/151)
+- [@goranobradovic1](https://github.com/goranobradovic1) reported that a leading plus sign prevented numeric recognition. [11378ab7](https://github.com/vincentlaucsb/csv-parser/commit/11378ab7930b0acaee92ca32f618ce33e05dad89) [#213](https://github.com/vincentlaucsb/csv-parser/issues/213)
+- [@melton1968](https://github.com/melton1968) supplied a regression case combining embedded newlines with an empty last column. [11378ab7](https://github.com/vincentlaucsb/csv-parser/commit/11378ab7930b0acaee92ca32f618ce33e05dad89) [#221](https://github.com/vincentlaucsb/csv-parser/issues/221)
+- [@rtolsma](https://github.com/rtolsma) found a declared iterator decrement operator that lacked an implementation. [11378ab7](https://github.com/vincentlaucsb/csv-parser/commit/11378ab7930b0acaee92ca32f618ce33e05dad89) [#192](https://github.com/vincentlaucsb/csv-parser/issues/192)
+- [@BaptisteLemarcis](https://github.com/BaptisteLemarcis) made building the command-line programs optional in CMake. [#148](https://github.com/vincentlaucsb/csv-parser/pull/148) [Git co-author Baptiste Lemarcis](https://github.com/vincentlaucsb/csv-parser/commit/35f1849ea18dd31ccaaa344e4c5a21eb6445cf0f)
+- [@chrishappy](https://github.com/chrishappy) reported a crash in statistics on empty input that led to a regression test. [#228](https://github.com/vincentlaucsb/csv-parser/pull/228) [#208](https://github.com/vincentlaucsb/csv-parser/issues/208)
+- [@macdew](https://github.com/macdew) identified narrowing conversions in hexadecimal parsing on MSVC. [#227](https://github.com/vincentlaucsb/csv-parser/pull/227) [#136](https://github.com/vincentlaucsb/csv-parser/issues/136#issuecomment-893304201)
+- [@roussec](https://github.com/roussec) identified compiler warnings in hexadecimal parsing. [#227](https://github.com/vincentlaucsb/csv-parser/pull/227) [#200](https://github.com/vincentlaucsb/csv-parser/issues/200)
+- [@aayush749](https://github.com/aayush749) reported a broken documentation link in the README. [ed5a1f60](https://github.com/vincentlaucsb/csv-parser/commit/ed5a1f60a75c0d6f44a990fdea5ff00903984a3a) [#210](https://github.com/vincentlaucsb/csv-parser/issues/210)
+- [@agribov](https://github.com/agribov) identified the second broken documentation URL in the README. [ed5a1f60](https://github.com/vincentlaucsb/csv-parser/commit/ed5a1f60a75c0d6f44a990fdea5ff00903984a3a) [#210](https://github.com/vincentlaucsb/csv-parser/issues/210#issuecomment-1789316375)
+- [@adisidev](https://github.com/adisidev) reported missing include directories when using the library as a CMake subproject. [#220](https://github.com/vincentlaucsb/csv-parser/pull/220) [#135](https://github.com/vincentlaucsb/csv-parser/issues/135)
+- [@gdmsl](https://github.com/gdmsl) demonstrated how to expose the library's headers through its CMake target. [#220](https://github.com/vincentlaucsb/csv-parser/pull/220) [#135](https://github.com/vincentlaucsb/csv-parser/issues/135#issuecomment-942353506)
+- [@grosscol](https://github.com/grosscol) exported the header directory through the CMake target. [#220](https://github.com/vincentlaucsb/csv-parser/pull/220)
+- [@robertcampion](https://github.com/robertcampion) traced the CMake integration failure to include paths that did not propagate to dependents. [#220](https://github.com/vincentlaucsb/csv-parser/pull/220) [#135](https://github.com/vincentlaucsb/csv-parser/issues/135#issuecomment-782428480)
+- [@ClancyWalters](https://github.com/ClancyWalters) spotted an error in a README example. [227b0051](https://github.com/vincentlaucsb/csv-parser/commit/227b00518343eb76ff657d95fd08cfab1f9baa02) [#225](https://github.com/vincentlaucsb/csv-parser/issues/225)
+- [@ahoarau](https://github.com/ahoarau) provided a failing writer test and proposed a correction for digit counting. [fdcafe30](https://github.com/vincentlaucsb/csv-parser/commit/fdcafe3038944527d18be593306fa9d8c17e4f10) [#216](https://github.com/vincentlaucsb/csv-parser/pull/216)
+- [@jleugeri](https://github.com/jleugeri) reproduced incorrect floating-point output near powers of ten. [fdcafe30](https://github.com/vincentlaucsb/csv-parser/commit/fdcafe3038944527d18be593306fa9d8c17e4f10) [#188](https://github.com/vincentlaucsb/csv-parser/issues/188)
+- [@DoozyX](https://github.com/DoozyX) fixed numeric classification of text containing a dash and updated the test framework. [#206](https://github.com/vincentlaucsb/csv-parser/pull/206) [#207](https://github.com/vincentlaucsb/csv-parser/pull/207) [#205](https://github.com/vincentlaucsb/csv-parser/issues/205)
+- [@jamiecook](https://github.com/jamiecook) resolved two MSVC warnings. [#215](https://github.com/vincentlaucsb/csv-parser/pull/215)
+- [@7s9n](https://github.com/7s9n) contributed the original Python bindings. [#183](https://github.com/vincentlaucsb/csv-parser/pull/183)
+- [@berthubert](https://github.com/berthubert) reported a floating-point serialization error in the writer. [#179](https://github.com/vincentlaucsb/csv-parser/pull/179) [#146](https://github.com/vincentlaucsb/csv-parser/issues/146)
+- [@ganler](https://github.com/ganler) requested hexadecimal field parsing. [#179](https://github.com/vincentlaucsb/csv-parser/pull/179) [#169](https://github.com/vincentlaucsb/csv-parser/issues/169)
+- [@max-509](https://github.com/max-509) reported a compiler compatibility problem with parser static assertions. [#179](https://github.com/vincentlaucsb/csv-parser/pull/179) [#163](https://github.com/vincentlaucsb/csv-parser/issues/163)
+- [@viniciusjl](https://github.com/viniciusjl) documented a single-header compilation failure. [#179](https://github.com/vincentlaucsb/csv-parser/pull/179) [#75](https://github.com/vincentlaucsb/csv-parser/issues/75)
+- [@xgdgsc](https://github.com/xgdgsc) corrected C++ standard selection in CI and added Clang builds. [#178](https://github.com/vincentlaucsb/csv-parser/pull/178) [#175](https://github.com/vincentlaucsb/csv-parser/pull/175) [Git co-author sgao](https://github.com/vincentlaucsb/csv-parser/commit/f7db370c258cb51c4a238fdc2e3752f647d4a9aa)
+- [@grunk](https://github.com/grunk) reproduced C++11 compatibility failures in the 2.x releases. [#177](https://github.com/vincentlaucsb/csv-parser/pull/177) [#141](https://github.com/vincentlaucsb/csv-parser/issues/141)
+- [@Holt59](https://github.com/Holt59) demonstrated incorrect output for large floating-point values. [#177](https://github.com/vincentlaucsb/csv-parser/pull/177) [#170](https://github.com/vincentlaucsb/csv-parser/issues/170)
+- [@lunar-seal](https://github.com/lunar-seal) reported that minimal quoting missed fields containing line breaks. [#177](https://github.com/vincentlaucsb/csv-parser/pull/177) [#171](https://github.com/vincentlaucsb/csv-parser/issues/171)
+- [@artpaul](https://github.com/artpaul) fixed reader move construction and Clang warnings. [#161](https://github.com/vincentlaucsb/csv-parser/pull/161) [#160](https://github.com/vincentlaucsb/csv-parser/pull/160)
+- [@alandefreitas](https://github.com/alandefreitas) explained why the reader's defaulted move operations were ill-formed. [#160](https://github.com/vincentlaucsb/csv-parser/pull/160) [#153](https://github.com/vincentlaucsb/csv-parser/issues/153)
+- [@rpadrela](https://github.com/rpadrela) fixed decoding of escaped quotes at either end of a field. [#158](https://github.com/vincentlaucsb/csv-parser/pull/158)
+- [@TobyEalden](https://github.com/TobyEalden) fixed statistics that stopped after the first 5,000 rows. [#156](https://github.com/vincentlaucsb/csv-parser/pull/156) [#155](https://github.com/vincentlaucsb/csv-parser/issues/155)
+- [@stlsoft](https://github.com/stlsoft) guarded the Windows lean-header macro when the build already defines it. [#154](https://github.com/vincentlaucsb/csv-parser/pull/154)
+- [@LukasKerk](https://github.com/LukasKerk) added buffered writers that can skip flushing after each row. [#147](https://github.com/vincentlaucsb/csv-parser/pull/147) [Git co-author Lukas Kerkemeier](https://github.com/vincentlaucsb/csv-parser/commit/e4dd256b3a0dc76235084fce54e463bb7a98848f)
+- [@genshen](https://github.com/genshen) removed a broken SQLite submodule. [#134](https://github.com/vincentlaucsb/csv-parser/pull/134)
+- [@bigerl](https://github.com/bigerl) initialized the reader with the supplied file format. [#137](https://github.com/vincentlaucsb/csv-parser/pull/137)
+- [@JoshuaKast](https://github.com/JoshuaKast) demonstrated that a reader ignored the requested headerless format. [#137](https://github.com/vincentlaucsb/csv-parser/pull/137) [#132](https://github.com/vincentlaucsb/csv-parser/issues/132)
+- [@Magiczne](https://github.com/Magiczne) reported a compilation failure involving `back_inserter`. [#130](https://github.com/vincentlaucsb/csv-parser/pull/130) [#129](https://github.com/vincentlaucsb/csv-parser/issues/129)
+- [@marcobusemann](https://github.com/marcobusemann) requested a way to parse a single record of unknown width without a header. [#130](https://github.com/vincentlaucsb/csv-parser/pull/130) [#102](https://github.com/vincentlaucsb/csv-parser/issues/102)
+- [@Dkapps](https://github.com/Dkapps) reported that the README link to the online documentation was unavailable. [#127](https://github.com/vincentlaucsb/csv-parser/pull/127) [#111](https://github.com/vincentlaucsb/csv-parser/issues/111)
+- [@fakuivan](https://github.com/fakuivan) requested support for writing rows from `std::array`. [#127](https://github.com/vincentlaucsb/csv-parser/pull/127) [#118](https://github.com/vincentlaucsb/csv-parser/issues/118)
+- [@alongL](https://github.com/alongL) found an invalid iterator on header-only files. [#126](https://github.com/vincentlaucsb/csv-parser/pull/126) [#121](https://github.com/vincentlaucsb/csv-parser/issues/121)
+- [@f3rm4rf3r](https://github.com/f3rm4rf3r) restored compatibility with older CMake versions and provided a regression case for single-column files. [#126](https://github.com/vincentlaucsb/csv-parser/pull/126) [#105](https://github.com/vincentlaucsb/csv-parser/issues/105) [#104](https://github.com/vincentlaucsb/csv-parser/pull/104) [Git co-author Fernando Martin](https://github.com/vincentlaucsb/csv-parser/commit/8df0cba98045e08216aabe3e9241c2074aeca581)
+- [@foolnotion](https://github.com/foolnotion) reported a single-header compilation error and incorrect parsing of fractional numbers. [#113](https://github.com/vincentlaucsb/csv-parser/pull/113) [#112](https://github.com/vincentlaucsb/csv-parser/issues/112) [#16](https://github.com/vincentlaucsb/csv-parser/pull/16) [#15](https://github.com/vincentlaucsb/csv-parser/issues/15)
+- [@nhanders](https://github.com/nhanders) corrected remaining math calls in the single-header build. [#113](https://github.com/vincentlaucsb/csv-parser/pull/113)
+- [@scottfurry](https://github.com/scottfurry) flagged a broken documentation link and a certificate problem. [b7bb4720](https://github.com/vincentlaucsb/csv-parser/commit/b7bb4720783c86b436ced3d765e96ad98f702002) [#120](https://github.com/vincentlaucsb/csv-parser/issues/120)
+- [@yosefl20](https://github.com/yosefl20) fixed compilation when `isnan` was unavailable in the global namespace. [#110](https://github.com/vincentlaucsb/csv-parser/pull/110) [Git author Yosef Lin](https://github.com/vincentlaucsb/csv-parser/commit/009cda5e7c6154a171b64fb3d7b51881595f9f07)
+- [@peza8](https://github.com/peza8) switched math includes to `<cmath>` for GCC 9 compatibility. [#108](https://github.com/vincentlaucsb/csv-parser/pull/108) [Git co-author Josh Perry](https://github.com/vincentlaucsb/csv-parser/commit/140a1bc6b0b734dbc40dd4a62de68246327afcbd)
+- [@RyanMarcus](https://github.com/RyanMarcus) guarded MSVC region pragmas on other compilers. [#107](https://github.com/vincentlaucsb/csv-parser/pull/107)
+- [@onurtemizkan](https://github.com/onurtemizkan) avoided a collision with the system `PAGE_SIZE` macro. [#101](https://github.com/vincentlaucsb/csv-parser/pull/101)
+- [@MarcelRoelofs](https://github.com/MarcelRoelofs) identified the missing inline marker that caused multiple definitions across translation units. [d94e9010](https://github.com/vincentlaucsb/csv-parser/commit/d94e90101d80603e69b68fc083f0e8d6589628e1) [#99](https://github.com/vincentlaucsb/csv-parser/issues/99)
+- [@andvalb](https://github.com/andvalb) reproduced build failures when Windows headers preceded the parser. [#98](https://github.com/vincentlaucsb/csv-parser/pull/98) [#82](https://github.com/vincentlaucsb/csv-parser/issues/82)
+- [@bangusi](https://github.com/bangusi) supplied a large-file crash case, identified a Windows macro conflict and requested an option to disable quoting. [#98](https://github.com/vincentlaucsb/csv-parser/pull/98) [#96](https://github.com/vincentlaucsb/csv-parser/issues/96) [#90](https://github.com/vincentlaucsb/csv-parser/issues/90) [#83](https://github.com/vincentlaucsb/csv-parser/issues/83)
+- [@OzanCansel](https://github.com/OzanCansel) supplied the long-record example used to test a parsing fix. [#95](https://github.com/vincentlaucsb/csv-parser/pull/95) [#92](https://github.com/vincentlaucsb/csv-parser/issues/92)
+- [@omezrich](https://github.com/omezrich) contributed a failing test for trimming whitespace-only fields. [#94](https://github.com/vincentlaucsb/csv-parser/pull/94) [#85](https://github.com/vincentlaucsb/csv-parser/issues/85)
+- [@kimwalisch](https://github.com/kimwalisch) removed a stray semicolon that triggered a pedantic warning. [#93](https://github.com/vincentlaucsb/csv-parser/pull/93)
+- [@toge](https://github.com/toge) requested read access to fields through const references. [#88](https://github.com/vincentlaucsb/csv-parser/pull/88) [#86](https://github.com/vincentlaucsb/csv-parser/issues/86)
+- [@LinuxDevon](https://github.com/LinuxDevon) narrowed the missing `<charconv>` build failure to older GCC toolchains. [#87](https://github.com/vincentlaucsb/csv-parser/pull/87) [#74](https://github.com/vincentlaucsb/csv-parser/issues/74#issuecomment-608967598)
+- [@madGambol](https://github.com/madGambol) reported that the build assumed `<charconv>` was available. [#87](https://github.com/vincentlaucsb/csv-parser/pull/87) [#74](https://github.com/vincentlaucsb/csv-parser/issues/74)
+- [@rpavlik](https://github.com/rpavlik) made single-header generation reproducible, linked its test with threads and isolated nonmovable synchronization state. [#79](https://github.com/vincentlaucsb/csv-parser/pull/79) [#78](https://github.com/vincentlaucsb/csv-parser/pull/78) [#77](https://github.com/vincentlaucsb/csv-parser/pull/77)
+- [@edgimar](https://github.com/edgimar) reported truncated unsigned ranges and incorrect header detection after leading comments. [#76](https://github.com/vincentlaucsb/csv-parser/pull/76) [#73](https://github.com/vincentlaucsb/csv-parser/issues/73) [#69](https://github.com/vincentlaucsb/csv-parser/pull/69) [#67](https://github.com/vincentlaucsb/csv-parser/issues/67)
+- [@jgbradley1](https://github.com/jgbradley1) adjusted test builds for C++11 and systems without Python. [#60](https://github.com/vincentlaucsb/csv-parser/pull/60) [#58](https://github.com/vincentlaucsb/csv-parser/issues/58) [Git author Josh Bradley](https://github.com/vincentlaucsb/csv-parser/commit/1a1c6d497697756ede6768d95bd9a2615a001568)
+- [@zingdle](https://github.com/zingdle) demonstrated a crash when converting an empty row to JSON. [#70](https://github.com/vincentlaucsb/csv-parser/pull/70) [#68](https://github.com/vincentlaucsb/csv-parser/issues/68)
+- [@codewithrajranjan](https://github.com/codewithrajranjan) corrected the documented method name for setting column names. [6c3859f5](https://github.com/vincentlaucsb/csv-parser/commit/6c3859f5cb0c378413944ac78e48a3023f4a543a) [#59](https://github.com/vincentlaucsb/csv-parser/issues/59)
+- [@arwer13](https://github.com/arwer13) reported incorrect values when records began with empty fields. [#57](https://github.com/vincentlaucsb/csv-parser/pull/57) [#56](https://github.com/vincentlaucsb/csv-parser/issues/56)
+- [@tamaskenez](https://github.com/tamaskenez) fixed Clang diagnostics and CMake handling of threads, compiler flags, Python and Doxygen. [#55](https://github.com/vincentlaucsb/csv-parser/pull/55) [#54](https://github.com/vincentlaucsb/csv-parser/pull/54) [#52](https://github.com/vincentlaucsb/csv-parser/pull/52) [#50](https://github.com/vincentlaucsb/csv-parser/pull/50) [#49](https://github.com/vincentlaucsb/csv-parser/pull/49)
+- [@elfring](https://github.com/elfring) identified thread configuration problems and unsafe manual memory management. [#52](https://github.com/vincentlaucsb/csv-parser/pull/52) [#6](https://github.com/vincentlaucsb/csv-parser/issues/6) [#9](https://github.com/vincentlaucsb/csv-parser/pull/9) [#7](https://github.com/vincentlaucsb/csv-parser/issues/7) [#8](https://github.com/vincentlaucsb/csv-parser/issues/8)
+- [@amlatyrngom](https://github.com/amlatyrngom) reported that delimiter guessing overwrote user-supplied column names. [#46](https://github.com/vincentlaucsb/csv-parser/pull/46) [#44](https://github.com/vincentlaucsb/csv-parser/issues/44)
+- [@promgamer](https://github.com/promgamer) moved includes outside internal namespaces to prevent symbol conflicts. [#45](https://github.com/vincentlaucsb/csv-parser/pull/45)
+- [@7starsea](https://github.com/7starsea) requested C++11 support and explored alternatives to C++17 string views. [#19](https://github.com/vincentlaucsb/csv-parser/pull/19) [#14](https://github.com/vincentlaucsb/csv-parser/issues/14)
+- [@Kvaz1r](https://github.com/Kvaz1r) recommended the string-view library adopted for C++11 compatibility. [#19](https://github.com/vincentlaucsb/csv-parser/pull/19) [#14](https://github.com/vincentlaucsb/csv-parser/issues/14#issuecomment-475945434)
+- [@gexclaude](https://github.com/gexclaude) corrected a README code example. [#12](https://github.com/vincentlaucsb/csv-parser/pull/12)
+- [@nlohmann](https://github.com/nlohmann) added syntax highlighting to the README examples. [#5](https://github.com/vincentlaucsb/csv-parser/pull/5)
+- [@bryceschober](https://github.com/bryceschober) fixed GCC 4.8 build failures and warnings. [#4](https://github.com/vincentlaucsb/csv-parser/pull/4) [#3](https://github.com/vincentlaucsb/csv-parser/issues/3) [Git author Bryce Schober](https://github.com/vincentlaucsb/csv-parser/commit/069f9a459db1b8c8e3ddced084c2fba92c508cbc)
+
+</details>

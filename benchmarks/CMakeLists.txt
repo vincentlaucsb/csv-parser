@@ -10,6 +10,7 @@ option(CSV_BENCH_FETCH_FAST_CPP_CSV_PARSER "Fetch fast-cpp-csv-parser if no incl
 option(CSV_BENCH_FETCH_RAPIDCSV "Fetch rapidcsv if no include dir is provided" ON)
 option(CSV_BENCH_FETCH_GLAZE "Fetch Glaze if no include dir is provided" ON)
 option(CSV_BENCH_RUST_CSV "Include rust-csv collection and checksum benchmarks (requires Cargo)" OFF)
+option(CSV_BENCH_ARROW "Include native Apache Arrow CSV comparisons" OFF)
 option(CSV_BENCH_ZSV "Include libzsv v1.4.4 in the native-struct and vehicle ID benchmarks" OFF)
 option(CSV_BENCH_SMOKE_ONLY "Build only standalone csv-parser benchmarks without comparison dependencies" OFF)
 option(CSV_BENCH_INTERNAL_ONLY "Build csv-parser benchmarks without external parser dependencies" OFF)
@@ -90,6 +91,18 @@ target_link_libraries(csv_parser_multi_pass_bench PRIVATE csv benchmark::benchma
 
 if(CSV_BENCH_INTERNAL_ONLY)
     return()
+endif()
+
+if(CSV_BENCH_ARROW)
+    find_path(ARROW_INCLUDE_DIR NAMES arrow/csv/api.h)
+    find_library(ARROW_LIBRARY NAMES arrow)
+    if(NOT ARROW_INCLUDE_DIR OR NOT ARROW_LIBRARY)
+        message(FATAL_ERROR "Set ARROW_INCLUDE_DIR and ARROW_LIBRARY to use Apache Arrow C++")
+    endif()
+    target_sources(csv_parser_multi_pass_bench PRIVATE shared/arrow_reader.cpp)
+    target_compile_definitions(csv_parser_multi_pass_bench PRIVATE CSV_BENCH_HAS_ARROW)
+    target_include_directories(csv_parser_multi_pass_bench SYSTEM PRIVATE "${ARROW_INCLUDE_DIR}")
+    target_link_libraries(csv_parser_multi_pass_bench PRIVATE "${ARROW_LIBRARY}")
 endif()
 
 if(CSV_BENCH_RUST_CSV)

@@ -55,6 +55,60 @@ namespace csv {
                     return;
                 }
 
+                run_generation(task_count, std::forward<Fn>(fn), [] {});
+#else
+                this->run_serial(task_count, std::forward<Fn>(fn));
+#endif
+            }
+
+#if CSV_ENABLE_THREADS
+            // Publish completion under the pool mutex. Only the coordinator
+            // touches the validator, and it never holds the lock during repair
+            // or queue handoff. Out-of-order results wait in their own slots.
+            template<class Fn, class Release>
+            void parallel_for_ordered(size_t count, Fn&& fn, Release&& release) {
+                if (count == 0) return;
+                if (workers_.empty()) {
+                    run_serial(count, std::forward<Fn>(fn));
+                    for (size_t i = 0; i < count; ++i) release(i);
+                    return;
+                }
+
+                std::vector<unsigned char> ready(count);
+                size_t next = 0;
+                run_generation(count, [&](size_t worker, size_t index) {
+                    fn(worker, index);
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    ready[index] = 1;
+                    if (index == next) task_done_.notify_one();
+                }, [&] {
+                    std::unique_lock<std::mutex> lock(mutex_);
+                    while (next < count) {
+                        task_done_.wait(lock, [&] { return ready[next] || task_exception_; });
+                        if (task_exception_) break;
+                        const size_t begin = next;
+                        while (next < count && ready[next]) ++next;
+                        const size_t end = next;
+                        lock.unlock();
+                        for (size_t i = begin; i < end; ++i) release(i);
+                        lock.lock();
+                    }
+                });
+            }
+#endif
+
+        private:
+#if CSV_ENABLE_THREADS
+            void record_failure() {
+                if (!task_exception_) {
+                    task_exception_ = std::current_exception();
+                    next_task_.store(task_count_);
+                    task_done_.notify_one();
+                }
+            }
+
+            template<class Fn, class Drain>
+            void run_generation(size_t task_count, Fn&& fn, Drain&& drain) {
                 std::exception_ptr captured_exception;
                 {
                     std::unique_lock<std::mutex> lock(this->mutex_);
@@ -67,6 +121,14 @@ namespace csv {
                 }
 
                 this->task_ready_.notify_all();
+
+                // Never unwind past the worker captures until this generation
+                // has drained, even when ordered validation throws.
+                CSV_TRY { drain(); }
+                CSV_CATCH((...), {
+                    std::lock_guard<std::mutex> lock(this->mutex_);
+                    this->record_failure();
+                })
 
                 {
                     std::unique_lock<std::mutex> lock(this->mutex_);
@@ -84,12 +146,9 @@ namespace csv {
                     std::rethrow_exception(captured_exception);
                 }
 #endif
-#else
-                this->run_serial(task_count, std::forward<Fn>(fn));
-#endif
             }
+#endif
 
-        private:
             template<typename Fn>
             void run_serial(size_t task_count, Fn&& fn) {
                 for (size_t task_index = 0; task_index < task_count; ++task_index) {
@@ -154,10 +213,7 @@ namespace csv {
                         }
                         CSV_CATCH((...), {
                             std::lock_guard<std::mutex> lock(this->mutex_);
-                            if (!this->task_exception_) {
-                                this->task_exception_ = std::current_exception();
-                                this->next_task_.store(this->task_count_);
-                            }
+                            this->record_failure();
                             break;
                         })
                     }

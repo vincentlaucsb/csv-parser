@@ -6,7 +6,28 @@
 using namespace csv;
 using namespace csv::internals;
 
-#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#if CSV_SIMD_ENABLED
+
+TEST_CASE("BoltOn combines every SIMD lane in input order", "[simd][bolt]") {
+    const SentinelVecs sentinels(',', '"');
+    std::string input(128, 'x');
+    for (size_t start = 0; start < 64; ++start) {
+        for (size_t bit = 0; bit < 64; ++bit) {
+            const size_t other = (bit + 17) % 64;
+            input[start + bit] = '"';
+            input[start + other] = ',';
+            const auto block = BoltBlock::load(input.data() + start, sentinels);
+            const auto quote = std::uint64_t(1) << bit;
+            const auto special = quote | (std::uint64_t(1) << other);
+            if (block.quotes != quote || block.special != special) {
+                CAPTURE(start, bit);
+                FAIL("A byte was lost or reordered while combining lanes");
+            }
+            input[start + bit] = input[start + other] = 'x';
+        }
+    }
+    SUCCEED();
+}
 
 // find_next_non_special is SIMD-only: it fast-forwards through complete lanes
 // that contain no sentinel bytes, then returns. The caller's scalar loop handles

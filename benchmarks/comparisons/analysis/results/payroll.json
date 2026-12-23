@@ -185,532 +185,773 @@
       "task": "profile",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 0.1434106,
+      "seconds": 0.1436215,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "arrow4",
+      "seconds": 0.0912019,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "callback12",
+      "seconds": 0.0665578,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "rust",
-      "seconds": 0.1103128,
+      "seconds": 0.132982,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.1057455,
+      "seconds": 0.0725544,
       "chunks": 15
     },
     {
       "task": "profile",
       "round": 0,
-      "engine": "rapidcsv",
-      "seconds": 0.684431,
+      "engine": "arrow12",
+      "seconds": 0.0959098,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "callback1",
+      "seconds": 0.1042863,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 0.6436462,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.0743896,
+      "seconds": 0.0666615,
       "chunks": 8
     },
     {
       "task": "profile",
       "round": 0,
-      "engine": "glaze",
-      "seconds": 0.5124643,
+      "engine": "arrow1",
+      "seconds": 0.1819299,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "callback4",
+      "seconds": 0.0532679,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 0,
       "engine": "zsv",
-      "seconds": 0.1171296,
+      "seconds": 0.1422272,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 0.1506985,
+      "seconds": 0.1376976,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "arrow4",
+      "seconds": 0.0979163,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "callback12",
+      "seconds": 0.0564266,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "rust",
-      "seconds": 0.1143038,
+      "seconds": 0.1383143,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.0891036,
+      "seconds": 0.0684298,
       "chunks": 15
     },
     {
       "task": "profile",
       "round": 1,
-      "engine": "rapidcsv",
-      "seconds": 0.6708598,
+      "engine": "arrow12",
+      "seconds": 0.0950324,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "callback1",
+      "seconds": 0.0968694,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 0.5789858,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.0695785,
+      "seconds": 0.0534326,
       "chunks": 8
     },
     {
       "task": "profile",
       "round": 1,
-      "engine": "glaze",
-      "seconds": 0.5166117,
+      "engine": "arrow1",
+      "seconds": 0.1795332,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "callback4",
+      "seconds": 0.045118,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 1,
       "engine": "zsv",
-      "seconds": 0.1207687,
+      "seconds": 0.1261382,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "zsv",
-      "seconds": 0.1156539,
+      "seconds": 0.1295733,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
-      "engine": "glaze",
-      "seconds": 0.5151808,
+      "engine": "callback4",
+      "seconds": 0.0433172,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "arrow1",
+      "seconds": 0.1807612,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.0644118,
+      "seconds": 0.0630283,
       "chunks": 8
     },
     {
       "task": "profile",
       "round": 2,
-      "engine": "rapidcsv",
-      "seconds": 0.674225,
+      "engine": "glaze",
+      "seconds": 0.5596305,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "callback1",
+      "seconds": 0.0980764,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "arrow12",
+      "seconds": 0.104378,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.0936916,
+      "seconds": 0.0807441,
       "chunks": 15
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "rust",
-      "seconds": 0.1282759,
+      "seconds": 0.1439304,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "callback12",
+      "seconds": 0.0505841,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "arrow4",
+      "seconds": 0.1017088,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 0.146679,
+      "seconds": 0.1229021,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
-      "engine": "rapidcsv",
-      "seconds": 0.6685777,
+      "engine": "callback1",
+      "seconds": 0.0997796,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 0.5877631,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.0650498,
+      "seconds": 0.0656628,
       "chunks": 8
     },
     {
       "task": "profile",
       "round": 3,
-      "engine": "glaze",
-      "seconds": 0.5174896,
+      "engine": "arrow1",
+      "seconds": 0.1791605,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "callback4",
+      "seconds": 0.0449318,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "zsv",
-      "seconds": 0.1170952,
+      "seconds": 0.1320216,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 0.1388624,
+      "seconds": 0.1238689,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "arrow4",
+      "seconds": 0.0926482,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "callback12",
+      "seconds": 0.0497687,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "rust",
-      "seconds": 0.1125532,
+      "seconds": 0.1230649,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.0839636,
+      "seconds": 0.0717359,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "arrow12",
+      "seconds": 0.1096422,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "arrow12",
+      "seconds": 0.1006292,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.0679596,
       "chunks": 15
     },
     {
       "task": "profile",
       "round": 4,
-      "engine": "cpp4",
-      "seconds": 0.0877093,
-      "chunks": 15
+      "engine": "rust",
+      "seconds": 0.1260809,
+      "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
-      "engine": "rust",
-      "seconds": 0.1215576,
+      "engine": "callback12",
+      "seconds": 0.0482825,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "arrow4",
+      "seconds": 0.0988846,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 0.1683854,
+      "seconds": 0.1203676,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "zsv",
-      "seconds": 0.1144555,
+      "seconds": 0.1298978,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
-      "engine": "glaze",
-      "seconds": 0.5103182,
+      "engine": "callback4",
+      "seconds": 0.0464096,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "arrow1",
+      "seconds": 0.1858872,
       "chunks": 0
     },
     {
       "task": "profile",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.0662347,
+      "seconds": 0.0609965,
       "chunks": 8
     },
     {
       "task": "profile",
       "round": 4,
-      "engine": "rapidcsv",
-      "seconds": 0.8234585,
+      "engine": "glaze",
+      "seconds": 0.6218862,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "callback1",
+      "seconds": 0.109247,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 0,
       "engine": "cpp1",
-      "seconds": 0.1503232,
+      "seconds": 0.1951493,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "arrow4",
+      "seconds": 0.1230841,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 0,
       "engine": "rust",
-      "seconds": 0.1462526,
+      "seconds": 0.1587727,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 0,
       "engine": "cpp4",
-      "seconds": 0.094044,
+      "seconds": 0.0964138,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 0,
-      "engine": "rapidcsv",
-      "seconds": 0.6698321,
+      "engine": "arrow12",
+      "seconds": 0.1132403,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 0.5963207,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 0,
       "engine": "cpp12",
-      "seconds": 0.0863106,
+      "seconds": 0.0903281,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 0,
-      "engine": "glaze",
-      "seconds": 0.5299891,
+      "engine": "arrow1",
+      "seconds": 0.1351454,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 0,
       "engine": "zsv",
-      "seconds": 0.1300132,
+      "seconds": 0.1464304,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 0,
       "engine": "strasser",
-      "seconds": 0.1449183,
+      "seconds": 0.160648,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 1,
       "engine": "cpp1",
-      "seconds": 0.1507658,
+      "seconds": 0.166923,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "arrow4",
+      "seconds": 0.1126424,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 1,
       "engine": "rust",
-      "seconds": 0.1415936,
+      "seconds": 0.1646612,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 1,
       "engine": "cpp4",
-      "seconds": 0.0968951,
+      "seconds": 0.0859303,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 1,
-      "engine": "rapidcsv",
-      "seconds": 0.7651575,
+      "engine": "arrow12",
+      "seconds": 0.1127002,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 0.6015718,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 1,
       "engine": "cpp12",
-      "seconds": 0.0788439,
+      "seconds": 0.0905168,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 1,
-      "engine": "glaze",
-      "seconds": 0.5435677,
+      "engine": "arrow1",
+      "seconds": 0.1467412,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 1,
       "engine": "zsv",
-      "seconds": 0.1280088,
+      "seconds": 0.1640156,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 1,
       "engine": "strasser",
-      "seconds": 0.1430897,
+      "seconds": 0.1689859,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 2,
       "engine": "strasser",
-      "seconds": 0.1717809,
+      "seconds": 0.1747783,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 2,
       "engine": "zsv",
-      "seconds": 0.1278395,
+      "seconds": 0.1800015,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 2,
-      "engine": "glaze",
-      "seconds": 0.5095451,
+      "engine": "arrow1",
+      "seconds": 0.1485188,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 2,
       "engine": "cpp12",
-      "seconds": 0.0889211,
+      "seconds": 0.0782602,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 2,
-      "engine": "rapidcsv",
-      "seconds": 0.7087144,
+      "engine": "glaze",
+      "seconds": 0.5960739,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "arrow12",
+      "seconds": 0.1139329,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 2,
       "engine": "cpp4",
-      "seconds": 0.1142911,
+      "seconds": 0.089104,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 2,
       "engine": "rust",
-      "seconds": 0.1233051,
+      "seconds": 0.1577484,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "arrow4",
+      "seconds": 0.1178535,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 2,
       "engine": "cpp1",
-      "seconds": 0.1706346,
+      "seconds": 0.168297,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 0.6019411,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "cpp12",
-      "seconds": 0.0968799,
+      "seconds": 0.0755117,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 3,
-      "engine": "glaze",
-      "seconds": 0.5308719,
+      "engine": "arrow1",
+      "seconds": 0.1308867,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "zsv",
-      "seconds": 0.1247829,
+      "seconds": 0.1531088,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "strasser",
-      "seconds": 0.1570035,
+      "seconds": 0.1802306,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "cpp1",
-      "seconds": 0.194324,
+      "seconds": 0.170564,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "arrow4",
+      "seconds": 0.1118131,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "rust",
-      "seconds": 0.1493491,
+      "seconds": 0.1706183,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 3,
       "engine": "cpp4",
-      "seconds": 0.1023595,
+      "seconds": 0.0989057,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 3,
-      "engine": "rapidcsv",
-      "seconds": 0.6709571,
+      "engine": "arrow12",
+      "seconds": 0.1172563,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
-      "engine": "rapidcsv",
-      "seconds": 0.7125198,
+      "engine": "arrow12",
+      "seconds": 0.1199713,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
       "engine": "cpp4",
-      "seconds": 0.1040697,
+      "seconds": 0.0955537,
       "chunks": 8
     },
     {
       "task": "payroll",
       "round": 4,
       "engine": "rust",
-      "seconds": 0.1258528,
+      "seconds": 0.1730754,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "arrow4",
+      "seconds": 0.1114728,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
       "engine": "cpp1",
-      "seconds": 0.1487176,
+      "seconds": 0.2009135,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
       "engine": "strasser",
-      "seconds": 0.1640153,
+      "seconds": 0.1920122,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
       "engine": "zsv",
-      "seconds": 0.1281399,
+      "seconds": 0.1688104,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
-      "engine": "glaze",
-      "seconds": 0.5078663,
+      "engine": "arrow1",
+      "seconds": 0.1420281,
       "chunks": 0
     },
     {
       "task": "payroll",
       "round": 4,
       "engine": "cpp12",
-      "seconds": 0.0772768,
+      "seconds": 0.0919698,
       "chunks": 8
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 0.7271839,
+      "chunks": 0
     }
   ],
   "profile_sha256": "92b318c38bd9e900424b9fe14164f81584bb1dedbce3ae6ef4d0cb407e44648d",
-  "payroll_sha256": "602c0dab9fae802469615352dfa5b87ca7266dd0ef7214aff772fc5a1ab89d79",
-  "csv_parser_update": {
-    "head": "d96d9d4de69e98da151dc982218c16f50d265972",
-    "note": "csv-parser samples re-measured for PR 368; peer samples retained."
-  }
+  "payroll_sha256": "602c0dab9fae802469615352dfa5b87ca7266dd0ef7214aff772fc5a1ab89d79"
 }

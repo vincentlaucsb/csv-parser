@@ -87,6 +87,13 @@ namespace csv {
 
         using ParsedChunkRows = ParsedChunk<std::vector<CSVRow>>;
 
+        // Keep both overloads visible when a module consumer instantiates
+        // the split. Custom batches can advance a logical start index.
+        template<class Payload>
+        inline void discard_first_record(Payload& rows) {
+            rows.discard_first_record();
+        }
+
         template<class Row>
         inline void discard_first_record(std::vector<Row>& rows) {
             rows.erase(rows.begin());

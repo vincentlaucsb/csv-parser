@@ -1,7 +1,7 @@
 #include "csv.hpp"
 
 #include <nlohmann/json.hpp>
-#include <svgplot/bar_chart/ranked.hpp>
+#include <svgplot/box_plot/box_plot.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -27,6 +27,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
+using Boxes = std::vector<svgplot::BoxPlotRow>;
 using Rankings = std::vector<svgplot::RankedBarRow>;
 using Samples = std::map<std::int64_t, double>;
 constexpr auto zsv_case = "BM_zsv_collect_trade_8col/real_time";
@@ -64,8 +65,8 @@ double median(std::vector<double> values) {
     return std::midpoint(values[(values.size() - 1) / 2], values[values.size() / 2]);
 }
 
-double sample_median(const Samples& samples, std::int64_t first, std::int64_t count,
-                     const std::string& error) {
+std::vector<double> timed_samples(const Samples& samples, std::int64_t first, std::int64_t count,
+                                  const std::string& error) {
     require(count > 0 && static_cast<std::uint64_t>(count) == samples.size(), error);
     std::vector<double> values;
     for (const auto& [index, value] : samples) {
@@ -73,7 +74,12 @@ double sample_median(const Samples& samples, std::int64_t first, std::int64_t co
         ++first;
         values.push_back(value);
     }
-    return median(std::move(values));
+    return values;
+}
+
+double sample_median(const Samples& samples, std::int64_t first, std::int64_t count,
+                     const std::string& error) {
+    return median(timed_samples(samples, first, count, error));
 }
 
 Json read_json(const fs::path& path) {
@@ -117,11 +123,16 @@ struct Reader {
 
     std::string case_name(std::string_view workload, const char* timing = "/real_time") const {
         auto benchmark = "BM_" + std::string(id) + std::string(workload);
-        if (highlight) benchmark += "/" + std::to_string(workers);
+        if (highlight || std::string_view(id) == "arrow") benchmark += "/" + std::to_string(workers);
         return benchmark + timing;
     }
 };
 
+constexpr Reader arrow_readers[] = {
+    {"arrow", "Apache Arrow", "C++", 1},
+    {"arrow", "Apache Arrow", "C++", 4},
+    {"arrow", "Apache Arrow", "C++", 12},
+};
 constexpr Reader parser_readers[] = {
     {"csv_parser", "csv-parser", "C++", 1, true},
     {"csv_parser", "csv-parser", "C++", 4, true},
@@ -162,7 +173,23 @@ double wall_seconds(const Json& result, const std::string& name) {
     return time * scale->second;
 }
 
-double benchmark_throughput(const BenchmarkReport& report, const std::string& name) {
+// Interpolate elapsed time first so the displayed rate agrees with
+// file size divided by median time, including even-sized samples.
+svgplot::BoxPlotRow distribution(svgplot::RankedBarRow reader, std::vector<double> times,
+                                 double gigabytes = 0) {
+    auto row = svgplot::box_plot_row(std::move(reader.label), std::move(times),
+                                    std::move(reader.sublabel), reader.highlight);
+    if (gigabytes) {
+        std::swap(row.low, row.high);
+        std::swap(row.q1, row.q3);
+        for (auto* value : {&row.low, &row.q1, &row.median, &row.q3, &row.high})
+            *value = gigabytes / *value;
+    }
+    return row;
+}
+
+svgplot::BoxPlotRow benchmark_throughput(const Reader& reader, const BenchmarkReport& report,
+                                              const std::string& name) {
     Samples samples;
     double reported_median = 0;
     std::int64_t repetitions = 0;
@@ -190,26 +217,33 @@ double benchmark_throughput(const BenchmarkReport& report, const std::string& na
         }
     }
 
-    const auto measured_median = sample_median(samples, 0, repetitions,
-                                               name + ": missing median or incomplete repetition set");
-    require(close(measured_median, reported_median),
+    auto times = timed_samples(samples, 0, repetitions,
+                               name + ": missing median or incomplete repetition set");
+    require(close(median(times), reported_median),
             name + ": reported median disagrees with recorded repetitions");
-    return static_cast<double>(report.bytes) / 1e9 / reported_median;
+    return distribution(reader.row(0), std::move(times), report.bytes / 1e9);
 }
 
-Rankings struct_rankings(const fs::path& path, const fs::path& zsv_path) {
+Boxes struct_rankings(const fs::path& path, const fs::path& zsv_path, bool archived) {
     const auto report = read_benchmark_report(path);
     const auto separate_zsv = zsv_path.empty() ? BenchmarkReport{} : read_benchmark_report(zsv_path);
     const auto& zsv_report = zsv_path.empty() ? report : separate_zsv;
     require(report.rows == zsv_report.rows && report.bytes == zsv_report.bytes,
             path_text(zsv_path) + ": libzsv and other results used different fixtures");
-    Rankings ranks;
+    Boxes ranks;
     for (const auto& reader : {rust, parser_readers[0], parser_readers[1], parser_readers[2], glaze, strasser}) {
         const auto workload = std::string_view(reader.id) == "csv_parser"
             ? "_collect_trade_vector_8col" : "_collect_trade_8col";
-        ranks.push_back(reader.row(benchmark_throughput(report, reader.case_name(workload))));
+        ranks.push_back(benchmark_throughput(reader, report, reader.case_name(workload)));
     }
-    ranks.push_back(zsv.row(benchmark_throughput(zsv_report, zsv_case)));
+    const bool arrow = std::any_of(report.benchmarks.begin(), report.benchmarks.end(), [](const Json& run) {
+        return run.value("run_name", "").starts_with("BM_arrow_collect_trade_8col/");
+    });
+    if (archived || arrow) {
+        for (const auto& reader : arrow_readers)
+            ranks.push_back(benchmark_throughput(reader, report, reader.case_name("_collect_trade_8col")));
+    }
+    ranks.push_back(benchmark_throughput(zsv, zsv_report, zsv_case));
     return ranks;
 }
 
@@ -278,62 +312,34 @@ std::string small_file_chart(const fs::path& path, const std::string& subtitle) 
     require(samples.size() == 6, "Expected three readers at both file sizes");
     const auto rounds = static_cast<std::int64_t>(samples.begin()->second.size());
     require(rounds % 6 == 0, "Incomplete small-file rotation");
-    struct Timing {
-        std::string name;
-        double small, large;
-    };
-    std::vector<Timing> bars;
-    double maximum = 0;
-    for (const auto& reader : {parser_readers[0], glaze, strasser}) {
-        const auto elapsed = [&](int rows) {
-            return sample_median(samples.at({reader.id, rows}), 0, rounds, "Missing small-file measurements");
-        };
-        bars.push_back({std::string(reader.name) + (rounded[reader.id] ? "*" : ""), elapsed(30), elapsed(1177)});
-        maximum = std::max({maximum, bars.back().small, bars.back().large});
+    Boxes boxes;
+    for (const auto rows : {30, 1177}) {
+        // Keep each reader on the same line across both file sizes.
+        for (const auto& reader : {parser_readers[0], glaze, strasser}) {
+            auto label = reader.row(0);
+            if (rounded[reader.id]) label.label += '*';
+            label.sublabel.clear();
+            boxes.push_back(distribution(label,
+                timed_samples(samples.at({reader.id, rows}), 0, rounds, "Missing small-file measurements")));
+        }
     }
-
-    namespace draw = svgplot::detail;
-    draw::ranked_validate_text(subtitle);
-    const double width = std::max(800.0, draw::ranked_text_width(subtitle, 14) + 40);
-    constexpr double left = 210;
-    const svgplot::LinearScale x({0, maximum}, {left, width - 112});
-    SVG::SVG root;
-    const std::string title = "Load a small CSV into native structs";
-    init_timing_chart(root, width, 362, title, subtitle, "Elapsed time per file");
-    root.add_child<SVG::Rect>(left, 76, 16, 16)->set_attr("class", "ranked-highlight");
-    root.add_child<SVG::Rect>(left + 225, 76, 16, 16)->set_attr("class", "ranked-bar");
-    draw::ranked_text(root, left + 24, 89, "30 rows (2.3 KB)", 16, "start", "key", true);
-    draw::ranked_text(root, left + 249, 89, "1,177 rows (100 KB)", 16, "start", "key", true);
-    for (const auto tick : x.nice_ticks(6)) {
-        root.add_child<SVG::Line>(x.map(tick), x.map(tick), 110, 320)->set_attr("class", "ranked-grid");
-        draw::ranked_text(root, x.map(tick), 340, draw::ranked_value(tick, {}), 13, "middle", "ranked-muted");
-    }
-    std::string description = title + ". Elapsed time for 30 and 1,177 rows respectively.";
-    double y = 119;
-    for (const auto& bar : bars) {
-        draw::ranked_text(root, left - 15, y + 28, bar.name, 17, "end", "reader", true);
-        description += " " + bar.name;
-        const auto draw_bar = [&](double value, double top, const char* style) {
-            const auto label = draw::ranked_value(value, "\xC2\xB5s");
-            root.add_child<SVG::Rect>(left, top, x.map(value) - left, 20)->set_attr("class", style);
-            draw::ranked_text(root, x.map(value) + 9, top + 15, label, 16, "start", "value", true);
-            description += " " + label;
-        };
-        draw_bar(bar.small, y, "ranked-highlight");
-        draw_bar(bar.large, y + 25, "ranked-bar");
-        description += ".";
-        y += 74;
-    }
-    root.set_attrs({{"role", "img"}, {"aria-label", description}});
-    return svgplot::Chart(std::move(root)).str();
+    const double fastest = std::ranges::min_element(boxes, {}, &svgplot::BoxPlotRow::low)->low;
+    const double slowest = std::ranges::max_element(boxes, {}, &svgplot::BoxPlotRow::high)->high;
+    return svgplot::box_plot(boxes, {
+        .title = "Load a small CSV into native structs", .subtitle = subtitle,
+        .unit = "\xC2\xB5s", .note = "lower is better", .sample_label = "round means",
+        .panel_titles = {"30 rows (2.3 KB)", "1,177 rows (100 KB)"}, .row_heading = "Reader",
+        .logarithmic = slowest / fastest > 10
+    }).str();
 }
 
-Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
+Boxes vehicle_rankings(const fs::path& path, bool require_all_peers) {
     constexpr std::int64_t bytes = 1447955215;
     using Engine = std::pair<std::string, int>;
     const std::vector<std::pair<Engine, Reader>> readers{
         {{"cpp", 1}, parser_readers[0]}, {{"cpp", 4}, parser_readers[1]},
         {{"cpp", 12}, parser_readers[2]}, {{"rust", 1}, rust},
+        {{"arrow", 1}, arrow_readers[0]}, {{"arrow", 4}, arrow_readers[1]}, {{"arrow", 12}, arrow_readers[2]},
         {{"glaze", 1}, glaze}, {{"rapidcsv", 1}, rapidcsv}, {{"zsv", 1}, zsv}, {{"strasser", 1}, strasser},
     };
     std::map<Engine, Samples> samples;
@@ -361,24 +367,24 @@ Rankings vehicle_rankings(const fs::path& path, bool require_all_peers) {
                 path_text(path) + ": invalid vehicle timing or duplicate run");
     }
 
-    // The current archive rotates all eight configurations in both directions.
-    // Earlier reports supplied with --results used eight passes.
+    // Allow previous eight- and sixteen-round reports via --results.
     const auto runs_per_reader = samples.at({"cpp", 1}).size();
-    require(runs_per_reader == 16 || (!require_all_peers && runs_per_reader == 8),
+    require(runs_per_reader == 10 || (!require_all_peers && (runs_per_reader == 8 || runs_per_reader == 16)),
             path_text(path) + ": unexpected vehicle ID repetition count");
-    Rankings ranks;
+    Boxes ranks;
     for (const auto& [engine, reader] : readers) {
+        if (engine.first == "rapidcsv" && samples.at(engine).empty()) continue;
         // Earlier comparison archives contain only csv-parser and rust-csv.
         if (!require_all_peers && samples.at(engine).empty() && engine.first != "cpp" && engine.first != "rust") continue;
-        const auto seconds = sample_median(samples.at(engine), 1, static_cast<std::int64_t>(runs_per_reader),
+        auto times = timed_samples(samples.at(engine), 1, static_cast<std::int64_t>(runs_per_reader),
             path_text(path) + ": missing or inconsistent vehicle ID aggregation runs");
-        ranks.push_back(reader.row(static_cast<double>(bytes) / 1e9 / seconds));
+        ranks.push_back(distribution(reader.row(0), std::move(times), bytes / 1e9));
     }
     return ranks;
 }
 
 // Analysis reports use round zero for warmup and four balanced process runs.
-double measured_seconds(const Json& report, const std::string& name, const std::string& task) {
+std::vector<double> measured_seconds(const Json& report, const std::string& name, const std::string& task) {
     Samples samples;
     for (const auto& run : report.at("samples")) {
         if (run.at("engine") != name || run.at("task") != task) continue;
@@ -387,7 +393,7 @@ double measured_seconds(const Json& report, const std::string& name, const std::
                 "Invalid timing or repeated round for " + name);
     }
     require(samples.erase(0) == 1, "Missing warmup for " + name);
-    return sample_median(samples, 1, 4, "Incomplete measurements for " + name);
+    return timed_samples(samples, 1, 4, "Incomplete measurements for " + name);
 }
 
 struct DocumentTime {
@@ -492,21 +498,37 @@ std::string document_chart(const fs::path& path, const std::string& subtitle) {
     return svgplot::Chart(std::move(root)).str();
 }
 
-Rankings analysis_rankings(const fs::path& path, const std::string& dataset, bool profile) {
+Boxes analysis_rankings(const fs::path& path, const std::string& dataset, bool profile, bool archived) {
     const auto report = read_json(path);
     const auto bytes = integer(report.at("input_bytes"));
     require(report.at("dataset") == dataset && bytes > 0 && integer(report.at("rows")) > 0,
             "Unexpected analysis dataset");
     const auto task = profile ? "profile" : dataset;
-    const std::map<std::string, Reader> readers{
-        {"cpp1", parser_readers[0]}, {"cpp4", parser_readers[1]}, {"cpp12", parser_readers[2]},
-        {"rust", rust}, {"glaze", glaze}, {"rapidcsv", rapidcsv}, {"zsv", zsv}, {"strasser", strasser},
+    Boxes ranks;
+    const auto add = [&](const std::string& name, const Reader& reader) {
+        auto times = measured_seconds(report, name, task);
+        ranks.push_back(distribution(reader.row(0), std::move(times), bytes / 1e9));
     };
-    Rankings ranks;
-    for (const auto& [name, reader] : readers) {
-        if (profile && name == "strasser") continue; // Requires a fixed column count.
-        ranks.push_back(reader.row(bytes / 1e9 / measured_seconds(report, name, task)));
+    // Custom reports can predate callbacks or omit optional libraries.
+    // Require complete worker series whenever a reader is present.
+    const auto& samples = report.at("samples");
+    const auto includes = [&](std::string_view prefix) {
+        return std::any_of(samples.begin(), samples.end(), [&](const Json& run) {
+            return run.at("task") == task && run.at("engine").get<std::string>().starts_with(prefix);
+        });
+    };
+    const bool callback = profile && (archived || includes("callback"));
+    for (const auto& reader : parser_readers)
+        add((callback ? "callback" : "cpp") + std::to_string(reader.workers), reader);
+    if (archived || includes("arrow")) {
+        for (const auto& reader : arrow_readers)
+            add("arrow" + std::to_string(reader.workers), reader);
     }
+    if (includes("rapidcsv")) add("rapidcsv", rapidcsv);
+    add("rust", rust);
+    add("glaze", glaze);
+    add("zsv", zsv);
+    if (!profile) add("strasser", strasser);
     return ranks;
 }
 
@@ -563,16 +585,38 @@ void write_svg(const fs::path& output, const std::string& svg) {
     require(!file.fail(), "Cannot write " + path_text(output));
 }
 
-void write_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
-                 std::string extra_heading = {}) {
+bool display_megabytes(const auto& ranks, auto metric) {
     std::map<std::string_view, double> fastest_by_library;
     for (const auto& row : ranks) {
         auto& fastest = fastest_by_library[row.label];
-        fastest = std::max(fastest, row.value);
+        fastest = std::max(fastest, row.*metric);
     }
     const auto slower = std::count_if(fastest_by_library.begin(), fastest_by_library.end(),
                                       [](const auto& library) { return library.second < 1.0; });
-    const bool use_megabytes = static_cast<std::size_t>(slower) > fastest_by_library.size() / 2;
+    return static_cast<std::size_t>(slower) > fastest_by_library.size() / 2;
+}
+
+void write_chart(Boxes rows, const std::string& title, const std::string& subtitle, const fs::path& output) {
+    const bool megabytes = display_megabytes(rows, &svgplot::BoxPlotRow::median);
+    if (megabytes) {
+        for (auto& row : rows) {
+            row.low *= 1000;
+            row.q1 *= 1000;
+            row.median *= 1000;
+            row.q3 *= 1000;
+            row.high *= 1000;
+        }
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.median > b.median; });
+    write_svg(output, svgplot::box_plot(rows, {
+        .title = title, .subtitle = subtitle, .unit = megabytes ? "MB/s" : "GB/s",
+        .note = "higher is better", .sample_label = "runs"
+    }).str());
+}
+
+void write_chart(Rankings ranks, std::string title, std::string subtitle, const fs::path& output,
+                 std::string extra_heading = {}) {
+    const bool use_megabytes = display_megabytes(ranks, &svgplot::RankedBarRow::value);
     if (use_megabytes) {
         for (auto& row : ranks) row.value *= 1000.0;
     }
@@ -627,7 +671,7 @@ int main(int argc, char** argv) try {
     const auto analysis = [&](const char* chart, const char* dataset, const char* title, bool profile) {
         if (!args.chart.empty() && args.chart != chart) return;
         const auto file = comparisons / "analysis/results" / (std::string(dataset) + ".json");
-        auto ranks = analysis_rankings(args.results.empty() ? file : args.results, dataset, profile);
+        auto ranks = analysis_rankings(args.results.empty() ? file : args.results, dataset, profile, args.results.empty());
         const std::string subtitle = (std::string_view(dataset) == "quoted" ? generated
             : std::string("246,497 CA payroll records") + desktop) + " / rustc 1.95.0";
         write_chart(std::move(ranks), title, chart_subtitle(args, subtitle.c_str()),
@@ -640,7 +684,7 @@ int main(int argc, char** argv) try {
     if (args.chart.empty() || args.chart == "structs") {
         auto ranks = struct_rankings(
             args.results.empty() ? comparisons / "native_structs" / quoted / "native_structs_vector.json" : args.results,
-            args.zsv_results);
+            args.zsv_results, args.results.empty());
         write_chart(std::move(ranks), "CSV file to native structs", chart_subtitle(args, quoted_subtitle),
                     args.output.empty() ? assets / "file-to-native-structs.svg" : args.output);
     }

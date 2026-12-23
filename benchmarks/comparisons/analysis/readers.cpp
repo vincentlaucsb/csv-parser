@@ -1,5 +1,8 @@
 #include "analysis.hpp"
 #include "comparison_commands.hpp"
+#ifdef CSV_BENCH_HAS_ARROW
+#include "arrow_reader.hpp"
+#endif
 
 #include <csv.hpp>
 
@@ -64,13 +67,26 @@ namespace {
         }
     };
 
-    void read_cpp(const std::string& path, Analysis& result, std::size_t workers) {
+    void read_cpp(const std::string& path, Analysis& result, std::size_t workers, bool callback = false) {
         csv::CSVFormat format;
         format.delimiter(',').header_row(0).variable_columns(csv::VariableColumnPolicy::THROW)
             .threading(workers > 1).speculative_parallel_threads(workers).speculative_parallel_min_bytes(0);
         csv::CSVReader reader(path, format);
         if (reader.parse_worker_count() != workers) throw std::runtime_error("Unexpected worker count");
-        if (result.first) {
+        if (callback) {
+            if (result.first) throw std::invalid_argument("Callback benchmark requires profile");
+            std::vector<Cell> fields;
+            const auto error = reader.for_each_row([&](csv::CSVRowView row) {
+                if (fields.empty()) {
+                    result.columns.resize(row.size());
+                    fields.resize(row.size());
+                }
+                if (row.size() != fields.size()) throw std::runtime_error("Record width changed");
+                for (std::size_t i = 0; i < fields.size(); ++i) fields[i] = span(row[i]);
+                result.add(fields.data(), fields.size());
+            });
+            if (error) throw std::runtime_error("CSV callback failed");
+        } else if (result.first) {
             csv::string_view a, b;
             auto binding = reader.bind_columns(csv::column(result.first, a), csv::column(result.second, b));
             while (reader.read_row(binding)) {
@@ -203,6 +219,16 @@ void benchmark_analysis(std::string_view engine, std::string_view workload, cons
     Analysis result(workload);
     const auto start = std::chrono::steady_clock::now();
     if (engine == "cpp1") read_cpp(path, result, 1);
+    else if (engine == "callback1") read_cpp(path, result, 1, true);
+#if CSV_ENABLE_THREADS
+    else if (engine == "callback4") read_cpp(path, result, 4, true);
+    else if (engine == "callback12") read_cpp(path, result, 12, true);
+#endif
+#ifdef CSV_BENCH_HAS_ARROW
+    else if (engine == "arrow1") arrow_analysis(path, result, 1);
+    else if (engine == "arrow4") arrow_analysis(path, result, 4);
+    else if (engine == "arrow12") arrow_analysis(path, result, 12);
+#endif
 #if CSV_ENABLE_THREADS
     else if (engine == "cpp4") read_cpp(path, result, 4);
     else if (engine == "cpp12") read_cpp(path, result, 12);

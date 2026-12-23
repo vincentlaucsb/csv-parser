@@ -132,6 +132,16 @@ namespace csv {
                 return parse_rows(window, skip, 0);
             }
 
+            CSVParseWindowResult parse_direct(const CSVSourceWindow& window,
+                const ParseDirectWindow& parse, CSVError& error) override {
+                const auto skip = scan_window_prefix(window.bytes, error);
+                if (error) return {};
+                const auto input = window.bytes.substr(skip);
+                const auto result = parse(input, window.offset + skip, window.exhausted, parse_flags_, ws_flags_);
+                note_linefeed(result, input.size());
+                return window_result(result.complete_prefix_length, skip);
+            }
+
             CSVParseWindowResult parse_header(const CSVSourceWindow& window, size_t limit,
                 CSVError& error) override {
                 const size_t skip = scan_window_prefix(window.bytes, error);

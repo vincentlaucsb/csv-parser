@@ -1,5 +1,5 @@
 /*
-CSV for C++, version 5.10.2
+CSV for C++, version 5.11.0-beta
 https://github.com/vincentlaucsb/csv-parser
 
 Advanced usage and API reference: https://vincentlaucsb.github.io/csv-parser/
@@ -35,6 +35,7 @@ SOFTWARE.
 
 #include "internal/data_frame.hpp"
 #include "internal/csv_reader.hpp"
+#include "internal/csv_callback.hpp"
 #include "internal/csv_utility.hpp"
 #include "internal/csv_writer.hpp"
 

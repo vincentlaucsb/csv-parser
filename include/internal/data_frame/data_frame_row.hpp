@@ -175,6 +175,8 @@ namespace csv {
 #endif
 
     private:
+        template<class, char, char> friend class DelimWriter;
+
 #if CSV_EXCEPTIONS_ENABLED
         // Preserve the proxy's constness when selecting checked access.
         template<typename Self, typename Column>

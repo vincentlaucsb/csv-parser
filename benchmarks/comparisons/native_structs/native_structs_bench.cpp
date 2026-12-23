@@ -1,5 +1,8 @@
 #include "bench_common.hpp"
 #include "comparison_commands.hpp"
+#ifdef CSV_BENCH_HAS_ARROW
+#include "arrow_reader.hpp"
+#endif
 #include "trade_collection_bench_common.hpp"
 
 #include <algorithm>
@@ -80,6 +83,16 @@ namespace {
             return trades;
         });
     }
+
+#ifdef CSV_BENCH_HAS_ARROW
+    void BM_arrow_collect_trade_8col(benchmark::State& state) {
+        benchmark_cpp_trade_collection(state, [&](const std::string& path) {
+            return csv_bench::arrow_trades(path, static_cast<int>(state.range(0)));
+        });
+    }
+    BENCHMARK(BM_arrow_collect_trade_8col)->Arg(1)->Arg(4)->Arg(12)
+        ->UseRealTime()->Unit(benchmark::kMillisecond);
+#endif
 
     void BM_csv_parser_collect_trade_8col(benchmark::State& state) {
         const auto workers = static_cast<std::size_t>(state.range(0));
@@ -290,10 +303,15 @@ namespace {
 
 }
 
-#if defined(CSV_BENCH_HAS_STRASSER) || defined(CSV_BENCH_HAS_GLAZE) || defined(CSV_BENCH_HAS_ZSV)
+#if defined(CSV_BENCH_HAS_STRASSER) || defined(CSV_BENCH_HAS_GLAZE) || defined(CSV_BENCH_HAS_ZSV) || defined(CSV_BENCH_HAS_ARROW)
 void csv_bench::verify_trade_peer(std::string_view engine, const std::string& path) {
     using TradeCollector = std::vector<Trade>(*)(const std::string&);
     TradeCollector collect = nullptr;
+#ifdef CSV_BENCH_HAS_ARROW
+    if (engine == "arrow1") collect = [](const std::string& p) { return arrow_trades(p, 1); };
+    if (engine == "arrow4") collect = [](const std::string& p) { return arrow_trades(p, 4); };
+    if (engine == "arrow12") collect = [](const std::string& p) { return arrow_trades(p, 12); };
+#endif
 #if defined(CSV_BENCH_HAS_STRASSER)
     if (engine == "strasser") {
         collect = collect_strasser_trades;

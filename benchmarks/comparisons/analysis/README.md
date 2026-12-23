@@ -12,27 +12,31 @@ The completed profile or two maps remain live when the timer stops.
 
 | Reader | Quoted profile | Payroll profile | Quoted frequencies | Payroll frequencies |
 |---|---:|---:|---:|---:|
-| csv-parser, 1 worker | 446.2 | 494.8 | 384.1 | 457.8 |
-| csv-parser, 4 workers | 666.8 | 832.1 | 605.1 | 712.7 |
-| csv-parser, 12 workers | 825.7 | 1120.7 | 643.5 | 877.0 |
-| rust-csv | 594.2 | 623.8 | 431.9 | 550.1 |
-| libzsv compat | 687.5 | 632.1 | 511.6 | 575.1 |
-| fast-cpp-csv-parser | — | — | 416.6 | 458.3 |
-| Glaze | 129.5 | 142.6 | 121.1 | 141.4 |
-| rapidcsv | 104.0 | 109.4 | 102.8 | 103.5 |
+| csv-parser, 1 worker | 641.5 | 743.6 | 327.0 | 434.2 |
+| csv-parser, 4 workers | 1339.8 | 1633.9 | 574.0 | 796.8 |
+| csv-parser, 12 workers | 1383.9 | 1466.1 | 642.2 | 871.7 |
+| Apache Arrow C++, 1 worker | 382.7 | 408.4 | 469.1 | 509.5 |
+| Apache Arrow C++, 4 workers | 847.7 | 747.6 | 624.2 | 655.5 |
+| Apache Arrow C++, 12 workers | 824.3 | 717.7 | 611.0 | 636.4 |
+| rust-csv | 503.4 | 556.5 | 372.6 | 438.8 |
+| libzsv compat | 593.9 | 567.0 | 482.7 | 442.1 |
+| fast-cpp-csv-parser | — | — | 393.0 | 414.4 |
+| Glaze | 115.1 | 126.1 | 105.9 | 122.2 |
+| CSVRow control, 1 worker | 459.4 | 596.2 | — | — |
+| CSVRow control, 4 workers | 757.5 | 1049.7 | — | — |
+| CSVRow control, 12 workers | 921.1 | 1186.3 | — | — |
 
-With 12 workers, csv-parser led both profiles. At four workers it led
-libzsv on payroll and trailed on the quoted file. rust-csv beat the
-single-worker csv-parser runs in all four comparisons. All aggregation
-ran on one consumer thread. See the [paired storage comparison](compact/README.md)
-for master results, memory use and the cost of retaining and revisiting rows.
+The first three rows use ordered callbacks for profiles and named
+bindings for frequencies. The final three rows repeat the profiles with
+owning rows. All aggregations run on one consumer thread. See the
+[storage comparison](compact/README.md) for the cost of retaining rows.
 
-The csv-parser samples in all four columns were refreshed for PR #368,
-which copies short fields with one fixed 32-byte store. Both result archives
-record the head revision under `csv_parser_update`; peer samples remain from
-the archived runs. A paired base/head desktop A/B supported the profile
-improvement. Some frequency values differ from the earlier archive because
-the refresh session had run-to-run variation on those workloads.
+The callback had the highest median for both profiles at each worker
+count. Arrow led the one-worker frequency runs. At twelve workers the
+quoted frequency timings overlapped. Throughput ranged from 609 to 655
+MB/s for csv-parser and 582 to 654 MB/s for Arrow across four runs.
+The payroll file was short enough that the twelve-worker CSVRow control
+processed only eight speculative chunks.
 
 - [Quoted results](results/quoted.json) cover 5,000,000 records, eight columns
   and 431,812,901 bytes. The longest decoded record was 85 bytes. There were
@@ -60,18 +64,24 @@ uses transparent lookup to copy a text key only on insertion. All readers
 pass decoded numeric text through the same `std::from_chars` call and
 require complete consumption.
 
-**Adapters.** csv-parser uses `CSVRow::to_sv_range()` for the runtime
-schema and binds two string views for frequencies. The input format is
-explicit, with a comma delimiter, header row zero and quoted fields.
-One worker runs synchronously. At both four and twelve workers each file
-produced speculative chunks. Quoted profiling used 87 chunks and payroll
-profiling used 15 at four workers or eight at 12. Bound frequencies used
-44 on quoted input and eight on payroll at either parallel count.
+**Adapters.** The csv-parser profile uses `CSVReader::for_each_row` with an ordered
+callback. The results also record `CSVRow::to_sv_range()` as a control.
+Frequencies bind two string views. Each mode uses a comma delimiter,
+header row zero and quoted fields. One worker runs synchronously.
+The reader, binding and member callback adapters report speculative
+chunk counts. Older callback results and Arrow report zero when unavailable.
+
+Apache Arrow C++ uses its native TableReader. For profiling, generated
+column names let us request text for every column of both fixtures
+(up to 28 columns). The adapter discovers the actual width from the
+table and skips the header record. For frequencies it projects the two
+named columns as text. UTF-8 validation and string null inference are off.
+Each batch supplies decoded views to the same C++ accumulator.
+
 rust-csv reuses a `ByteRecord` and calls the C++ accumulator once per
 row over FFI. This comparison includes that boundary cost. libzsv uses
 the compatibility parser and row callbacks. Glaze reads a file buffer
-and decodes dynamically sized rows of strings. rapidcsv builds an editable
-document and reads borrowed field views. fast-cpp-csv-parser reads two
+and decodes dynamically sized rows of strings. fast-cpp-csv-parser reads two
 named columns as text with background I/O disabled. Its compile-time width
 requirement excludes it from dynamic schema profiling.
 
@@ -89,14 +99,13 @@ research](../all_columns_checksum/README.md).
 
 ## Reproduce
 
-The profile and frequency runs used `cfb1911a` plus the
-[escaped-quote decoder](compact/README.md#escaped-quote-decoder).
-The desktop ran Windows 11 with
-an i5-12400 (6 cores, 12 logical processors), WD40EZAZ HDD and MSVC
-19.51.36260 x64 Release with AVX2. C++23 adapters linked the C++23
-library. The Cargo integration built rust-csv 1.4.0 with rustc 1.95.0
-in release mode. Peers were libzsv 1.4.4, Glaze `8b60d82c`,
-rapidcsv `e6f23a07` and fast-cpp-csv-parser `574a9fe4`.
+We measured the library at `808b2da5` on Windows 11, Intel i5-12400
+(6 cores, 12 logical processors), WD40EZAZ HDD and MSVC 19.51 x64
+Release with AVX2. The Glaze-enabled driver uses C++23 and the library
+uses C++20. Peers were Apache Arrow 24.0.0, rust-csv 1.4.0 with rustc
+1.95.0, libzsv 1.4.4, Glaze `8b60d82c` and fast-cpp-csv-parser `574a9fe4`.
+Set up [Arrow and `$arrowArgs`](../../README.md#apache-arrow-c-comparisons)
+before configuring.
 
 Use an x64 Visual Studio developer shell, CMake, Ninja, Rust and
 Python 3.11+. Set `$zsvInclude` and `$zsvLibrary` to the include
@@ -110,16 +119,17 @@ or overflowing quantities.
 ```powershell
 git submodule update --init tests/data
 cmake -S benchmarks -B build/analysis -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DCSV_CXX_STANDARD=23 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
-  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" `
+  @arrowArgs -DCSV_CXX_STANDARD=20 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
+  "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG" `
   -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
   "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary"
 cmake --build build/analysis --target csv_parser_multi_pass_bench
 $exe = "build/analysis/csv_parser_multi_pass_bench.exe"
 $runner = "benchmarks/comparisons/analysis/measure.py"
-python -B benchmarks/comparisons/analysis/smoke.py $exe
+$engines = "cpp1","arrow4","callback12","rust","cpp4","arrow12","callback1","glaze","cpp12","arrow1","callback4","zsv","strasser"
+python -B benchmarks/comparisons/analysis/smoke.py $exe --engines @engines
 $file = "build/analysis/quoted.csv"
 python benchmarks/scripts/generate_8col_dataset.py $file --rows 5000000 --profile quoted
-python $runner $exe quoted $file build/analysis/quoted.json
-python $runner $exe payroll tests/data/real_data/2015_StateDepartment.csv build/analysis/payroll.json
+python $runner $exe quoted $file build/analysis/quoted.json --engines @engines
+python $runner $exe payroll tests/data/real_data/2015_StateDepartment.csv build/analysis/payroll.json --engines @engines
 ```

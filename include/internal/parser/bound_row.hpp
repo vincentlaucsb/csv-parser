@@ -5,10 +5,12 @@
 
 namespace csv {
     namespace internals {
+        struct BoundStringScan;
+
         namespace parser {
             /** Synchronous callbacks into the binding's typed staging storage. */
             struct BoundRowSink {
-                using Read = const char* (*)(void*, const char*, const char*, const SentinelVecs*);
+                using Read = const char* (*)(void*, const char*, const char*, BoundStringScan*);
                 const std::vector<size_t>& columns;
                 const Read* readers;
                 void* record;

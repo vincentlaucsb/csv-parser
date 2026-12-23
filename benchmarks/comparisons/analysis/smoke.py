@@ -4,14 +4,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from measure import reference
+from measure import reference, supports
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--engines", nargs="+", default=[
-        "cpp1", "cpp4", "cpp12", "rust", "glaze", "rapidcsv", "zsv", "strasser"])
+        "cpp1", "cpp4", "cpp12", "callback1", "callback4", "callback12",
+        "rust", "glaze", "rapidcsv", "zsv", "strasser"])
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "test.csv"
@@ -22,7 +23,7 @@ def main():
         expected.update(reference(path, "payroll")[1])
         for task, lines in expected.items():
             for engine in args.engines:
-                if task == "profile" and engine == "strasser":
+                if not supports(engine, task):
                     continue
                 cmd = [args.exe, "--analyze", engine, task, path]
                 output = subprocess.check_output(cmd, text=True, encoding="ascii")
@@ -31,6 +32,8 @@ def main():
         for invalid in [b"", b"3x", b"-1", b"18446744073709551616"]:
             path.write_bytes(source.replace(b"001", invalid))
             for engine in args.engines:
+                if not supports(engine, "quoted"):
+                    continue
                 cmd = [args.exe, "--analyze", engine, "quoted", path]
                 result = subprocess.run(cmd, capture_output=True)
                 if result.returncode != 1 or b"quantity" not in result.stderr:

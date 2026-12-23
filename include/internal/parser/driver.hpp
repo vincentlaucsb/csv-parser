@@ -171,6 +171,11 @@ namespace csv {
             const std::vector<speculative::SpeculativeParseChunk>&)>;
 #endif
 
+        // One dispatch per input window. The row callback itself remains
+        // statically typed inside the scanner output policy.
+        using ParseDirectWindow = std::function<ParserChunkResult(
+            csv::string_view, size_t, bool, const ParseFlagMap&, const WhitespaceMap&)>;
+
         class ICSVParseOrchestrator {
         public:
             virtual ~ICSVParseOrchestrator() {}
@@ -190,6 +195,8 @@ namespace csv {
                 const CSVSourceWindow&, size_t budget, CSVError& error
             ) = 0;
 
+            virtual CSVParseWindowResult parse_direct(
+                const CSVSourceWindow&, const ParseDirectWindow&, CSVError&) = 0;
             virtual CSVParseWindowResult parse_header(
                 const CSVSourceWindow&, size_t limit, CSVError&) = 0;
             virtual CSVParseWindowResult parse_bound(
@@ -240,12 +247,20 @@ namespace csv {
             /** Share the automatic budget between input and decoded CSVRow
              *  bytes. read_window retries long records at the full budget.
              *  Explicit budgets and bound reads keep their original windows. */
-            void next_rows() {
+            size_t row_window_budget() const {
                 const auto budget = format.format.get_chunk_size();
                 // Avoid a second parse window when the entire file fits in one.
                 const bool fits = source_size_ != 0 && source_size_ <= budget;
-                next(uses_automatic_source_budget() && !fits ? budget / 2 : budget);
+                return uses_automatic_source_budget() && !fits ? budget / 2 : budget;
             }
+
+            void next_rows() { next(row_window_budget()); }
+
+#if CSV_ENABLE_THREADS
+            void next_callback_window(const ParseBoundWindow& parse) {
+                next_bound_window(row_window_budget(), parse);
+            }
+#endif
 
             void set_output(RowCollection& output) {
                 CSVParserCore<>::set_output(output);
@@ -262,9 +277,10 @@ namespace csv {
                 parse_orchestrator_->set_output(queue.local());
             }
 
+            void next_direct(const ParseDirectWindow& parse, bool retain_suffix);
             void next_header(size_t bytes, size_t limit);
             CSVRow pop_header_row();
-            size_t record_capacity_hint(size_t record_size) const;
+            size_t record_capacity_hint(size_t record_size, bool native) const;
             bool next_bound(size_t bytes, BoundRowSink& sink);
 
             template<class Plan, class Record>
@@ -273,7 +289,7 @@ namespace csv {
                 if (refill_window_ || window_.offset == 0 || eof_ || error_) return false;
                 const auto* sentinels = this->scalar_sentinels();
                 if (!sentinels) return false;
-                const size_t consumed = plan.read_record(window_.bytes, *sentinels, window_.owner, row);
+                const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);
                 if (!consumed) return false;
                 consume_window(consumed, false);
                 return true;
@@ -282,6 +298,10 @@ namespace csv {
             csv::string_view resident_text(size_t offset) const noexcept;
 #if CSV_ENABLE_THREADS
             void resume_at_record(size_t offset);
+
+            bool callback_prefetch_eligible() const noexcept {
+                return source_size_ > format.format.get_chunk_size();
+            }
 
             template<class Plan, class Record>
             void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output) {

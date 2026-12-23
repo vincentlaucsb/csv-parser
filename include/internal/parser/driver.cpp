@@ -161,7 +161,7 @@ namespace csv {
             return row;
         }
 
-        size_t CSVParserDriverBase::record_capacity_hint(size_t record_size) const {
+        size_t CSVParserDriverBase::record_capacity_hint(size_t record_size, bool native) const {
             // Reuse the unread file preview after header processing. Don't rescan
             // an entire small file or request additional bytes from a stream.
             if (window_.preview != CSVSourceWindow::Preview::File || window_.exhausted ||
@@ -175,10 +175,13 @@ namespace csv {
                 sample = scan_row_widths(preview, parse_flags_, whitespace_flags(), false, [](size_t) {});
             }
             // Ignore a partial final record and avoid extrapolating from very few rows.
-            // Integer division rounds down the mean width. Cap the speculative
-            // allocation at the remaining file size even for very narrow rows.
             if (sample.rows < 64) return 0;
-            return (source_size_ - window_.offset) / (std::max)(record_size, sample.bytes / sample.rows);
+            // Reserve the full estimate for native records up to twice the
+            // input size. For larger expansions keep the original cap. A
+            // larger partial reserve can make the last reallocation costlier.
+            const size_t mean = sample.bytes / sample.rows;
+            const bool fits = native && mean >= record_size / 2 + record_size % 2;
+            return (source_size_ - window_.offset) / (fits ? mean : (std::max)(record_size, mean));
         }
 
         bool CSVParserDriverBase::retry_incomplete_window(size_t budget, bool short_window, size_t consumed) {
@@ -213,6 +216,12 @@ namespace csv {
                 if (!retry_incomplete_window(bytes, short_window, result.complete_prefix_length)) return false;
             }
             return false;
+        }
+
+        void CSVParserDriverBase::next_direct(const ParseDirectWindow& parse, bool retain_suffix) {
+            read_window(format.format.get_chunk_size(), [&](const CSVSourceWindow& window, size_t) {
+                return parse_orchestrator_->parse_direct(window, parse, error_);
+            }, retain_suffix);
         }
 
         bool CSVParserDriverBase::next_bound(size_t bytes, BoundRowSink& sink) {

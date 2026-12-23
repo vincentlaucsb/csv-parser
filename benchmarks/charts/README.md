@@ -24,17 +24,33 @@ For the structs chart, supply explicit direct-vector samples from
 Peer readers keep their `collect_trade_8col` cases. The renderer requires
 the vector samples so an old iterator report cannot silently replace them.
 
-The vehicle chart uses 16 measured rounds for a full rotation in both
-directions. The `--results` option also accepts older eight-round reports.
+The vehicle chart uses ten measured rounds with alternating direction.
+The results override also accepts older eight- and sixteen-round reports.
+The archived native and analysis charts require Arrow at 1, 4 and 12
+workers. The import profile uses ordered callbacks and the JSON records
+CSVRow iteration as a control. Custom reports can omit Arrow. Profiles
+without callback samples use CSVRow iteration.
 
 The DataFrame chart shows seconds. Each bar starts at zero, changes color
 at the median load time and ends at the median round-trip time. Use the
 [split-timing harness](../comparisons/dataframe_roundtrip/README.md#reproduce-on-windows)
 for new results.
 
-The small-file chart pairs 30 and 1,177 rows for each library on a shared
-elapsed-time axis. An asterisk flags a reader with rounded prices in the
+The small-file chart shows the 30-row and 1,177-row inputs side by side.
+Both panels use the same reader order and elapsed-time scale. The axis
+is logarithmic when the slowest time is
+more than ten times the fastest. An asterisk flags rounded prices in the
 [recorded samples](../comparisons/small_files/README.md).
+
+The native-struct, analysis, vehicle and small-file charts use
+[svgplot 2.5.0 box plots](https://github.com/vincentlaucsb/svgplot/tree/2.5.0#box-and-whisker-plots).
+The whiskers cover the entire observed range. The box spans the 25th
+through 75th percentiles and the line marks the median. For percentile
+fraction p, interpolate between sorted times at zero-based position
+p × (n − 1). For throughput, divide the input size by each time
+percentile and reverse the endpoints. This keeps the middle mark equal
+to file size divided by median elapsed time. The small-file chart uses
+each round's mean elapsed time per read.
 
 The throughput charts use decimal MB/s if more than half the libraries in a chart
 have a best displayed throughput below 1 GB/s before rounding. Each library

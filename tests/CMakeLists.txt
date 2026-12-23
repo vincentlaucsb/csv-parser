@@ -137,12 +137,15 @@ endif()
 # cases in these files remain guarded; additional legacy-only files follow below.
 add_csv_parser_test_target(csv_test
     bound_reads/test_bound_reads.cpp
+    bound_reads/test_dense_strings.cpp
     bound_reads/test_quote_views.cpp
     bound_reads/test_typed_reads.cpp
     bound_reads/test_speculative_reads.cpp
+    parser/test_bolt_on.cpp
     test_csv_field.cpp
     test_csv_format.cpp
     test_csv_row.cpp
+    test_row_callback.cpp
     test_csv_row_json.cpp
     test_csv_ranges.cpp
     test_error_handling.cpp

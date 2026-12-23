@@ -1,11 +1,11 @@
 # File to native structs
 
 The top-level README ranks file-to-struct throughput on one 2.19 GB CSV in
-decimal MB/s. Each bar is the input byte count divided by the median
+decimal MB/s. Each median is the input byte count divided by the median
 wall time in seconds and by 1,000,000. The times come from the
 `csv_parser_multi_pass_bench` Google Benchmark executable.
 
-All five libraries read the same eight-column file. Each row retains an owned
+All six libraries read the same eight-column file. Each row retains an owned
 `note` string, integer `quantity`, and double `amount`.
 C++ fills a `std::vector<Trade>` and Rust a `Vec<Trade>`. csv-parser uses
 `std::vector<Trade>(reader)` with a comma delimiter and header row zero.
@@ -31,25 +31,27 @@ its single-threaded compatibility engine, which passed verification.
 Its row callback resolves the
 three headers once, converts the numeric fields with `std::from_chars`,
 and copies the decoded note into the destination vector.
-The chart run used `cfb1911a` plus the
-[escaped-quote decoder](../analysis/compact/README.md#escaped-quote-decoder)
-on an i5-12400 with the file on
-a WD40EZAZ HDD. The csv-parser samples were refreshed at PR #368 head
-(`d96d9d4`) with the same fixture and build settings; peer samples remain
-from the archived run. The Glaze-enabled executable used MSVC 19.51 in x64
-Release mode with AVX2 and C++23. The peer versions were
-rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0, and fast-cpp-csv-parser at
-[`574a9fe`](https://github.com/ben-strasser/fast-cpp-csv-parser/tree/574a9fe4d323ba63416877a4a5fe59088d37aa34).
+Apache Arrow C++ 24.0.0 projects the three columns as UTF-8 text,
+32-bit integers and doubles. The timed code reads a table, reserves the
+vector and copies each decoded note into an owning string. It releases
+the Arrow table before returning the vector. String null inference and
+UTF-8 validation are disabled. Quoted line breaks are enabled.
+
+All samples were recorded together with csv-parser `808b2da5` on an
+i5-12400 with a WD40EZAZ HDD. The Glaze-enabled driver used MSVC 19.51
+x64 Release, AVX2 and C++23 with the C++20 library. The other peers
+were rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0 and fast-cpp-csv-parser
+at `574a9fe4`.
 
 The deterministic fixture has **25,000,000 rows and 2,186,286,530 bytes**.
 We chose the standard-width quoted profile by its middle file size at a fixed
 row count. At 2.5 million rows, clean, quoted, and multiline averaged 59, 86,
 and 89 input bytes per record, respectively. The larger quoted file averages
 87 bytes per record and includes commas and doubled quotes in the retained
-string. All five readers can consume it unchanged.
+string. All six readers can consume it unchanged.
 
 Each case ran once to warm the cache. Google Benchmark then randomly interleaved
-nine measured repetitions of all seven configurations in one process. csv-parser
+five measured repetitions of all ten configurations in one process. csv-parser
 used its default budget of 10,000,000 bytes per parser worker and read-ahead off.
 The parallel cases used the persistent coordinator. Timing includes file open, parsing,
 string ownership, and reader teardown. It pauses before the vector and its
@@ -61,16 +63,23 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 2.682 | 0.815 | 0.775–0.874 | 3.7% |
-| csv-parser, 4 workers | 3.528 | 0.620 | 0.569–0.639 | 4.0% |
-| libzsv v1.4.4 compat, 1 thread | 5.951 | 0.367 | 0.320-0.384 | 6.7% |
-| rust-csv, 1 thread | 6.871 | 0.318 | 0.299-0.349 | 4.2% |
-| fast-cpp-csv-parser, 1 thread | 7.148 | 0.306 | 0.294-0.333 | 4.3% |
-| csv-parser, 1 thread | 6.658 | 0.328 | 0.318–0.339 | 2.5% |
-| Glaze, 1 thread | 8.082 | 0.271 | 0.260-0.285 | 3.0% |
+| csv-parser, 12 workers | 2.884 | 0.758 | 0.723–0.815 | 4.7% |
+| Apache Arrow C++, 12 workers | 3.377 | 0.647 | 0.564–0.657 | 6.2% |
+| csv-parser, 4 workers | 3.528 | 0.620 | 0.554–0.753 | 11.3% |
+| Apache Arrow C++, 4 workers | 3.869 | 0.565 | 0.476–0.630 | 10.0% |
+| Apache Arrow C++, 1 thread | 6.128 | 0.357 | 0.316–0.367 | 6.0% |
+| rust-csv, 1 thread | 6.665 | 0.328 | 0.306–0.349 | 5.4% |
+| csv-parser, 1 thread | 6.736 | 0.325 | 0.295–0.346 | 6.4% |
+| libzsv compat, 1 thread | 6.947 | 0.315 | 0.268–0.342 | 9.1% |
+| fast-cpp-csv-parser, 1 thread | 7.647 | 0.286 | 0.238–0.306 | 9.9% |
+| Glaze, 1 thread | 10.464 | 0.209 | 0.168–0.245 | 14.3% |
 
-The throughput CV is the sample standard deviation divided by the mean across
-the nine repetitions. Previous measurements used iterator collection.
+Arrow had the lower median time with one worker. At four workers the
+ranges overlapped. With twelve workers csv-parser completed all five
+collections in less time than Arrow's fastest run at that setting.
+
+The throughput CV is the sample standard deviation divided by the mean
+across the five repetitions. Previous measurements used iterator collection.
 [Earlier seven configurations](results/25000000_rows/quoted/native_structs_per_worker.json) ·
 [Earlier six configurations](results/25000000_rows/quoted/native_structs.json) · [Earlier libzsv run](results/25000000_rows/quoted/native_structs_zsv.json)
 
@@ -94,6 +103,7 @@ Median throughput in GB/s, using the full input file size:
 
 ## Reproduce the Google Benchmark run
 
+Set up [Arrow and `$arrowArgs`](../../README.md#apache-arrow-c-comparisons).
 From the repository root in PowerShell, generate the quoted file and run the
 existing Google Benchmark collection cases. Supply `$zsvInclude` and
 `$zsvLibrary` as absolute paths to the include directory and link library
@@ -102,22 +112,22 @@ For a shared build, put its DLL beside the benchmark executable or on
 `PATH` before running it.
 
 ```powershell
-cmake -S benchmarks -B build/google-structs -A x64 -DCSV_CXX_STANDARD=23 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
-  "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2" -DCSV_BENCH_FETCH_RAPIDCSV=ON `
+cmake -S benchmarks -B build/google-structs -A x64 @arrowArgs -DCSV_CXX_STANDARD=20 -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON `
+  "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG" `
   -DCSV_BENCH_RUST_CSV=ON -DCSV_BENCH_ZSV=ON `
   "-DZSV_INCLUDE_DIR=$zsvInclude" "-DZSV_LIBRARY=$zsvLibrary" -DCMAKE_BUILD_TYPE=Release
 cmake --build build/google-structs --config Release --target csv_parser_multi_pass_bench
 $exe = "build/google-structs/Release/csv_parser_multi_pass_bench.exe"
 $file = "build/rust-comparison-data/bench_8col_quoted_25000000_rows_standard.csv"
 python benchmarks/scripts/generate_8col_dataset.py $file --rows 25000000 --profile quoted --row-shape standard
-foreach ($peer in "glaze", "strasser", "zsv") {
+foreach ($peer in "arrow1", "arrow4", "arrow12", "glaze", "strasser", "zsv") {
     & $exe --verify-trade-peer $peer $file
     if ($LASTEXITCODE -ne 0) { throw "Invalid $peer output" }
 }
-$filter = '^(BM_csv_parser_collect_trade_vector_8col/(1|4|12)|BM_(rust_csv|strasser|glaze|zsv)_collect_trade_8col)/real_time$'
+$filter = '^(BM_csv_parser_collect_trade_vector_8col/(1|4|12)|BM_arrow_collect_trade_8col/(1|4|12)|BM_(rust_csv|strasser|glaze|zsv)_collect_trade_8col)/real_time$'
 & $exe "--benchmark_filter=$filter" --benchmark_min_time=1x $file | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Warmup failed" }
-& $exe "--benchmark_filter=$filter" --benchmark_min_time=1x --benchmark_repetitions=9 `
+& $exe "--benchmark_filter=$filter" --benchmark_min_time=1x --benchmark_repetitions=5 `
   --benchmark_enable_random_interleaving=true --benchmark_display_aggregates_only=true `
   "--benchmark_context=profile=quoted,input_bytes=$((Get-Item $file).Length),fixture_rows=25000000" `
   --benchmark_out_format=json --benchmark_out=build/native_structs_vector.json $file

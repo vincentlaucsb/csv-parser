@@ -45,6 +45,13 @@ def reference(path, dataset):
              "distinct_keys": [len(text), len(other)]}, {"profile": profile, dataset: counts})
 
 
+def supports(engine, task):
+    # Strasser requires a fixed width. Only profiles use the row callback.
+    if task == "profile":
+        return engine != "strasser"
+    return not engine.startswith("callback")
+
+
 def run(exe, engine, task, path, expected):
     result = subprocess.run([exe, "--analyze", engine, task, path], check=True,
                             stdout=subprocess.PIPE, text=True, encoding="ascii")
@@ -52,7 +59,7 @@ def run(exe, engine, task, path, expected):
     if lines != expected:
         raise ValueError(f"{engine} {task} disagrees with the reference")
     seconds, chunks = timing.split("\t")
-    if (int(chunks) > 0) != (engine in ("cpp4", "cpp12")):
+    if (int(chunks) > 0) != (engine in ("cpp4", "cpp12", "callback4", "callback12")):
         raise ValueError(f"Unexpected speculation for {engine}")
     return {"engine": engine, "seconds": float(seconds), "chunks": int(chunks)}
 
@@ -64,7 +71,7 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--engines", nargs="+", default=[
-        "cpp1", "rust", "cpp4", "rapidcsv", "cpp12", "glaze", "zsv", "strasser"])
+        "cpp1", "rust", "cpp4", "callback1", "cpp12", "glaze", "callback4", "zsv", "callback12", "strasser"])
     args = parser.parse_args()
     report, expected = reference(args.input, args.dataset)
     with args.input.open("rb") as stream:
@@ -72,7 +79,7 @@ def main():
     report.update(dataset=args.dataset, input_bytes=args.input.stat().st_size, samples=[])
     for task, lines in expected.items():
         report[task + "_sha256"] = hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()
-        engines = [e for e in args.engines if task != "profile" or e != "strasser"]
+        engines = [e for e in args.engines if supports(e, task)]
         for index, offset in enumerate([0, 0, 0, len(engines) // 2, len(engines) // 2]):
             order = engines[offset:] + engines[:offset]
             for engine in (reversed(order) if index in (2, 4) else order):

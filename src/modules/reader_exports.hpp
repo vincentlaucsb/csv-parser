@@ -9,6 +9,7 @@ export namespace csv {
     using csv::CSVGuessResult;
     using csv::CSVReader;
     using csv::CSVRow;
+    using csv::CSVRowView;
     using csv::DataType;
     using csv::VariableColumnPolicy;
     using csv::column;

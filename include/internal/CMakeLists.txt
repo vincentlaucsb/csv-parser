@@ -10,6 +10,7 @@ set(_reader_sources
 		reader_queue.hpp
 		parser/core.hpp
 		parser/bound_row.hpp
+		parser/callback_batch.hpp
 		parser/driver.hpp
 		parser/driver.cpp
 		parser/guessing.cpp
@@ -25,6 +26,7 @@ set(_reader_sources
 		speculative/scanner.hpp
 		speculative/validator.hpp
 		csv_reader.hpp
+		csv_callback.hpp
 		csv_reader.cpp
 		csv_reader_iterator.cpp
 		csv_row.hpp

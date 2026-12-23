@@ -32,7 +32,8 @@ namespace csv {
                 size_t offset = result.complete_prefix_length;
                 if (!offset || offset == bytes.size()) return result;
                 while (offset < bytes.size()) {
-                    const size_t consumed = plan_->read_record(bytes.substr(offset), *sentinels, source, row_);
+                    const size_t consumed = plan_->read_record(bytes.substr(offset), *sentinels,
+                        scanner_.parse_flags(), source, row_);
                     if (!consumed) break;
                     row_.source_offset = options.source_start + offset;
                     output.push_back(std::move(row_));
@@ -197,12 +198,30 @@ namespace csv {
                 }
 
                 std::vector<ParsedChunk<Payload>> parsed(chunks.size());
-                this->parse_chunks_into(chunks, parsed);
-
                 Parser repair_parser(this->parse_flags_, this->ws_flags_, this->config_);
                 SpeculativeParseValidator<RowSink, Parser, Payload> validator(repair_parser, output);
-                for (size_t i = 0; i < parsed.size(); ++i) {
-                    validator.validate_and_release(std::move(parsed[i]));
+                const auto release = [&](size_t index) {
+                    validator.validate_and_release(std::move(parsed[index]));
+                };
+                const auto parse = [&](size_t worker, size_t index) {
+                    CSV_DEBUG_ASSERT(worker < this->worker_parsers_.size());
+                    parsed[index] = this->parse_chunk_with(this->worker_parsers_[worker], chunks[index]);
+                };
+                const bool parallel = this->task_pool_->worker_count() > 1 && chunks.size() > 1;
+                // Only packed rows consistently benefit from waking the
+                // coordinator for each ready prefix. Bound records and
+                // compact batches keep a single barrier per window.
+                if (parallel && std::is_same<Payload, std::vector<CSVRow>>::value) {
+                    this->task_pool_->parallel_for_ordered(chunks.size(), parse, release);
+                }
+                else {
+                    if (parallel) this->task_pool_->parallel_for(chunks.size(), parse);
+                    else {
+                        Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
+                        for (size_t i = 0; i < chunks.size(); ++i)
+                            parsed[i] = this->parse_chunk_with(parser, chunks[i]);
+                    }
+                    for (size_t i = 0; i < parsed.size(); ++i) release(i);
                 }
                 validator.finish(finish);
 
@@ -223,16 +242,23 @@ namespace csv {
             }
 
         private:
-            // Reserve once using the density already measured by the speculative prefix scan.
-            // A dense prefix can misrepresent the rest. Limit the hint to twice the input bytes.
+            // Use the existing prefix sample. Bound records include staging
+            // metadata and can exceed twice the input even for integers.
+            // Raise the cap only if the estimated rows fit within the space
+            // a vector growing from the old cap could use during one resize
+            // (two input sizes plus three for the replacement).
             static size_t estimated_rows(const SpeculativeParseChunk& chunk) noexcept {
                 const auto& sample = chunk.speculation;
                 const size_t rows = sample.assumed_start_state.quote_escape
                     ? sample.inside_scan.records_seen : sample.outside_scan.records_seen;
                 if (!rows || !sample.prefix_length) return 0;
                 const size_t bytes_per_row = std::max(size_t(1), sample.prefix_length / rows);
-                const size_t max_bytes = std::min(chunk.bytes.size(), (std::numeric_limits<size_t>::max)() / 2) * 2;
-                const size_t limit = max_bytes / sizeof(typename Payload::value_type);
+                using Row = typename Payload::value_type;
+                const bool fits = !std::is_same<Row, CSVRow>::value && bytes_per_row >= (sizeof(Row) + 4) / 5;
+                const size_t factor = fits ? 5 : 2;
+                const size_t max_bytes = std::min(chunk.bytes.size(),
+                    (std::numeric_limits<size_t>::max)() / factor) * factor;
+                const size_t limit = max_bytes / sizeof(Row);
                 const size_t estimate = std::min(limit, chunk.bytes.size() / bytes_per_row);
                 return estimate + std::min(estimate / 10, limit - estimate);
             }
@@ -252,37 +278,6 @@ namespace csv {
                 );
                 parser.release_chunk();
                 return parsed;
-            }
-
-            void parse_chunks_into(
-                const std::vector<SpeculativeParseChunk>& chunks,
-                std::vector<ParsedChunk<Payload>>& parsed
-            ) {
-                if (this->task_pool_->worker_count() > 1 && chunks.size() > 1) {
-                    this->parse_chunks_parallel(chunks, parsed);
-                    return;
-                }
-
-                Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
-                for (size_t i = 0; i < chunks.size(); ++i) {
-                    parsed[i] = this->parse_chunk_with(parser, chunks[i]);
-                }
-            }
-
-            void parse_chunks_parallel(
-                const std::vector<SpeculativeParseChunk>& chunks,
-                std::vector<ParsedChunk<Payload>>& parsed
-            ) {
-                this->task_pool_->parallel_for(chunks.size(), [this, &chunks, &parsed](
-                    size_t worker_index,
-                    size_t task_index
-                ) {
-                    CSV_DEBUG_ASSERT(worker_index < this->worker_parsers_.size());
-                    parsed[task_index] = this->parse_chunk_with(
-                        this->worker_parsers_[worker_index],
-                        chunks[task_index]
-                    );
-                });
             }
 
             void init_worker_parsers() {
