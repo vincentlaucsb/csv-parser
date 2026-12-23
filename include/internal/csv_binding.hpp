@@ -277,7 +277,7 @@ namespace csv {
                     return read_quoted(value);
 
                 const char* start = pos;
-#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#if CSV_SIMD_ENABLED
                 // Numeric and quoted fields can skip past the cached
                 // block. Always resume relative to this record's base.
                 const auto base = strings->bytes.data();

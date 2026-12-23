@@ -28,7 +28,8 @@ flowchart LR
 flowchart LR
   I[Source window] --> B[BOM and carried boundary state]
   B --> C[CSVScanner DFA]
-  C -->|first record complete and eligible| X[BoltOnSIMDParser]
+  C -->|first record complete and eligible| Lanes[64-byte structural masks]
+  Lanes -->|two AVX2 loads or four SSE2/NEON loads| X[BoltOnSIMDParser]
   X -->|complete fields| P
   X -->|tail or uncertain quoting| C
   click X "../../include/internal/parser/core.hpp"
@@ -41,14 +42,20 @@ flowchart LR
   click M "../../include/internal/basic_csv_parser_simd.hpp"
 ```
 
-With AVX2 enabled, unbounded scans of comma-separated, double-quoted
+With SIMD enabled, unbounded scans of comma-separated, double-quoted
 input without trimming can take the block path. After pending boundary
 state and a DFA record, it classifies up to four 64-byte blocks at a time.
 Shift-XOR quote parity masks embedded separators. Placement checks and
 doubled-quote state cross blocks. The DFA resumes at the first uncommitted
 field on ambiguous quotes or a partial block. Headers, bounded scans,
-other dialects and other instruction sets stay on the existing scanner.
-Defining CSV_DISABLE_BOLT_ON disables this hook for comparisons.
+other dialects and scalar builds stay on the existing scanner.
+
+The existing classifier supplies 32 bits per AVX2 load or 16 per SSE2
+or NEON load. Two 32-bit halves form each mask. Bit zero always describes
+the first input byte. All three backends share boundary validation, quote
+parity, output policies and tail handling. `CSV_NO_SIMD` selects scalar
+parsing. Both scanner paths use the internal `CSV_SIMD_ENABLED` value
+derived from the selected backend.
 
 ## Field materialization and ownership
 
@@ -134,8 +141,15 @@ conversion path. Parallel plans use the existing splitter and validator.
 String plans cache masks relative to a contiguous window. Numeric-only
 cursors omit the cache. Safe dense reads bypass the general scanner.
 Quoted fields use the pending-quote decision and doubled-quote decoder.
-Escaped borrowed text falls back. Guarded capacity estimates use the
-file preview or splitter sample and leave small inputs on normal growth.
+Escaped views fall back to `BoundOutput`. It lazily attaches a
+[quote arena](../../include/internal/memory/quote_arena.hpp) to the
+source slice so both decoded and borrowed bytes stay valid across failed
+reads and EOF. A successful read can replace the previous owner. By
+contrast, serial `DirectOutput` can reuse its decode buffer as soon as
+the callback returns.
+
+Guarded capacity estimates use the file preview or splitter sample and
+leave small inputs on normal growth.
 
 ## Callback delivery
 
@@ -167,7 +181,7 @@ Cancellation and exceptions join the coordinator before destroying queues.
 
 ## Optimization coverage
 
-| Workflow after headers | Output | Block scan on eligible AVX2 input | Scheduling |
+| Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|
 | CSVReader | Packed rows | Unbounded scans | Ordered prefix for parallel slices |
 | Serial callback | Direct views | Unbounded scans | Caller |

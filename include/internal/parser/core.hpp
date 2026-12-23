@@ -203,7 +203,7 @@ namespace csv {
             const ParseFlagMap& parse_flags
         ) noexcept {
             size_t read = 0, used = 0;
-#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#if CSV_SIMD_ENABLED
             const size_t n = field.size();
             if (n >= 16 && parse_flags['"' + CHAR_OFFSET] == ParseFlags::QUOTE) {
                 const char* src = field.data();
@@ -573,7 +573,7 @@ namespace csv {
                 return ws_flags_.data()[ch + CHAR_OFFSET];
             }
 
-#if defined(CSV_SIMD_AVX2) && !defined(CSV_DISABLE_BOLT_ON)
+#if CSV_SIMD_ENABLED
             // Only publish complete fields. At any exit data_pos_ is the
             // first uncommitted field, even if it began in an earlier block.
             void BoltOnSIMDParser() {
@@ -649,7 +649,7 @@ namespace csv {
                     this->start_boundary_pending_ = false;
                 }
 
-#if defined(CSV_SIMD_AVX2) && !defined(CSV_DISABLE_BOLT_ON)
+#if CSV_SIMD_ENABLED
                 // A speculative slice can start inside a field. Finish its
                 // first record with the DFA before consuming whole blocks.
                 // Bounded reads, including headers, never batch ahead.
@@ -798,7 +798,7 @@ namespace csv {
                 // The DFA already classified this byte as NOT_SPECIAL.
                 ++data_pos_;
 
-#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#if CSV_SIMD_ENABLED
                 data_pos_ = find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
 #endif

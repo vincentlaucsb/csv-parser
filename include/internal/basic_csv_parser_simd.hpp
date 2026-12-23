@@ -27,6 +27,12 @@
 #define CSV_SIMD_NEON 1
 #endif
 
+#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#define CSV_SIMD_ENABLED 1
+#else
+#define CSV_SIMD_ENABLED 0
+#endif
+
 #if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2)
 #include <immintrin.h>
 #endif
@@ -82,7 +88,7 @@ namespace csv {
             std::uint32_t quotes = 0;
         };
 
-#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#if CSV_SIMD_ENABLED
 #if defined(CSV_SIMD_AVX2)
         constexpr size_t SIMD_BLOCK_SIZE = 32;
 #else
@@ -215,14 +221,27 @@ namespace csv {
             return result;
         }
 
-#if defined(CSV_SIMD_AVX2) && !defined(CSV_DISABLE_BOLT_ON)
         struct BoltBlock {
             std::uint64_t special;
             std::uint64_t quotes;
 
+            // A half-block is one AVX2 lane or two SSE2/NEON lanes.
+            static CSV_FORCE_INLINE StructuralMasks half(
+                const char* bytes, size_t pos, const SentinelVecs& sentinels
+            ) noexcept {
+                auto low = classify_csv_block(bytes, pos, sentinels);
+                IF_CONSTEXPR (SIMD_BLOCK_SIZE == 16) {
+                    const auto high = classify_csv_block(bytes, pos + 16, sentinels);
+                    low.special |= high.special << 16;
+                    low.quotes |= high.quotes << 16;
+                    low.block_end = high.block_end;
+                }
+                return low;
+            }
+
             static CSV_FORCE_INLINE BoltBlock load(const char* bytes, const SentinelVecs& sentinels) noexcept {
-                const auto low = classify_csv_block(bytes, 0, sentinels);
-                const auto high = classify_csv_block(bytes, 32, sentinels);
+                const auto low = half(bytes, 0, sentinels);
+                const auto high = half(bytes, 32, sentinels);
                 return {low.special | (std::uint64_t(high.special) << 32),
                     low.quotes | (std::uint64_t(high.quotes) << 32)};
             }
@@ -280,7 +299,6 @@ namespace csv {
                 return true;
             }
         };
-#endif
 
         // Reuse only the block containing pos in one immutable chunk with fixed sentinels.
         // Reset block_end to zero before a new chunk. The DFA owns all quote
@@ -315,7 +333,7 @@ namespace csv {
             const SentinelVecs& sentinels
         ) noexcept
         {
-#if defined(CSV_SIMD_AVX2) || defined(CSV_SIMD_SSE2) || defined(CSV_SIMD_NEON)
+#if CSV_SIMD_ENABLED
             StructuralMasks masks;
             pos = find_next_non_special(data, pos, sentinels, false, masks);
 #else
