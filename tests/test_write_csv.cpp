@@ -27,6 +27,20 @@ TEST_CASE("Numeric Converter Tsts", "[test_convert_number]") {
         // Large numbers: integer larger than uint64 capacity
         REQUIRE(csv::internals::to_string(200000000000000000000.0) == "200000000000000000000.0");
         REQUIRE(csv::internals::to_string(310000000000000000000.0) == "310000000000000000000.0");
+
+        // Powers of 10 above 10^22 are not exact as double
+        REQUIRE(csv::internals::to_string(1e23) == "99999999999999991611392.0");
+        REQUIRE(csv::internals::to_string(-1e40) == "-10000000000000000303786028427003666890752.0");
+        REQUIRE(csv::internals::to_string(1e60)
+            == "999999999999999949387135297074018866963645011013410073083904.0");
+        REQUIRE(std::stod(csv::internals::to_string(1e300)) == 1e300);
+    }
+
+    SECTION("Infinity and NaN") {
+        const double infinity = std::numeric_limits<double>::infinity();
+        REQUIRE(csv::internals::to_string(infinity) == "inf");
+        REQUIRE(csv::internals::to_string(-infinity) == "-inf");
+        REQUIRE(csv::internals::to_string(std::numeric_limits<double>::quiet_NaN()) == "nan");
     }
 
     SECTION("Custom Precision") {
