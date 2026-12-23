@@ -238,24 +238,25 @@ Parsing for Big Data Analytics," SIGMOD '19, pp. 883-899,
 [doi:10.1145/3299869.3319898](https://doi.org/10.1145/3299869.3319898).
 
 ### Show me the numbers
-On modern consumer PCs, this is the fastest production-grade C++ library for large CSV files [as measured by our benchmarks](benchmarks/README.md).
+These [benchmarks](benchmarks/README.md) measure different jobs, from editing
+a document to loading a vector of native records. We ran each comparison
+with a warm file cache on an Intel Core i5-12400 (6 cores, 12 logical CPUs).
+Throughput uses decimal MB/s or GB/s. In the box plots, the line marks the
+median, the box spans the middle 50% of runs and the whiskers show the full range.
 
-These graphs show median times or throughput for warm-cache runs on an Intel Core i5-12400
-(6 cores, 12 logical CPUs). Throughput uses decimal MB/s or GB/s. Each label gives the reader's thread or worker count.
-
-Each chart includes libraries that support the workload and pass output verification.
 With a **dynamic schema**, readers discover the columns at runtime. With a
-**fixed schema**, they populate a predefined record type. Benchmarks marked
-**Selected columns** use only the columns named in the task.
+**fixed schema**, they populate a predefined record type. **Selected columns**
+means the benchmark only uses the named fields. Apache Arrow C++ builds a
+table of the requested columns. We include rapidcsv in the editable
+document comparison.
 
 #### DataFrame vs rapidcsv (Dynamic schema)
 
-**csv-parser finished loading, editing and saving five million rows before
-rapidcsv finished loading them.** With one worker, csv-parser took 3.01 seconds
-for the full round trip. rapidcsv took 3.49 seconds to load and 8.21 seconds
-for the round trip.
+With one worker, csv-parser loaded, edited and saved five million rows in
+**2.56 seconds**. With twelve workers the full round trip took **1.95 seconds**.
+rapidcsv took 3.77 seconds to load the document and 10.30 seconds for the round trip.
 
-![Editable CSV documents. csv-parser loaded, edited and saved in 2.46 seconds with 12 workers or 3.01 seconds with one worker.](docs/assets/dataframe-roundtrip.svg)
+![Load, edit and save five million records. Median round-trip times were 2.56 s and 1.95 s for csv-parser with one and twelve workers, and 10.30 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries changed the same two cells by column name and saved the
 whole document. We checked every saved byte after timing.
@@ -263,20 +264,24 @@ whole document. We checked every saved byte after timing.
 
 #### Load a vector of native records (Fixed schema)
 
-![File to native structs. csv-parser with 12 workers leads at 815.1 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs with 12 workers. csv-parser reached 758.2 MB/s and Apache Arrow reached 647.4 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
-`std::vector<Trade>(reader)` with an explicit format. [Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
+`std::vector<Trade>(reader)` with an explicit format. Arrow reads the three named
+columns into a table and then fills the same owning C++ vector.
+[Measurements and reproduction steps](benchmarks/comparisons/native_structs/README.md)
 
 #### Profile a CSV before import (Dynamic schema)
 
 How wide should each column be? Each reader discovers the schema at runtime
 and visits all 40 million decoded fields. The profile counts records and
 columns, tracks empty fields, maximum length and total bytes per column,
-and finds the longest decoded record.
+and finds the longest decoded record. csv-parser uses `for_each_row`
+with one ordered callback on the calling thread. The results include
+a separate `CSVRow` control in the [tables](benchmarks/comparisons/analysis/README.md).
 
-![Import profile of five million quoted records. csv-parser with 12 workers reached 825.7 MB/s and libzsv reached 687.5 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. With 12 workers csv-parser reached 1,383.9 MB/s and Apache Arrow reached 824.3 MB/s.](docs/assets/import-profile.svg)
 
 [Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
@@ -286,34 +291,34 @@ Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. csv-parser with 12 workers reached 877.0 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. With 12 workers csv-parser reached 871.7 MB/s and Apache Arrow reached 636.4 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. csv-parser with 12 workers reached 643.5 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. With 12 workers csv-parser reached 642.2 MB/s and Apache Arrow reached 611.0 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
 #### Aggregate vehicle listing IDs (Selected columns)
 
-![Vehicle ID aggregation across six libraries. csv-parser with 12 workers leads at 4,309 MB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation. With 12 workers csv-parser reached 4.60 GB/s and Apache Arrow reached 2.67 GB/s.](docs/assets/vehicle-id-aggregation.svg)
 
-Need stats from just one or two columns? csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.34 seconds (4.31 GB/s)** to compute the count, min, max, and sum of the listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+With twelve workers csv-parser scanned a 1.45 GB Craigslist CSV in
+**0.315 seconds (4.60 GB/s)** to compute the count, minimum,
+maximum and sum of listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 #### Load a small CSV into native structs
 
-csv-parser is fast on tiny files, too. Glaze finished **1.7 µs ahead**
-on the [2.3 KB file](benchmarks/comparisons/small_files/mixed30.csv), loading
-300 values in 31.07 µs versus 32.77 µs for csv-parser. On the 100 KB file,
-csv-parser finished about **66 µs ahead** of Glaze.
+Glaze loaded the [30-row file](benchmarks/comparisons/small_files/mixed30.csv)
+in 36.94 µs and csv-parser took 40.13 µs. On the 1,177-row file, csv-parser
+took 241.1 µs and Glaze took 301.2 µs.
 
 Both files have the same ten columns, including integers, floating-point
 values, booleans, UTC timestamps, dates and strings.
 
-![Median elapsed time per file for 30 and 1,177 rows. csv-parser took 32.77 and 212.2 µs, Glaze 31.07 and 278.2 µs, and fast-cpp-csv-parser* 367.4 and 649.3 µs.](docs/assets/small-files.svg)
+![Median time per file for 30 and 1,177 rows. csv-parser took 40.13 and 241.1 µs, Glaze 36.94 and 301.2 µs, and fast-cpp-csv-parser* 410.7 and 715.7 µs.](docs/assets/small-files.svg)
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
 larger file to an adjacent `double`. For example, it returned

@@ -6,9 +6,9 @@ These are median wall times in seconds. Each run records both times.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 0.98 | 3.01 |
-| csv-parser, 12 workers | 0.50 | 2.46 |
-| rapidcsv, 1 thread | 3.49 | 8.21 |
+| csv-parser, 1 worker | 0.95 | 2.56 |
+| csv-parser, 12 workers | 0.42 | 1.95 |
+| rapidcsv, 1 thread | 3.77 | 10.30 |
 
 ![Seconds to load an editable document and to complete the full round trip](../../../docs/assets/dataframe-roundtrip.svg)
 
@@ -34,7 +34,7 @@ Throughput counts input bytes once per round trip.
 ## Desktop measurements
 
 Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
-C++20 driver, AVX2, C++23 csv-parser library at PR #368 head (`d96d9d4`),
+C++20 driver and library at `808b2da5` with AVX2,
 rapidcsv `e6f23a07`, Google Benchmark 1.8.5. One warmup and six measured
 passes per case covered all six execution orders. Each process timed one
 iteration. The 12-worker loads processed 87 speculative chunks.
@@ -58,8 +58,8 @@ use the repository root as the working directory.
 $file = "build/benchmarks/data/bench_8col_quoted_5000000_rows_standard.csv"
 python benchmarks/scripts/generate_8col_dataset.py $file --rows 5000000 --profile quoted
 cmake -S benchmarks -B build/documents -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON -DCSV_CXX_STANDARD=23 `
-  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2"
+  -DCSV_ENABLE_THREADS=ON -DCSV_FORCE_AVX2=ON -DCSV_CXX_STANDARD=20 `
+  "-DCMAKE_CXX_FLAGS_RELEASE=/MD /O2 /Ob2 /DNDEBUG"
 cmake --build build/documents --target dataframe_rapidcsv_roundtrip_bench
 python benchmarks/comparisons/dataframe_roundtrip/measure_frame.py `
   build/documents/dataframe_rapidcsv_roundtrip_bench.exe $file build/documents/desktop-split.json
