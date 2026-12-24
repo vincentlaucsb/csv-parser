@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #ifdef CSV_HAS_CXX20
 #include <ranges>
@@ -106,6 +107,15 @@ namespace internals {
                 : "-" + to_string(0ULL - static_cast<unsigned long long>(value));
         }
 
+        /** Correctly rounded digits of a non-negative number. */
+        inline std::string fixed_digits(long double value, int decimal_places) {
+            const int length = std::snprintf(nullptr, 0, "%.*Lf", decimal_places, value);
+            std::string digits(static_cast<size_t>(length) + 1, '\0');
+            std::snprintf(&digits[0], digits.size(), "%.*Lf", decimal_places, value);
+            digits.pop_back(); // Null terminator
+            return digits;
+        }
+
         /** Digits of a non-negative whole number of any size.
          *  Dividing by powers of 10 gives wrong digits once these are no longer exact.
          */
@@ -114,11 +124,7 @@ namespace internals {
             if (value < 1e19L) return to_string(static_cast<unsigned long long>(value));
 
             // Without decimals the output does not depend on the locale
-            const int length = std::snprintf(nullptr, 0, "%.0Lf", value);
-            std::string digits(static_cast<size_t>(length) + 1, '\0');
-            std::snprintf(&digits[0], digits.size(), "%.0Lf", value);
-            digits.pop_back(); // Null terminator
-            return digits;
+            return fixed_digits(value, 0);
         }
 
     /** to_string() for floating point numbers */
@@ -131,6 +137,20 @@ namespace internals {
         if (std::isinf(value)) return (value < 0) ? "-inf" : "inf";
 
         std::string result = "";
+
+            // The arithmetic below is only exact while the scaled fraction
+            // fits in a long double.
+            if (DECIMAL_PLACES > std::numeric_limits<long double>::digits10) {
+                const std::string digits = fixed_digits(csv_abs((long double)value), DECIMAL_PLACES);
+                const std::string decimals = digits.substr(digits.size() - DECIMAL_PLACES);
+
+                // The locale decides which separator snprintf writes
+                result = (value < 0) ? "-" : "";
+                result += digits.substr(0, digits.find_first_not_of("0123456789"));
+                result += ".";
+                result += decimals.find_first_not_of('0') == std::string::npos ? "0" : decimals;
+                return result;
+            }
 
             long double integral_part;
             long double fractional_part = csv_abs(std::modf((long double)value, &integral_part));
