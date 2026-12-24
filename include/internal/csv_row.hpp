@@ -256,7 +256,7 @@ namespace csv {
             T out{};
             CSVConversionError err;
             try_get(out, err);
-            if (err != CSVConversionError::None) throw std::runtime_error(csv_conversion_error_message(err));
+            if (err != CSVConversionError::None) internals::throw_conversion_error(err);
             return out;
         }
 #endif
@@ -816,7 +816,7 @@ namespace csv {
     template<>
     inline long double CSVField::get<long double>() const {
         if (!is_num())
-            throw std::runtime_error(internals::ERROR_NAN);
+            internals::throw_conversion_error(CSVConversionError::NotANumber);
 
         return this->numeric_value_as_long_double();
     }

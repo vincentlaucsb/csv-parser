@@ -247,7 +247,7 @@ namespace csv {
             const CSVFormat& format = CSVFormat::guess_csv()) {
             owned_stream = std::move(source);
             if (!owned_stream)
-                throw std::invalid_argument(internals::ERROR_READER_NULL_STREAM);
+                internals::throw_null_stream();
             init_from_stream(*owned_stream, format);
             internals::throw_error(error_);
         }
