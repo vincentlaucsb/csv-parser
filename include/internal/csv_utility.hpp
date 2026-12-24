@@ -299,10 +299,7 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     inline CSVFileInfo get_file_info(const std::string& filename) {
-        CSVError error;
-        auto result = try_get_file_info(filename, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_get_file_info(filename, error); });
     }
 #endif
 
@@ -337,10 +334,9 @@ namespace csv {
         csv::string_view filename,
         const CSVFormat& format = CSVFormat::guess_csv()
     ) {
-        CSVError error;
-        auto result = try_get_col_names(filename, error, format);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) {
+            return try_get_col_names(filename, error, format);
+        });
     }
 
     /** Find the position of a column in a CSV file or CSV_NOT_FOUND otherwise. */
@@ -348,10 +344,9 @@ namespace csv {
         csv::string_view filename, csv::string_view col_name,
         const CSVFormat& format = CSVFormat::guess_csv()
     ) {
-        CSVError error;
-        const auto result = try_get_col_pos(filename, col_name, error, format);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) {
+            return try_get_col_pos(filename, col_name, error, format);
+        });
     }
 #endif
     ///@}

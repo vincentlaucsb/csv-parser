@@ -303,25 +303,16 @@ namespace csv {
     }
 #if CSV_EXCEPTIONS_ENABLED
     bool CSVReader::has_next_row() {
-        CSVError error;
-        const bool has_row = try_has_next_row(error);
-        internals::throw_error(error);
-        return has_row;
+        return internals::checked_call([&](CSVError& error) { return try_has_next_row(error); });
     }
 
     bool CSVReader::read_row(CSVRow& row) {
-        CSVError error;
-        const bool read = try_read_row(row, error);
-        internals::throw_error(error);
-        return read;
+        return internals::checked_call([&](CSVError& error) { return try_read_row(row, error); });
     }
 
     bool CSVReader::read_chunk(std::vector<CSVRow>& out, size_t max_rows) {
         if (max_rows == 0) { out.clear(); return false; }
-        CSVError error;
-        const bool read = try_read_chunk(out, max_rows, error);
-        internals::throw_error(error);
-        return read;
+        return internals::checked_call([&](CSVError& error) { return try_read_chunk(out, max_rows, error); });
     }
 #endif
 #ifdef _MSC_VER

@@ -126,10 +126,7 @@ namespace csv {
 
     std::unordered_map<std::string, std::string> CSVRow::to_unordered_map(
         const std::vector<std::string>& subset) const {
-        CSVError error;
-        auto out = try_to_unordered_map(error, subset);
-        internals::throw_error(error);
-        return out;
+        return internals::checked_call([&](CSVError& error) { return try_to_unordered_map(error, subset); });
     }
 #endif
 

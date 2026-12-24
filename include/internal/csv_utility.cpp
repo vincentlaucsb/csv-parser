@@ -4,10 +4,7 @@
 namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
     std::unordered_map<std::string, DataType> csv_data_types(CSVReader& reader) {
-        CSVError error;
-        auto result = try_csv_data_types(reader, error);
-        internals::throw_dataframe_error(error);
-        return result;
+        return internals::checked_dataframe([&](CSVError& error) { return try_csv_data_types(reader, error); });
     }
 #endif
 

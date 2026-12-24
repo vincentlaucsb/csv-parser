@@ -566,16 +566,10 @@ namespace csv {
         }
 #if CSV_EXCEPTIONS_ENABLED
         inline std::string to_json(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto out = try_to_json(subset, error);
-            internals::throw_error(error);
-            return out;
+            return internals::checked_call([&](CSVError& error) { return try_to_json(subset, error); });
         }
         inline std::string to_json_array(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto out = try_to_json_array(subset, error);
-            internals::throw_error(error);
-            return out;
+            return internals::checked_call([&](CSVError& error) { return try_to_json_array(subset, error); });
         }
 #endif
 

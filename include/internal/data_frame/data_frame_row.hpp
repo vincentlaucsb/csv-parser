@@ -108,10 +108,7 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         bool erase() {
-            CSVError error;
-            const bool result = this->try_erase(error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_erase(error); });
         }
 
         /** Convert to vector of strings for CSVWriter compatibility. */
@@ -127,11 +124,8 @@ namespace csv {
 
         /** Convert to JSON. */
         std::string to_json(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto result = this->try_to_json(subset, error);
             // JSON subset lookups historically use runtime_error.
-            internals::throw_error(error);
-            return result;
+            return internals::checked_call([&](CSVError& error) { return this->try_to_json(subset, error); });
         }
 #endif
 
@@ -146,11 +140,10 @@ namespace csv {
         /** Convert to JSON array. */
 #if CSV_EXCEPTIONS_ENABLED
         std::string to_json_array(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto result = this->try_to_json_array(subset, error);
             // JSON subset lookups historically use runtime_error.
-            internals::throw_error(error);
-            return result;
+            return internals::checked_call([&](CSVError& error) {
+                return this->try_to_json_array(subset, error);
+            });
         }
 #endif
 
@@ -181,10 +174,7 @@ namespace csv {
         // Preserve the proxy's constness when selecting checked access.
         template<typename Self, typename Column>
         static DataFrameCell field_or_throw(Self& self, const Column& column) {
-            CSVError error;
-            auto result = self.try_field(column, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return self.try_field(column, error); });
         }
 #endif
 

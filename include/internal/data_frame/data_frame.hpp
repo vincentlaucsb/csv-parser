@@ -299,10 +299,9 @@ namespace csv {
          *  Existing cell edits are copied; subsequent edits to either frame are independent.
          */
         DataFrame selected_rows(const std::vector<std::uint8_t>& include_rows) const {
-            CSVError error;
-            DataFrame result = this->try_selected_rows(include_rows, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_selected_rows(include_rows, error);
+            });
         }
 #endif
 
@@ -365,34 +364,30 @@ namespace csv {
         /** Access a column view by position. */
 #if CSV_EXCEPTIONS_ENABLED
         DataFrameColumn<KeyType> column_view(size_t col_index) {
-            CSVError error;
-            auto result = this->try_column_view(col_index, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_column_view(col_index, error);
+            });
         }
 
         /** Access a column view by position. */
         DataFrameColumn<KeyType> column_view(size_t col_index) const {
-            CSVError error;
-            auto result = this->try_column_view(col_index, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_column_view(col_index, error);
+            });
         }
 
         /** Access a column view by name. */
         DataFrameColumn<KeyType> column_view(const std::string& name) {
-            CSVError error;
-            auto result = this->try_column_view(name, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_column_view(name, error);
+            });
         }
 
         /** Access a column view by name. */
         DataFrameColumn<KeyType> column_view(const std::string& name) const {
-            CSVError error;
-            auto result = this->try_column_view(name, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_column_view(name, error);
+            });
         }
 
         /**
@@ -428,18 +423,12 @@ namespace csv {
          * @throws std::out_of_range if index is out of bounds
          */
         DataFrameRow<KeyType> at(size_t i) {
-            CSVError error;
-            auto result = this->try_at(i, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_at(i, error); });
         }
 
         /** Access a row by position with bounds checking (const version). */
         DataFrameRow<KeyType> at(size_t i) const {
-            CSVError error;
-            auto result = this->try_at(i, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_at(i, error); });
         }
 
         /**
@@ -450,18 +439,12 @@ namespace csv {
          * @throws std::out_of_range if the key is not found
          */
         DataFrameRow<KeyType> operator[](const KeyType& key) {
-            CSVError error;
-            auto result = this->try_find(key, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_find(key, error); });
         }
 
         /** Access a row by its key (const version). */
         DataFrameRow<KeyType> operator[](const KeyType& key) const {
-            CSVError error;
-            auto result = this->try_find(key, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_find(key, error); });
         }
 
         /**
@@ -470,10 +453,7 @@ namespace csv {
          * @throws std::runtime_error if the DataFrame was not created with a key column
          */
         bool contains(const KeyType& key) const {
-            CSVError error;
-            const bool result = this->try_contains(key, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_contains(key, error); });
         }
 
         /**
@@ -485,10 +465,9 @@ namespace csv {
          */
         template<typename T = std::string>
         std::vector<T> column(const std::string& name) const {
-            CSVError error;
-            auto result = this->template try_column<T>(name, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->template try_column<T>(name, error);
+            });
         }
 #endif
 
@@ -724,10 +703,7 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         std::unordered_map<std::string, std::vector<size_t>> group_by(const std::string& name) const {
-            CSVError error;
-            auto result = this->try_group_by(name, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_group_by(name, error); });
         }
 #endif
 

@@ -130,6 +130,33 @@ namespace csv {
                 throw std::runtime_error(std::string(error.context));
             }
         }
+
+        inline void throw_dataframe_error(const CSVError& error) {
+            if (!error) return;
+            // Generic row bounds retain their historical runtime_error.
+            if (error.code == CSVErrorCode::ColumnNotFound || error.code == CSVErrorCode::KeyNotFound ||
+                (error.code == CSVErrorCode::IndexOutOfBounds && error.context != CSV_ERROR_INDEX_OUT_OF_BOUNDS))
+                throw std::out_of_range(std::string(error.context));
+            throw_error(error);
+        }
+
+        // Check the error before returning the value. The operation may
+        // produce a move-only result or report ordinary EOF without error.
+        template<void (*Translate)(const CSVError&) = throw_error, class Operation>
+        CSV_FORCE_INLINE auto checked_call(Operation&& operation)
+            -> decltype(operation(std::declval<CSVError&>())) {
+            CSVError error;
+            auto result = operation(error);
+            Translate(error);
+            return result;
+        }
+
+        template<class Operation>
+        CSV_FORCE_INLINE auto checked_dataframe(Operation&& operation)
+            -> decltype(operation(std::declval<CSVError&>())) {
+            return checked_call<throw_dataframe_error>(operation);
+        }
+
         [[noreturn]] inline void throw_failed_open_for_writing(const std::string& filename) {
             throw std::runtime_error(std::string(ERROR_FAILED_OPEN_WRITE) + filename);
         }
