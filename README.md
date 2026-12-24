@@ -905,19 +905,9 @@ so a row containing a single empty field stays distinct from a row with no field
 
 ## Acknowledgments
 
-Thank you to everyone who has contributed code, tests, documentation,
-bug reports and careful investigations to csv-parser. The
-[contributor history](https://github.com/vincentlaucsb/csv-parser/graphs/contributors)
-records work across the project. We also appreciate the people who
-helped reproduce and fix problems without submitting a patch.
+Thank you to everyone who has helped make csv-parser better!
 
-<details>
-<summary>Contributions, newest accepted work first</summary>
-
-Each profile links to the account that submitted the work or report.
-Where GitHub could not match a Git author or co-author to a profile,
-the linked commit preserves the name recorded in Git.
-
+- [@imeerkhurram](https://github.com/imeerkhurram) fixed how `CSVWriter` writes large floating-point values, infinity and NaN. [#375](https://github.com/vincentlaucsb/csv-parser/pull/375)
 - [@vincentlaucsb](https://github.com/vincentlaucsb) wrote the original parser and added direct field conversion for typed reads. [#373](https://github.com/vincentlaucsb/csv-parser/pull/373) [0b878e1c](https://github.com/vincentlaucsb/csv-parser/commit/0b878e1cee2b71a1dd84beebd1d1eec296673c92)
 - [@mikomikotaishi](https://github.com/mikomikotaishi) added C++20 module support and reflection annotations for renaming or skipping fields. [#367](https://github.com/vincentlaucsb/csv-parser/pull/367) [#362](https://github.com/vincentlaucsb/csv-parser/pull/362)
 - [@g4lb](https://github.com/g4lb) accelerated short-field copies with a single fixed-size copy. [#368](https://github.com/vincentlaucsb/csv-parser/pull/368)
@@ -1059,5 +1049,3 @@ the linked commit preserves the name recorded in Git.
 - [@gexclaude](https://github.com/gexclaude) corrected a README code example. [#12](https://github.com/vincentlaucsb/csv-parser/pull/12)
 - [@nlohmann](https://github.com/nlohmann) added syntax highlighting to the README examples. [#5](https://github.com/vincentlaucsb/csv-parser/pull/5)
 - [@bryceschober](https://github.com/bryceschober) fixed GCC 4.8 build failures and warnings. [#4](https://github.com/vincentlaucsb/csv-parser/pull/4) [#3](https://github.com/vincentlaucsb/csv-parser/issues/3) [Git author Bryce Schober](https://github.com/vincentlaucsb/csv-parser/commit/069f9a459db1b8c8e3ddced084c2fba92c508cbc)
-
-</details>
