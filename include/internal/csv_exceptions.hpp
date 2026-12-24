@@ -52,10 +52,6 @@ namespace csv {
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_READER_NULL_STREAM[] = "CSVReader requires a non-null stream";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_MULTIPLE_DELIMITERS[] =
             "There is more than one possible delimiter.";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_FLOOR_PREFIX[] = "Chunk size must be at least ";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_FLOOR_MIDDLE[] = " bytes (500KB). Provided: ";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_CEILING_PREFIX[] = "Chunk size must fit in uint32_t. Maximum: ";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_CEILING_MIDDLE[] = ". Provided: ";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHAR_OVERLAP_PREFIX[] =
             "There should be no overlap between the quote character, "
             "the set of possible delimiters "
@@ -66,17 +62,13 @@ namespace csv {
         }
 
         inline std::string make_chunk_size_error(size_t floor, size_t provided) {
-            return std::string(ERROR_CHUNK_SIZE_FLOOR_PREFIX)
-                + std::to_string(floor)
-                + ERROR_CHUNK_SIZE_FLOOR_MIDDLE
-                + std::to_string(provided);
+            return std::string("Chunk size must be at least ") + std::to_string(floor)
+                + " bytes (500KB). Provided: " + std::to_string(provided);
         }
 
         inline std::string make_chunk_size_ceiling_error(size_t ceiling, size_t provided) {
-            return std::string(ERROR_CHUNK_SIZE_CEILING_PREFIX)
-                + std::to_string(ceiling)
-                + ERROR_CHUNK_SIZE_CEILING_MIDDLE
-                + std::to_string(provided);
+            return std::string("Chunk size must fit in uint32_t. Maximum: ") + std::to_string(ceiling)
+                + ". Provided: " + std::to_string(provided);
         }
 
         inline std::string make_row_larger_than_chunk_message(size_t chunk_size) {

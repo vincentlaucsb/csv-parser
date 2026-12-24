@@ -34,7 +34,7 @@ TEMPLATE_TEST_CASE("CSVField get<> - String Value", "[test_csv_field_get_string]
         field.get<TestType>();
     }
     catch (std::runtime_error& err) {
-        REQUIRE(err.what() == csv::internals::ERROR_NAN);
+        REQUIRE(std::string(err.what()) == "Not a number.");
         ex_caught = true;
     }
 
@@ -60,7 +60,7 @@ TEST_CASE("CSVField get<> - Error Messages", "[test_csv_field_get_error]") {
         field.get<double>();
     }
     catch (std::runtime_error& err) {
-        REQUIRE(err.what() == csv::internals::ERROR_NAN);
+        REQUIRE(std::string(err.what()) == "Not a number.");
         ex_caught = true;
     }
 
@@ -92,7 +92,8 @@ TEST_CASE("CSVField as<T>() returns expected", "[test_csv_field_expected]") {
     auto negative_to_unsigned = CSVField("-1").as<std::uint32_t>();
     REQUIRE_FALSE(negative_to_unsigned);
     REQUIRE(negative_to_unsigned.error() == CSVConversionError::NegativeToUnsigned);
-    REQUIRE(std::string(csv_conversion_error_message(negative_to_unsigned.error())) == csv::internals::ERROR_NEG_TO_UNSIGNED);
+    REQUIRE(std::string(csv_conversion_error_message(negative_to_unsigned.error())) ==
+        "Negative numbers cannot be converted to unsigned types.");
     //! [CSVField Expected Conversion]
 }
 #endif
@@ -132,7 +133,7 @@ TEST_CASE("CSVField get<>() - Integral Value", "[test_csv_field_get_int]") {
         this_year.get<signed char>();
     }
     catch (std::runtime_error& err) {
-        REQUIRE(err.what() == csv::internals::ERROR_OVERFLOW);
+        REQUIRE(std::string(err.what()) == "Overflow error.");
         ex_caught = true;
     }
 
@@ -427,7 +428,7 @@ TEMPLATE_TEST_CASE("CSVField get<>() - Disallow Float to Int", "[test_csv_field_
         euler.get<TestType>();
     }
     catch (std::runtime_error& err) {
-        REQUIRE(err.what() == csv::internals::ERROR_FLOAT_TO_INT);
+        REQUIRE(std::string(err.what()) == "Attempted to convert a floating point value to an integral type.");
         ex_caught = true;
     }
 
@@ -446,7 +447,7 @@ TEMPLATE_TEST_CASE("CSVField get<>() - Disallow Negative to Unsigned", "[test_cs
         neg.get<TestType>();
     }
     catch (std::runtime_error& err) {
-        REQUIRE(err.what() == csv::internals::ERROR_NEG_TO_UNSIGNED);
+        REQUIRE(std::string(err.what()) == "Negative numbers cannot be converted to unsigned types.");
         ex_caught = true;
     }
 
