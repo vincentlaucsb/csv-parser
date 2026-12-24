@@ -63,6 +63,59 @@ The enum values are:
 Use csv::csv_conversion_error_message() to convert a CSVConversionError to a
 stable human-readable message.
 
+## Custom field conversions
+
+For an application-defined type `T`, prefer specializing the **two-argument**
+`CSVField::try_get<T>(T& out, CSVConversionError& error) const noexcept`.
+The one-argument `try_get(out)`, throwing `get<T>()`, C++17 optional conversion,
+and C++23 `as<T>()` all use this overload. Specializing only `get<T>()` affects
+just that call.
+
+Put the `inline` specialization in a shared header after including csv-parser
+and defining `T`. Include it before the first conversion to `T` in every
+translation unit that uses it. This example works in C++11:
+
+```cpp
+enum class Priority { low, high };
+
+namespace csv {
+template<>
+inline bool CSVField::try_get<Priority>(
+    Priority& out, CSVConversionError& error) const noexcept {
+    const auto text = get_sv();
+    if (text == "low") {
+        out = Priority::low;
+    } else if (text == "high") {
+        out = Priority::high;
+    } else {
+        error = CSVConversionError::NotANumber;
+        return false;
+    }
+    error = CSVConversionError::None;
+    return true;
+}
+} // namespace csv
+```
+
+```cpp
+const csv::CSVField field("high");
+Priority priority = Priority::low;
+if (field.try_get(priority)) {
+    // priority is now Priority::high
+}
+```
+
+On success, assign `out`, set `error` to `CSVConversionError::None`, and return
+`true`. On failure, leave `out` unchanged, set a non-success error, and return
+`false`. Set `error` on **every** path because `get<T>()` and `as<T>()` inspect
+it directly. Keep the specialization non-throwing. The value-returning
+wrappers default-construct `T` before calling it.
+
+DataFrame cells forward field conversions, so the same specialization works
+with `df[0][1].get<Priority>()` in an exceptions-enabled build. The field
+still classifies as `CSV_STRING` for `"high"`. This customization does not
+register a new `DataType` or extend the separate record binding path.
+
 ## Classification Policy
 
 `data_type()` exposes csv-parser's scalar classification policy. It recognizes
