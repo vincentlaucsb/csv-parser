@@ -5,6 +5,7 @@
 #pragma once
 #include "common.hpp"
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -105,12 +106,30 @@ namespace internals {
                 : "-" + to_string(0ULL - static_cast<unsigned long long>(value));
         }
 
+        /** Digits of a non-negative whole number of any size.
+         *  Dividing by powers of 10 gives wrong digits once these are no longer exact.
+         */
+        inline std::string integral_digits(long double value) {
+            // Largest power of 10 that fits in an unsigned long long
+            if (value < 1e19L) return to_string(static_cast<unsigned long long>(value));
+
+            // Without decimals the output does not depend on the locale
+            const int length = std::snprintf(nullptr, 0, "%.0Lf", value);
+            std::string digits(static_cast<size_t>(length) + 1, '\0');
+            std::snprintf(&digits[0], digits.size(), "%.0Lf", value);
+            digits.pop_back(); // Null terminator
+            return digits;
+        }
+
     /** to_string() for floating point numbers */
     template<
         typename T,
         csv::enable_if_t<std::is_floating_point<T>::value, int> = 0
     >
     inline std::string to_string(T value) {
+        if (std::isnan(value)) return "nan";
+        if (std::isinf(value)) return (value < 0) ? "-inf" : "inf";
+
         std::string result = "";
 
             long double integral_part;
@@ -132,15 +151,7 @@ namespace internals {
             // Integral part
             if (value < 0) result = "-";
 
-            if (abs_integral == 0) {
-                result += "0";
-            }
-            else {
-                for (int n_digits = num_digits(abs_integral); n_digits > 0; n_digits --) {
-                    int digit = (int)(std::fmod(abs_integral, pow10(n_digits)) / pow10(n_digits - 1));
-                    result += (char)('0' + digit);
-                }
-            }
+            result += integral_digits(abs_integral);
 
             // Decimal part
             result += ".";
