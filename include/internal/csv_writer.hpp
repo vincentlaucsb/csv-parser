@@ -63,37 +63,8 @@ namespace internals {
         /** Calculate the absolute value of a number. */
         template<typename T = int>
         inline T csv_abs(T x) {
+            using std::abs;
             return abs(x);
-        }
-
-        template<>
-        inline int csv_abs(int x) {
-            return abs(x);
-        }
-
-        template<>
-        inline long int csv_abs(long int x) {
-            return labs(x);
-        }
-
-        template<>
-        inline long long int csv_abs(long long int x) {
-            return llabs(x);
-        }
-
-        template<>
-        inline float csv_abs(float x) {
-            return fabsf(x);
-        }
-
-        template<>
-        inline double csv_abs(double x) {
-            return fabs(x);
-        }
-
-        template<>
-        inline long double csv_abs(long double x) {
-            return fabsl(x);
         }
 
         /** Calculate the number of digits in a number. */
@@ -223,35 +194,17 @@ namespace internals {
     template<typename T, typename = void>
     struct is_iterable : std::false_type {};
 
-        template<typename T>
-        struct is_iterable<T, typename std::enable_if<true>::type> {
-        private:
-            template<typename U>
-            static auto test(int) -> decltype(
-                std::begin(std::declval<const U&>()),
-                std::end(std::declval<const U&>()),
-                std::true_type{}
-            );
-            template<typename>
-            static std::false_type test(...);
-        public:
-            static constexpr bool value = decltype(test<T>(0))::value;
-        };
+    template<typename T>
+    struct is_iterable<T, csv::void_t<
+        decltype(std::begin(std::declval<const T&>())),
+        decltype(std::end(std::declval<const T&>()))>> : std::true_type {};
 
-    /** SFINAE trait: detects if a type is a std::tuple. */
+    /** Tuple-like types are handled separately from iterable ranges. */
     template<typename T, typename = void>
     struct is_tuple : std::false_type {};
 
-        template<typename T>
-        struct is_tuple<T, typename std::enable_if<true>::type> {
-        private:
-            template<typename U>
-            static auto test(int) -> decltype(std::tuple_size<U>::value, std::true_type{});
-            template<typename>
-            static std::false_type test(...);
-        public:
-            static constexpr bool value = decltype(test<T>(0))::value;
-        };
+    template<typename T>
+    struct is_tuple<T, csv::void_t<decltype(std::tuple_size<T>::value)>> : std::true_type {};
 
 }
 

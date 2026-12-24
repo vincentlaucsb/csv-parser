@@ -132,9 +132,12 @@ namespace csv {
         /** Serialize selected visible columns, reporting lookup and physical-row bounds errors. */
         std::string try_to_json(const std::vector<std::string>& subset, CSVError& error) const {
             if (!this->validate_fields(subset, error)) return {};
+            // Keep the two short calls direct. A shared dispatch helper
+            // inhibited inlining of projected JSON on GCC.
             const field_string_accessor field_at(this);
-            return frame ? this->get_frame_json_converter().try_row_to_json(this->size(), field_at, subset, error)
-                : this->make_detached_json_converter().try_row_to_json(this->size(), field_at, subset, error);
+            return frame
+                ? this->get_frame_json_converter().template try_row_to_json<true>(this->size(), field_at, subset, error)
+                : this->make_detached_json_converter().template try_row_to_json<true>(this->size(), field_at, subset, error);
         }
 
         /** Convert to JSON array. */
@@ -151,8 +154,9 @@ namespace csv {
         std::string try_to_json_array(const std::vector<std::string>& subset, CSVError& error) const {
             if (!this->validate_fields(subset, error)) return {};
             const field_string_accessor field_at(this);
-            return frame ? this->get_frame_json_converter().try_row_to_json_array(this->size(), field_at, subset, error)
-                : this->make_detached_json_converter().try_row_to_json_array(this->size(), field_at, subset, error);
+            return frame
+                ? this->get_frame_json_converter().template try_row_to_json<false>(this->size(), field_at, subset, error)
+                : this->make_detached_json_converter().template try_row_to_json<false>(this->size(), field_at, subset, error);
         }
 
 #if defined(CSV_HAS_CXX20) && CSV_EXCEPTIONS_ENABLED

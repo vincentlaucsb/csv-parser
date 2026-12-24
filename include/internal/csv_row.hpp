@@ -541,13 +541,13 @@ namespace csv {
         /** Serialize all named fields. */
         inline std::string to_json() const {
             const auto* converter = this->get_json_converter();
-            return converter ? converter->row_to_json(this->size(),
+            return converter ? converter->row_to_json<true>(this->size(),
                 [this](size_t i) { return this->get_field(i); }) : "{}";
         }
         /** Serialize all named fields as an array. */
         inline std::string to_json_array() const {
             const auto* converter = this->get_json_converter();
-            return converter ? converter->row_to_json_array(this->size(),
+            return converter ? converter->row_to_json<false>(this->size(),
                 [this](size_t i) { return this->get_field(i); }) : "[]";
         }
 #endif
@@ -555,13 +555,13 @@ namespace csv {
         inline std::string try_to_json(const std::vector<std::string>& subset, CSVError& error) const {
             error.clear();
             const auto* converter = this->get_json_converter();
-            return converter ? converter->try_row_to_json(this->size(),
+            return converter ? converter->try_row_to_json<true>(this->size(),
                 [this](size_t i) { return this->get_field(i); }, subset, error) : "{}";
         }
         inline std::string try_to_json_array(const std::vector<std::string>& subset, CSVError& error) const {
             error.clear();
             const auto* converter = this->get_json_converter();
-            return converter ? converter->try_row_to_json_array(this->size(),
+            return converter ? converter->try_row_to_json<false>(this->size(),
                 [this](size_t i) { return this->get_field(i); }, subset, error) : "[]";
         }
 #if CSV_EXCEPTIONS_ENABLED
