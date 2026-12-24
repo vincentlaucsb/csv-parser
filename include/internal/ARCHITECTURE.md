@@ -202,6 +202,34 @@ Operationally:
    `ThreadSafeDeque` even with a single parser worker. The consumer drains
    detached batches with the same vector cursor used by synchronous reads.
 
+### Record mappings
+
+The reader and writer share compile-time record discovery under
+`csv::internals::reflection`. Public customizations remain in `csv`.
+
+- [traits.hpp](reflection/traits.hpp) checks factories and mappings.
+  A static `from_csv_row` takes precedence for reading and consumes
+  ordinary rows. A const `to_csv_fields` takes precedence for writing.
+  Only a factory with `csv_header()` supplies a factory header.
+- Otherwise [visitation.hpp](reflection/visitation.hpp) calls
+  `record_traits<T>::columns` in every supported standard. The order of
+  the descriptors controls serialization. A positional selector emits
+  an empty header field.
+- Without a specialization, [metadata.hpp](reflection/metadata.hpp)
+  discovers direct members in declaration order on reflection-capable
+  C++26 builds. It skips `Transient` and uses `Rename` or the identifier.
+  An explicit `bind_record` requests reflection directly and a call-site
+  `rename` wins over an annotation. Non-public fields require
+  `Reflectable`, `CSV_ALLOW_PRIVATE` or the operation's private access
+  override. A mapping must be eligible as a whole.
+
+The same member pack drives three visitors. The reader constructs
+descriptors with owned names when it configures a mapping. The writer
+reads reflected values directly and visits static names separately.
+It includes the shared record headers without pulling in the binding
+engine, scanner or queues. The explicit traits path still uses the
+descriptors supplied by the customization.
+
 ### Bound reads
 
 The reader resolves the CSV format before configuring a binding. Named

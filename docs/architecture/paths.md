@@ -124,6 +124,26 @@ Bound and compact workers still complete a generation before validation.
 
 ## Native binding
 
+For direct record reads and serialization the selection happens at
+compile time. An explicit `bind_record` selects reflected members directly.
+
+```mermaid
+flowchart LR
+  T[Record type] --> F{Factory for this operation?}
+  F -->|from_csv_row| O[Ordinary CSVRow]
+  F -->|to_csv_fields| W[Writer]
+  F -->|no| C{Explicit record_traits?}
+  C -->|yes| D[Declared columns]
+  C -->|no, eligible C++26 type| M[Reflected members]
+  D --> B[Reader mapping]
+  M --> B
+  D --> W
+  M -->|Direct values or static names| W
+  click C "../../include/internal/reflection/traits.hpp"
+  click M "../../include/internal/reflection/metadata.hpp"
+  click D "../../include/internal/reflection/visitation.hpp"
+```
+
 ```mermaid
 flowchart LR
   B[Bound columns or records] --> H[Consume buffered rows first]
@@ -269,6 +289,7 @@ reader failed. Reentrant consumption is unsupported.
 | Parallel void callback below 2 GiB | Compact spans | Unbounded scans | Window barrier, eligible file prefetch |
 | Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Window barrier, on demand |
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
+| Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
 | Dense native record | Typed fields | Bypassed on success | Local or window barrier |
 | Bound scanner fallback | Field readers | Unbounded scans only | Local or window barrier |
 | Writer | Escaped bytes | None | Caller |

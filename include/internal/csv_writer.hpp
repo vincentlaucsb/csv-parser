@@ -11,6 +11,7 @@
 #ifdef CSV_HAS_CXX20
 #include <ranges>
 #endif
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -19,8 +20,7 @@
 
 #include "basic_csv_parser_simd.hpp"
 #include "checked_field_range.hpp"
-#include "common.hpp"
-#include "csv_binding.hpp"
+#include "reflection/visitation.hpp"
 #include "csv_exceptions.hpp"
 #include "data_frame/fwd.hpp"
 
@@ -478,7 +478,7 @@ namespace internals {
 
         /** Write the header row (mapped column names) for `Record`. */
         template<typename Record,
-            csv::enable_if_t<internals::record_write_has_header<Record>(), int> = 0>
+            csv::enable_if_t<internals::reflection::record_write_has_header<Record>(), int> = 0>
         DelimWriter& write_record_header() {
             write_record_header_fields<Record, false>();
             end_record();
@@ -868,7 +868,7 @@ namespace internals {
         template<typename Record, bool ForcePrivate>
         void write_record_header_fields() {
             bool first = true;
-            internals::for_each_record_header<Record, ForcePrivate>([&](csv::string_view name) {
+            internals::reflection::for_each_record_header<Record, ForcePrivate>([&](csv::string_view name) {
                 if (!first) batch_buffer_.push_back(Delim);
                 first = false;
                 write_escaped_field(name);
@@ -878,7 +878,7 @@ namespace internals {
         template<bool ForcePrivate, typename Record>
         void append_record_fields(const Record& record) {
             append_record_fields_impl<ForcePrivate>(record,
-                std::integral_constant<bool, internals::uses_record_write_factory<Record>()>());
+                std::integral_constant<bool, internals::reflection::uses_record_write_factory<Record>()>());
         }
 
         template<bool ForcePrivate, typename Record>
@@ -892,7 +892,7 @@ namespace internals {
             size_t field_start = 0;
             size_t count = 0;
             RecordFieldWriter field_writer = { *this, first, field_start, count };
-            internals::for_each_record_field<Record, ForcePrivate>(record, field_writer);
+            internals::reflection::for_each_record_field<Record, ForcePrivate>(record, field_writer);
             // A single empty field must be quoted so the row is not a blank line.
             if (count == 1) quote_lone_empty_field(field_start);
         }
@@ -1217,7 +1217,7 @@ namespace internals {
         // C++17, IF_CONSTEXPR compiles both arms, and the forced path would fail its
         // static_assert for public records.
         if (write_header) internals::SerializeHeader<Record, ForcePrivate,
-            internals::record_write_has_header<Record, ForcePrivate>()>::write(writer);
+            internals::reflection::record_write_has_header<Record, ForcePrivate>()>::write(writer);
         for (const auto& record : records)
             internals::SerializeRow<Record, ForcePrivate>::write(writer, record);
         writer.flush();

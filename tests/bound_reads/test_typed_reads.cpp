@@ -89,6 +89,11 @@ namespace {
         [[=csv::Transient]] std::string scratch = "untouched";
     };
 
+    struct ExplicitTrade {
+        [[=csv::Transient]] int units;
+        [[=csv::Rename("unused")]] std::string name;
+    };
+
     // [[=csv::Reflectable]] exposes non-public members to reflected reads.
     // Renames also work on private members, mapping underscored fields to headers.
     class [[=csv::Reflectable]] PrivateTrade {
@@ -114,6 +119,16 @@ namespace {
     };
 #endif
 }
+
+#ifdef CSV_HAS_REFLECTION
+template<>
+struct csv::record_traits<ExplicitTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("ticker", &ExplicitTrade::name), csv::column(2, &ExplicitTrade::units));
+    }
+};
+#endif
 
 //! [Typed trade column mapping]
 template<>
@@ -479,6 +494,21 @@ TEST_CASE("Reflected typed reads support single-pass container construction", "[
     check_typed_ranges<ReflectedTypedTrade>("reflected first symbol", "reflected second symbol");
 }
 #endif
+
+TEST_CASE("Explicit columns override annotations and preserve mapping order", "[typed_reads][reflection]") {
+    for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+        ExplicitTrade trade{};
+        REQUIRE(reader.try_read_row(trade, error));
+        REQUIRE_FALSE(error);
+        CHECK(trade.name == "explicit \"first\" symbol");
+        CHECK(trade.units == 12);
+#if CSV_EXCEPTIONS_ENABLED
+        // A positional selector has no name, so its header field is empty.
+        CHECK(csv::serialize<ExplicitTrade>(std::vector<ExplicitTrade>{trade}) ==
+            "ticker,\n\"explicit \"\"first\"\" symbol\",12\n");
+#endif
+    });
+}
 
 TEST_CASE("Rename and Transient annotations map reflected members", "[typed_reads][reflection]") {
     for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {

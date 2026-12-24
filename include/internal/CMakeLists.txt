@@ -7,6 +7,9 @@ set(_reader_sources
 		csv_exceptions.hpp
 		csv_error.hpp
 		csv_binding.hpp
+		reflection/metadata.hpp
+		reflection/traits.hpp
+		reflection/visitation.hpp
 		reader_queue.hpp
 		parser/core.hpp
 		parser/bound_row.hpp
