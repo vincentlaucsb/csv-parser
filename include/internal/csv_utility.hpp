@@ -47,8 +47,12 @@ namespace csv {
     }
 
 #if CSV_EXCEPTIONS_ENABLED
+    // Check both parse results directly. MSVC can reject forced inlining
+    // of checked_call for these stream factories with warning C4714.
     inline CSVReader parse(csv::string_view in, const CSVFormat& format = CSVFormat::guess_csv()) {
-        auto reader = internals::checked_call([&](CSVError& error) { return try_parse(in, error, format); });
+        CSVError error;
+        auto reader = try_parse(in, error, format);
+        internals::throw_error(error);
         return std::move(*reader);
     }
 #endif
@@ -71,7 +75,9 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     inline CSVReader parse_unsafe(csv::string_view in, const CSVFormat& format = CSVFormat::guess_csv()) {
-        auto reader = internals::checked_call([&](CSVError& error) { return try_parse_unsafe(in, error, format); });
+        CSVError error;
+        auto reader = try_parse_unsafe(in, error, format);
+        internals::throw_error(error);
         return std::move(*reader);
     }
 
