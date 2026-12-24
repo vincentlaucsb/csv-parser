@@ -405,7 +405,9 @@ namespace csv {
             return internals::checked_call([&](CSVError& error) { return try_read_row_forced(record, error); });
         }
 
-        /** Read a batch of reflected records, forcing access to non-public members. */
+        /** Read a batch of reflected records, forcing access to non-public members.
+         *  A zero row count clears the output and throws std::invalid_argument.
+         */
         template<class Record>
         bool read_chunk_forced(std::vector<Record>& out, size_t max_rows) {
             return internals::checked_call([&](CSVError& error) {
@@ -427,11 +429,7 @@ namespace csv {
         bool try_read_chunk_forced(std::vector<Record>& out, size_t max_rows, CSVError& error) {
             static_assert(internals::supports_record_read<Record, true>(),
                 "try_read_chunk_forced requires a reflected record (no record_traits or factory).");
-            out.clear();
-            if (!validate_chunk_size(max_rows, error)) return false;
-            if (error_) { error = error_; return false; }
-            auto* binding = record_binding_for<Record, true, true>(error);
-            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
+            return read_mapped_chunk<true>(out, max_rows, error);
         }
 #endif
 
@@ -661,11 +659,7 @@ namespace csv {
          */
         template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0>
         bool try_read_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
-            out.clear();
-            if (!validate_chunk_size(max_rows, error)) return false;
-            if (error_) { error = error_; return false; }
-            auto* binding = record_binding_for<Record, true>(error);
-            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
+            return read_mapped_chunk<false>(out, max_rows, error);
         }
 
         ///@}
@@ -839,6 +833,15 @@ namespace csv {
                 (Batch && !record_binding_->read_chunk)) &&
                 !configure_record_binding<Record, Batch, ForcePrivate>(error)) return nullptr;
             return record_binding_.get();
+        }
+
+        template<bool ForcePrivate, class Record>
+        bool read_mapped_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
+            out.clear();
+            if (!validate_chunk_size(max_rows, error)) return false;
+            if (error_) { error = error_; return false; }
+            auto* binding = record_binding_for<Record, true, ForcePrivate>(error);
+            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
         }
 
         template<class Row, class... T>

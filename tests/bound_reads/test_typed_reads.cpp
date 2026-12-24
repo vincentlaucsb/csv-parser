@@ -576,6 +576,20 @@ TEST_CASE("ForcePrivate works through the explicit binding and batch paths",
             CHECK(trade.quantity() == 12);
         });
     }
+    SECTION("Zero-sized chunks clear output without consuming a row") {
+        for_bound_sources(typed_trade_input, CSVFormat(), [](CSVReader& reader, CSVError& error) {
+            std::vector<ReflectedTypedTrade> trades(1);
+            CHECK_FALSE(reader.read_chunk(trades, 0));
+            CHECK(trades.empty());
+            trades.resize(1);
+            CHECK_THROWS_AS(reader.read_chunk_forced(trades, 0), std::invalid_argument);
+            CHECK(trades.empty());
+            CHECK_FALSE(reader.try_read_chunk_forced(trades, 0, error));
+            CHECK(error.code == CSVErrorCode::InvalidArgument);
+            CHECK(reader.n_rows() == 0);
+            CHECK(reader.deserialize_forced<ReflectedTypedTrade>().size() == 2);
+        });
+    }
     SECTION("Forced batch deserialize") {
         std::vector<UnownedTrade> trades;
         for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {

@@ -471,9 +471,7 @@ namespace internals {
                 int> = 0>
         DelimWriter& write_record(const Record& record) {
             append_record_fields(record);
-            end_record();
-            finish_write_call();
-            return *this;
+            return finish_record();
         }
 
         /** Write the header row (mapped column names) for `Record`. */
@@ -481,9 +479,7 @@ namespace internals {
             csv::enable_if_t<internals::reflection::record_write_has_header<Record>(), int> = 0>
         DelimWriter& write_record_header() {
             write_record_header_fields<Record, false>();
-            end_record();
-            finish_write_call();
-            return *this;
+            return finish_record();
         }
 
         /** Write one reflected record, forcing serialization of non-public members.
@@ -498,9 +494,7 @@ namespace internals {
             static_assert(internals::supports_record_write<Record, true>(),
                 "write_record_forced requires a reflected record (no record_traits or factory).");
             append_record_fields<true>(record);
-            end_record();
-            finish_write_call();
-            return *this;
+            return finish_record();
         }
 
         /** Write the header row for `Record`, forcing access to non-public members. */
@@ -509,9 +503,7 @@ namespace internals {
             static_assert(internals::supports_record_write<Record, true>(),
                 "write_record_header_forced requires a reflected record (no record_traits or factory).");
             write_record_header_fields<Record, true>();
-            end_record();
-            finish_write_call();
-            return *this;
+            return finish_record();
         }
 
 #ifdef CSV_HAS_CXX20
@@ -853,17 +845,6 @@ namespace internals {
             }
         };
 
-        /** Append a mapped record's fields in binding order without ending the row.
-         *
-         *  A `to_csv_fields()` factory returns a ready range of fields; the
-         *  record_traits and reflection tiers visit each member value and route it
-         *  through write_field(), so numeric and string formatting stays unified.
-         */
-        template<typename Record>
-        void append_record_fields(const Record& record) {
-            append_record_fields<false>(record);
-        }
-
         // Shared header emission for write_record_header[_forced].
         template<typename Record, bool ForcePrivate>
         void write_record_header_fields() {
@@ -875,7 +856,13 @@ namespace internals {
             });
         }
 
-        template<bool ForcePrivate, typename Record>
+        /** Append a mapped record's fields in binding order without ending the row.
+         *
+         *  A `to_csv_fields()` factory returns a ready range of fields; the
+         *  record_traits and reflection tiers visit each member value and route it
+         *  through write_field(), so numeric and string formatting stays unified.
+         */
+        template<bool ForcePrivate = false, typename Record>
         void append_record_fields(const Record& record) {
             append_record_fields_impl<ForcePrivate>(record,
                 std::integral_constant<bool, internals::reflection::uses_record_write_factory<Record>()>());
@@ -927,8 +914,7 @@ namespace internals {
         inline void write_range_impl(const Range& record) {
             append_range_fields(record);
 
-            end_record();
-            finish_write_call();
+            finish_record();
         }
 
 #if CSV_EXCEPTIONS_ENABLED
@@ -1075,8 +1061,13 @@ namespace internals {
         template<size_t Index = 0, typename... T>
         typename std::enable_if<Index == sizeof...(T), void>::type write_tuple(const std::tuple<T...>& record) {
             (void)record;
+            finish_record();
+        }
+
+        DelimWriter& finish_record() {
             end_record();
             finish_write_call();
+            return *this;
         }
 
         /** Finalize a single CSV row inside the shared batch buffer. */
@@ -1157,6 +1148,25 @@ namespace internals {
     }
 
 #if CSV_EXCEPTIONS_ENABLED
+    namespace internals {
+        // C++11 needs tag dispatch to avoid instantiating a header writer
+        // for a factory that only produces fields.
+        template<class Record, bool ForcePrivate, class Writer>
+        void serialize_header(Writer&, std::false_type) {}
+
+        template<class Record, bool ForcePrivate, class Writer>
+        void serialize_header(Writer& writer, std::true_type) {
+#ifdef CSV_HAS_REFLECTION
+            if constexpr (ForcePrivate) {
+                writer.template write_record_header_forced<Record>();
+            } else
+#endif
+            {
+                writer.template write_record_header<Record>();
+            }
+        }
+    }
+
     /** Serialize a range of mapped records to an output stream as CSV.
      *
      *  The counterpart to csv::deserialize(). Writes a header row of the mapped
@@ -1166,42 +1176,6 @@ namespace internals {
      *  [[=csv::Rename]] and [[=csv::Transient]]). Pass `write_header = false` to
      *  emit data rows only.
      */
-    namespace internals {
-        // Selects the header and row writers by class specialization, so a
-        // forced path is never instantiated for a non-forced serialization.
-        template<class Record, bool ForcePrivate, bool HasHeader>
-        struct SerializeHeader {
-            template<class Writer>
-            static void write(Writer&) {}
-        };
-
-        template<class Record>
-        struct SerializeHeader<Record, false, true> {
-            template<class Writer>
-            static void write(Writer& writer) { writer.template write_record_header<Record>(); }
-        };
-
-        template<class Record>
-        struct SerializeHeader<Record, true, true> {
-            template<class Writer>
-            static void write(Writer& writer) { writer.template write_record_header_forced<Record>(); }
-        };
-
-        template<class Record, bool ForcePrivate>
-        struct SerializeRow {
-            template<class Writer>
-            static void write(Writer& writer, const Record& record) { writer.write_record(record); }
-        };
-
-        template<class Record>
-        struct SerializeRow<Record, true> {
-            template<class Writer>
-            static void write(Writer& writer, const Record& record) {
-                writer.template write_record_forced<Record>(record);
-            }
-        };
-    }
-
     template<bool ForcePrivate = false, class OutputStream, class Records>
     void serialize(OutputStream& out, const Records& records, bool write_header = true) {
         using Record = typename std::decay<decltype(*std::begin(records))>::type;
@@ -1213,13 +1187,19 @@ namespace internals {
         // Serialize the range as one document. Large batches drain at
         // record boundaries, and the final flush sends the remaining rows.
         writer.set_auto_flush(false);
-        // Class-template dispatch instantiates only the selected write path. Before
-        // C++17, IF_CONSTEXPR compiles both arms, and the forced path would fail its
-        // static_assert for public records.
-        if (write_header) internals::SerializeHeader<Record, ForcePrivate,
-            internals::reflection::record_write_has_header<Record, ForcePrivate>()>::write(writer);
-        for (const auto& record : records)
-            internals::SerializeRow<Record, ForcePrivate>::write(writer, record);
+        using HasHeader = std::integral_constant<bool,
+            internals::reflection::record_write_has_header<Record, ForcePrivate>()>;
+        if (write_header) internals::serialize_header<Record, ForcePrivate>(writer, HasHeader{});
+        for (const auto& record : records) {
+#ifdef CSV_HAS_REFLECTION
+            if constexpr (ForcePrivate) {
+                writer.template write_record_forced<Record>(record);
+            } else
+#endif
+            {
+                writer.template write_record<Record>(record);
+            }
+        }
         writer.flush();
     }
 
