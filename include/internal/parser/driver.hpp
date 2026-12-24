@@ -143,10 +143,7 @@ namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
     inline CSVGuessResult guess_format(csv::string_view filename,
         const std::vector<char>& delims = { ',', '|', '\t', ';', '^', '~' }) {
-        CSVError error;
-        auto result = try_guess_format(filename, error, delims);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_guess_format(filename, error, delims); });
     }
 #endif
 

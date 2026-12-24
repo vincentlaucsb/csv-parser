@@ -28,7 +28,7 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     CSVField CSVRow::operator[](size_t n) const {
-        if (n >= this->size()) throw std::runtime_error(internals::CSV_ERROR_INDEX_OUT_OF_BOUNDS);
+        if (n >= this->size()) internals::throw_field_index_out_of_bounds();
         return this->make_field(n);
     }
 
@@ -120,16 +120,13 @@ namespace csv {
     std::unordered_map<std::string, std::string> CSVRow::to_unordered_map() const {
         CSVError error;
         auto out = try_to_unordered_map(error);
-        if (error) throw std::out_of_range(std::string(error.context));
+        if (error) internals::throw_out_of_range(error);
         return out;
     }
 
     std::unordered_map<std::string, std::string> CSVRow::to_unordered_map(
         const std::vector<std::string>& subset) const {
-        CSVError error;
-        auto out = try_to_unordered_map(error, subset);
-        internals::throw_error(error);
-        return out;
+        return internals::checked_call([&](CSVError& error) { return try_to_unordered_map(error, subset); });
     }
 #endif
 

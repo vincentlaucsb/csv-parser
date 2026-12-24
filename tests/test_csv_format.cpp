@@ -58,7 +58,9 @@ TEST_CASE("CSVFormat - Overlapping Characters", "[csv_format_overlap]") {
         }
         catch (std::runtime_error& err) {
             err_caught = true;
-            REQUIRE(err.what() == internals::make_char_overlap_error({ '\t', ' ' }));
+            REQUIRE(std::string(err.what()) ==
+                "There should be no overlap between the quote character, the set of possible delimiters "
+                "and the set of whitespace characters. Offending characters: '\t', ' '.");
         }
 
         REQUIRE(err_caught);
@@ -239,7 +241,7 @@ TEST_CASE("CSVFormat - chunk_size rejects values larger than CSV_CHUNK_SIZE_MAX"
     const size_t too_large = internals::CSV_CHUNK_SIZE_MAX + 1;
     REQUIRE_THROWS_WITH(
         format.chunk_size(too_large),
-        internals::make_chunk_size_ceiling_error(internals::CSV_CHUNK_SIZE_MAX, too_large)
+        "Chunk size must fit in uint32_t. Maximum: 4294967295. Provided: 4294967296"
     );
 }
 
@@ -325,6 +327,7 @@ TEST_CASE("Explicit format validation preserves the last valid configuration", "
     REQUIRE_FALSE(error);
     REQUIRE_FALSE(format.try_chunk_size(1, error));
     REQUIRE(error.code == CSVErrorCode::InvalidChunkSize);
+    CHECK(error.context == "Chunk size must be at least 512000 bytes (500KB). Provided: 1");
     REQUIRE(format.get_chunk_size() == internals::CSV_CHUNK_SIZE_DEFAULT);
     REQUIRE(format.try_quote('\'', error));
     REQUIRE_FALSE(error);

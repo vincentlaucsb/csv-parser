@@ -183,3 +183,23 @@ TEST_CASE("Checked serialization reports unknown names and mismatched widths", "
     REQUIRE_THROWS_AS(row.to_unordered_map(), std::out_of_range);
 #endif
 }
+
+TEST_CASE("JSON projections skip absent fields and preserve duplicate selections", "[csv_row_to_json]") {
+    CSVError error;
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::KEEP);
+    auto reader = try_parse("a,b,c\n3,7\n", error, format);
+    REQUIRE(reader);
+    CSVRow row;
+    REQUIRE(reader->try_read_row(row, error));
+
+    const std::vector<std::string> subset{"c", "b", "c", "a", "b"};
+    CHECK(row.try_to_json(subset, error) == R"({"b":7,"a":3,"b":7})");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json_array(subset, error) == "[7,3,7]");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json({"a", "missing"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+    CHECK(row.try_to_json_array({"c"}, error) == "[]");
+    CHECK_FALSE(error);
+}

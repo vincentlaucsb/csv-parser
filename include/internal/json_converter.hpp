@@ -166,61 +166,40 @@ namespace csv {
                 }
             }
 
-            template<typename FieldAt>
+            // Both shapes use the same visible columns. Only objects
+            // include keys, which are already escaped in the constructor.
+            template<bool Object, typename FieldAt>
             std::string row_to_json(size_t field_count, FieldAt field_at) const {
-                return row_to_json_all(field_count, field_at);
+                const size_t count = (std::min)(field_count, column_names_.size());
+                std::string out = Object ? "{" : "[";
+                for (size_t i = 0; i < count; ++i) {
+                    IF_CONSTEXPR (Object) out += escaped_object_keys_[i];
+                    append_json_value(out, field_at(i));
+                    if (i + 1 < count) {
+                        out += ',';
+                    }
+                }
+                out += Object ? '}' : ']';
+                return out;
             }
 
-            template<typename FieldAt>
-            std::string row_to_json_array(size_t field_count, FieldAt field_at) const {
-                return row_to_json_array_all(field_count, field_at);
-            }
-
-            template<typename FieldAt>
+            template<bool Object, typename FieldAt>
             std::string try_row_to_json(size_t field_count, FieldAt field_at,
                 const std::vector<std::string>& subset, CSVError& error) const {
                 error.clear();
-                return subset.empty() ? row_to_json_all(field_count, field_at)
-                    : row_to_json_subset(field_count, field_at, subset, error);
-            }
-
-            template<typename FieldAt>
-            std::string try_row_to_json_array(size_t field_count, FieldAt field_at,
-                const std::vector<std::string>& subset, CSVError& error) const {
-                error.clear();
-                return subset.empty() ? row_to_json_array_all(field_count, field_at)
-                    : row_to_json_array_subset(field_count, field_at, subset, error);
+                return subset.empty() ? row_to_json<Object>(field_count, field_at)
+                    : row_to_json_subset<Object>(field_count, field_at, subset, error);
             }
 
         private:
-            template<typename FieldAt>
-            std::string row_to_json_all(size_t field_count, FieldAt field_at) const {
-                const size_t count = (field_count < escaped_object_keys_.size()) ? field_count : escaped_object_keys_.size();
-                std::string out = "{";
+            template<bool Object, typename FieldAt>
+            std::string row_to_json_subset(size_t field_count, FieldAt field_at,
+                const std::vector<std::string>& subset, CSVError& error) const {
 
-                for (size_t i = 0; i < count; ++i) {
-                    out += escaped_object_keys_[i];
-                    this->append_json_value(out, field_at(i));
-                    if (i + 1 < count) {
-                        out += ',';
-                    }
-                }
-
-                out += '}';
-                return out;
-            }
-
-            template<typename FieldAt>
-            std::string row_to_json_subset(
-                size_t field_count,
-                FieldAt field_at,
-                const std::vector<std::string>& subset, CSVError& error
-            ) const {
-                std::string out = "{";
+                std::string out = Object ? "{" : "[";
                 bool first = true;
-
                 for (const auto& column : subset) {
-                    const size_t index = this->index_of(column, error);
+                    const size_t index = index_of(column, error);
                     if (error) return {};
                     if (index >= field_count) {
                         continue;
@@ -230,56 +209,11 @@ namespace csv {
                         out += ',';
                     }
 
-                    out += escaped_object_keys_[index];
-                    this->append_json_value(out, field_at(index));
+                    IF_CONSTEXPR (Object) out += escaped_object_keys_[index];
+                    append_json_value(out, field_at(index));
                     first = false;
                 }
-
-                out += '}';
-                return out;
-            }
-
-            template<typename FieldAt>
-            std::string row_to_json_array_all(size_t field_count, FieldAt field_at) const {
-                const size_t count = (field_count < column_names_.size()) ? field_count : column_names_.size();
-                std::string out = "[";
-
-                for (size_t i = 0; i < count; ++i) {
-                    this->append_json_value(out, field_at(i));
-                    if (i + 1 < count) {
-                        out += ',';
-                    }
-                }
-
-                out += ']';
-                return out;
-            }
-
-            template<typename FieldAt>
-            std::string row_to_json_array_subset(
-                size_t field_count,
-                FieldAt field_at,
-                const std::vector<std::string>& subset, CSVError& error
-            ) const {
-                std::string out = "[";
-                bool first = true;
-
-                for (const auto& column : subset) {
-                    const size_t index = this->index_of(column, error);
-                    if (error) return {};
-                    if (index >= field_count) {
-                        continue;
-                    }
-
-                    if (!first) {
-                        out += ',';
-                    }
-
-                    this->append_json_value(out, field_at(index));
-                    first = false;
-                }
-
-                out += ']';
+                out += Object ? '}' : ']';
                 return out;
             }
 

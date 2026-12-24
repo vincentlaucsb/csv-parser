@@ -202,6 +202,40 @@ Operationally:
    `ThreadSafeDeque` even with a single parser worker. The consumer drains
    detached batches with the same vector cursor used by synchronous reads.
 
+### Record mappings
+
+The reader and writer share compile-time record discovery under
+`csv::internals::reflection`. Public customizations remain in `csv`.
+
+- [traits.hpp](reflection/traits.hpp) checks factories and mappings.
+  A static `from_csv_row` takes precedence for reading and consumes
+  ordinary rows. A const `to_csv_fields` takes precedence for writing.
+  Only a factory with `csv_header()` supplies a factory header.
+- Otherwise [visitation.hpp](reflection/visitation.hpp) calls
+  `record_traits<T>::columns` in every supported standard. The order of
+  the descriptors controls serialization. A positional selector emits
+  an empty header field.
+- Without a specialization, [metadata.hpp](reflection/metadata.hpp)
+  discovers direct members in declaration order on reflection-capable
+  C++26 builds. It skips `Transient` and uses `Rename` or the identifier.
+  An explicit `bind_record` requests reflection directly and a call-site
+  `rename` wins over an annotation. Non-public fields require
+  `Reflectable`, `CSV_ALLOW_PRIVATE` or the operation's private access
+  override. A mapping must be eligible as a whole.
+
+The same member pack drives three visitors. The reader constructs
+descriptors with owned names when it configures a mapping. The writer
+reads reflected values directly and visits static names separately.
+It includes the shared record headers without pulling in the binding
+engine, scanner or queues. The explicit traits path still uses the
+descriptors supplied by the customization.
+
+Read and write eligibility are checked independently. A factory can
+provide just one direction. For example, a record with only a read
+factory can still use explicit columns for writing. The reader keeps
+schema resolution in `csv_binding.hpp`. The shared headers need only
+forward declarations of the row, schema and error types.
+
 ### Bound reads
 
 The reader resolves the CSV format before configuring a binding. Named
@@ -565,8 +599,19 @@ For full testing strategy, checklist, and conventions, see:
 
 ## Explicit errors and optional exceptions
 
-- `csv_error.hpp` defines `CSVErrorCode`, `CSVError`, and `CSVConversionError`.
+- `csv_error.hpp` defines `CSVErrorCode`, `CSVError`, `CSVConversionError`,
+  and the reporting helpers for owned and static diagnostic text.
   Reading, DataFrame validation, serialization and writing share this error model.
+- `csv_exceptions.hpp` constructs library exceptions and translates failures
+  at throwing API boundaries. Delegate to the explicit operation once with
+  `checked_call`. It checks the error before returning a result, including
+  move-only values. EOF can return false successfully. Void and fluent APIs
+  can discard a checked Boolean result. Use `checked_dataframe` for the
+  DataFrame lookup and bounds policy. The forward declarations in
+  `data_frame/fwd.hpp` require no exception support.
+- Field access and conversion call throwing helpers only on failure.
+  Physical row bounds retain `std::runtime_error` even through DataFrame
+  proxies. Schema bounds in full-row maps use `std::out_of_range`.
 - `common.hpp` detects compiler exception support. Throwing API declarations and
   definitions are guarded; explicit-error implementations remain shared by both modes.
   `CSVField::try_get()` and C++23 `as<T>()` use the same typed conversion dispatch,
@@ -575,10 +620,17 @@ For full testing strategy, checklist, and conventions, see:
   no public closed-reader state is introduced. Source adapters own read-operation error
   state. Only the read worker writes it, and the consumer copies it after joining.
   Consumer-side row-policy errors are recorded separately as terminal reader errors.
-- Exceptions from user callbacks retain their existing transport in enabled builds;
-  no-exceptions task execution calls the same callbacks without exception machinery.
+- Callbacks, schedulers and task pools retain user exception propagation,
+  `std::exception_ptr` ownership, cleanup and rethrows. Exception-disabled
+  builds call the same callbacks without exception machinery. On Windows,
+  the quote arena reports failed reservations and commits locally with
+  `std::bad_alloc` when exceptions are enabled.
 - DataFrame validation stays in its storage/backend boundary; checked facade and proxy
   operations propagate errors while preserving edit permissions, overlays and key lifetimes.
+- `json_converter.hpp` shares object and array traversal. Only objects
+  append escaped keys. Full rows visit the visible prefix directly.
+  Projections resolve names in request order and preserve duplicates.
+  DataFrame rows check physical bounds before visiting the fields.
 - Writer checked operations observe stream status and preserve borrowed exception masks.
   File close is explicit when failure must be observed; destructors do best-effort cleanup.
   `checked_field_range.hpp` adapts checked row access into a C++11 field range for

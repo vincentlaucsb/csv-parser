@@ -108,10 +108,7 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         bool erase() {
-            CSVError error;
-            const bool result = this->try_erase(error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_erase(error); });
         }
 
         /** Convert to vector of strings for CSVWriter compatibility. */
@@ -127,30 +124,29 @@ namespace csv {
 
         /** Convert to JSON. */
         std::string to_json(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto result = this->try_to_json(subset, error);
             // JSON subset lookups historically use runtime_error.
-            internals::throw_error(error);
-            return result;
+            return internals::checked_call([&](CSVError& error) { return this->try_to_json(subset, error); });
         }
 #endif
 
         /** Serialize selected visible columns, reporting lookup and physical-row bounds errors. */
         std::string try_to_json(const std::vector<std::string>& subset, CSVError& error) const {
             if (!this->validate_fields(subset, error)) return {};
+            // Keep the two short calls direct. A shared dispatch helper
+            // inhibited inlining of projected JSON on GCC.
             const field_string_accessor field_at(this);
-            return frame ? this->get_frame_json_converter().try_row_to_json(this->size(), field_at, subset, error)
-                : this->make_detached_json_converter().try_row_to_json(this->size(), field_at, subset, error);
+            return frame
+                ? this->get_frame_json_converter().template try_row_to_json<true>(this->size(), field_at, subset, error)
+                : this->make_detached_json_converter().template try_row_to_json<true>(this->size(), field_at, subset, error);
         }
 
         /** Convert to JSON array. */
 #if CSV_EXCEPTIONS_ENABLED
         std::string to_json_array(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto result = this->try_to_json_array(subset, error);
             // JSON subset lookups historically use runtime_error.
-            internals::throw_error(error);
-            return result;
+            return internals::checked_call([&](CSVError& error) {
+                return this->try_to_json_array(subset, error);
+            });
         }
 #endif
 
@@ -158,8 +154,9 @@ namespace csv {
         std::string try_to_json_array(const std::vector<std::string>& subset, CSVError& error) const {
             if (!this->validate_fields(subset, error)) return {};
             const field_string_accessor field_at(this);
-            return frame ? this->get_frame_json_converter().try_row_to_json_array(this->size(), field_at, subset, error)
-                : this->make_detached_json_converter().try_row_to_json_array(this->size(), field_at, subset, error);
+            return frame
+                ? this->get_frame_json_converter().template try_row_to_json<false>(this->size(), field_at, subset, error)
+                : this->make_detached_json_converter().template try_row_to_json<false>(this->size(), field_at, subset, error);
         }
 
 #if defined(CSV_HAS_CXX20) && CSV_EXCEPTIONS_ENABLED
@@ -181,10 +178,7 @@ namespace csv {
         // Preserve the proxy's constness when selecting checked access.
         template<typename Self, typename Column>
         static DataFrameCell field_or_throw(Self& self, const Column& column) {
-            CSVError error;
-            auto result = self.try_field(column, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return self.try_field(column, error); });
         }
 #endif
 

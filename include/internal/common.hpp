@@ -278,37 +278,19 @@ namespace csv {
 #endif
 
     namespace internals {
-        template<typename T>
-        class is_hashable {
-        private:
-            template<typename U>
-            static auto test(int) -> decltype(
-                std::hash<U>{}(std::declval<const U&>()),
-                std::true_type{}
-            );
-
-            template<typename>
-            static std::false_type test(...);
-
-        public:
-            static constexpr bool value = decltype(test<T>(0))::value;
-        };
+        template<typename T, typename = void>
+        struct is_hashable : std::false_type {};
 
         template<typename T>
-        class is_equality_comparable {
-        private:
-            template<typename U>
-            static auto test(int) -> decltype(
-                std::declval<const U&>() == std::declval<const U&>(),
-                std::true_type{}
-            );
+        struct is_hashable<T, csv::void_t<decltype(std::hash<T>{}(std::declval<const T&>()))>>
+            : std::true_type {};
 
-            template<typename>
-            static std::false_type test(...);
+        template<typename T, typename = void>
+        struct is_equality_comparable : std::false_type {};
 
-        public:
-            static constexpr bool value = decltype(test<T>(0))::value;
-        };
+        template<typename T>
+        struct is_equality_comparable<T, csv::void_t<decltype(
+            std::declval<const T&>() == std::declval<const T&>())>> : std::true_type {};
 
         template<typename T>
         class lazy_shared_ptr {

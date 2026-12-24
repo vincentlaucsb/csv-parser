@@ -4,142 +4,37 @@
 #pragma once
 #include "csv_row.hpp"
 #include "parser/bound_row.hpp"
+#include "reflection/visitation.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
 #include <memory>
-#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-#if defined(__cpp_impl_reflection) && __cpp_impl_reflection >= 202506L
-#if __has_include(<meta>)
-#include <meta>
-#if defined(__cpp_lib_reflection) && __cpp_lib_reflection >= 202506L
-#define CSV_HAS_REFLECTION
-#endif
-#endif
-#endif
-
 namespace csv {
     template<class... T> class CSVBinding;
 
-#ifdef CSV_HAS_REFLECTION
-    /** @name Reflection annotations
-     *
-     *  Author-side markers for reflected records, applied with the C++26
-     *  annotation syntax `[[=csv::Marker]]`. They take effect only for records
-     *  mapped by reflection, i.e. those without a csv::record_traits
-     *  specialization. A record_traits specialization is authoritative and
-     *  ignores these annotations.
-     */
-    ///@{
-
-    /** Annotate a data member to override its CSV header.
-     *
-     *  Apply as `[[=csv::Rename("header")]]` to a member. A call-site
-     *  csv::rename<Member>(...) passed to CSVReader::bind_record takes
-     *  precedence over this annotation.
-     *
-     *  The header is stored inline because std::string_view is not a structural
-     *  type and so cannot be an annotation member. The length is carried in the
-     *  template argument, so storage is exactly the size of the literal.
-     */
-    template<std::size_t N>
-    struct Rename {
-        char storage[N]{};
-
-        consteval Rename(const char (&literal)[N]) {
-            for (std::size_t i = 0; i < N; ++i) storage[i] = literal[i];
-        }
-
-        // Exclude the terminator captured from the string literal.
-        constexpr std::string_view view() const { return { storage, N - 1 }; }
-    };
-
-    template<std::size_t N>
-    Rename(const char (&)[N]) -> Rename<N>;
-
     namespace internals {
-        struct TransientAnnotation {};
-        struct ReflectableAnnotation {};
-    }
-
-    /** Annotate a member with `[[=csv::Transient]]` to omit it from mapping. */
-    inline constexpr internals::TransientAnnotation Transient{};
-
-    /** Annotate a class with `[[=csv::Reflectable]]` to allow reflected reads to
-     *  write its non-public data members. Define CSV_ALLOW_PRIVATE to grant this
-     *  for every reflected record without the per-class marker.
-     */
-    inline constexpr internals::ReflectableAnnotation Reflectable{};
-    ///@}
-#endif
-
-    /** Specialize for a record read directly by CSVReader.
-     *
-     *  Define `template<class Bind> static void columns(Bind bind)` and call
-     *  `bind(csv::column("header", &Record::member), ...)` once. A zero-based
-     *  physical column index can replace a header name. Members omitted from
-     *  the mapping keep their current values.
-     */
-    template<class Record> struct record_traits;
-
-    namespace internals {
-        struct ColumnSelection {
-            size_t index;
-            std::string name;
-            bool named;
-
-            bool resolve(const ColNames& schema, size_t& physical, CSVError& error) const {
-                physical = index;
-                if (named) {
-                    const int found = schema.index_of(name);
-                    if (found == CSV_NOT_FOUND)
-                        return fail(error, CSVErrorCode::ColumnNotFound,
-                            make_prefixed_message(ERROR_COLUMN_NOT_FOUND, name));
-                    physical = static_cast<size_t>(found);
-                }
-                return true;
+        inline bool ColumnSelection::resolve(const ColNames& schema, size_t& physical, CSVError& error) const {
+            physical = index;
+            if (named) {
+                const int found = schema.index_of(name);
+                if (found == CSV_NOT_FOUND)
+                    return fail(error, CSVErrorCode::ColumnNotFound,
+                        make_prefixed_message(ERROR_COLUMN_NOT_FOUND, name));
+                physical = static_cast<size_t>(found);
             }
-        };
+            return true;
+        }
 
         template<class T>
         struct ColumnBinding {
             ColumnSelection selection;
             T* destination;
         };
-
-        template<class Record, class T>
-        struct RecordColumn {
-            ColumnSelection selection;
-            T Record::*member;
-        };
-
-        template<class T>
-        struct is_bound_timestamp : std::false_type {};
-
-        template<class Rep, class Period>
-        struct is_bound_timestamp<std::chrono::duration<Rep, Period>> : std::true_type {};
-
-        template<class Duration>
-        struct is_bound_timestamp<std::chrono::time_point<std::chrono::system_clock, Duration>>
-            : std::true_type {};
-
-        template<class T>
-        struct is_record_column_value : std::integral_constant<bool,
-            !std::is_const<T>::value && !std::is_volatile<T>::value &&
-            (std::is_arithmetic<T>::value || std::is_same<T, std::string>::value ||
-                std::is_same<T, csv::string_view>::value || is_bound_timestamp<T>::value)> {};
-
-        template<class Record, class = void>
-        struct has_record_traits : std::false_type {};
-
-        template<class Record>
-        struct has_record_traits<Record, csv::void_t<decltype(sizeof(record_traits<Record>))>>
-            : std::true_type {};
 
         template<class T> T& binding_target(T*);
         template<class T> T& binding_target(ColumnBinding<T>*);
@@ -224,7 +119,7 @@ namespace csv {
             }
 
             template<class T>
-            CSV_FORCE_INLINE typename std::enable_if<is_bound_timestamp<T>::value, bool>::type
+            CSV_FORCE_INLINE typename std::enable_if<reflection::is_bound_timestamp<T>::value, bool>::type
             read(T& value) {
                 std::uint64_t parsed;
                 return classify_scalar::parse_timestamp_prefix(pos, end, parsed) &&
@@ -339,19 +234,6 @@ namespace csv {
     internals::ColumnBinding<T> column(csv::string_view name, T& destination) {
         return { { 0, name.empty() ? std::string() : std::string(name.data(), name.size()), true },
             std::addressof(destination) };
-    }
-
-    /** Select a zero-based physical column for a mapped record member. */
-    template<class Record, class T>
-    internals::RecordColumn<Record, T> column(size_t index, T Record::*member) {
-        return { { index, {}, false }, member };
-    }
-
-    /** Select a named column for a mapped record member. */
-    template<class Record, class T>
-    internals::RecordColumn<Record, T> column(csv::string_view name, T Record::*member) {
-        return { { 0, name.empty() ? std::string() : std::string(name.data(), name.size()), true },
-            member };
     }
 
     /** Reusable mapping from physical CSV columns to destination lvalues.
@@ -557,7 +439,7 @@ namespace csv {
         template<class Row, class Value>
         static bool resolve_column(const internals::ColNames& schema, CSVError& error,
             size_t, size_t& index, Value*&, const internals::RecordColumn<Row, Value>& descriptor) {
-            static_assert(internals::is_record_column_value<Value>::value,
+            static_assert(internals::reflection::is_record_column_value<Value>::value,
                 "A mapped record member must have a supported mutable field type.");
             if (!descriptor.member)
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,
@@ -660,106 +542,15 @@ namespace csv {
 
 #ifdef CSV_HAS_REFLECTION
     namespace internals {
-        template<class Record>
-        inline constexpr auto reflected_members = std::define_static_array(
-            std::meta::nonstatic_data_members_of(^^Record, std::meta::access_context::unchecked()));
-
-        // Whether a record may expose its non-public members to reflected reads.
-        // ForcePrivate is the call-site override: a reader entry point can grant
-        // access for one read of a type the caller does not own and cannot annotate.
-        template<class Record, bool ForcePrivate = false>
-        consteval bool record_allows_private() {
-            if constexpr (ForcePrivate) {
-                return true;
-            } else {
-#ifdef CSV_ALLOW_PRIVATE
-                return true;
-#else
-                return !std::meta::annotations_of_with_type(
-                    ^^Record, ^^ReflectableAnnotation).empty();
-#endif
-            }
-        }
-
-        // A [[=csv::Transient]] member is skipped during reflected mapping.
-        consteval bool is_transient_member(std::meta::info member) {
-            return !std::meta::annotations_of_with_type(member, ^^TransientAnnotation).empty();
-        }
-
-        // csv::Rename is a class template, so a member can carry any Rename<N>.
-        // Match by template identity rather than by a single concrete type.
-        consteval bool is_rename_annotation(std::meta::info annotation) {
-            const std::meta::info type = std::meta::type_of(annotation);
-            return std::meta::has_template_arguments(type) &&
-                std::meta::template_of(type) == ^^csv::Rename;
-        }
-
-        consteval std::size_t rename_annotation_count(std::meta::info member) {
-            std::size_t count = 0;
-            for (std::meta::info annotation : std::meta::annotations_of(member))
-                count += is_rename_annotation(annotation);
-            return count;
-        }
-
-        consteval std::meta::info rename_annotation(std::meta::info member) {
-            for (std::meta::info annotation : std::meta::annotations_of(member))
-                if (is_rename_annotation(annotation)) return annotation;
-            return std::meta::info{};
-        }
-
-        // The annotation-supplied header for a member, or its identifier.
-        // The returned view refers to static storage and outlives this call.
-        template<std::meta::info Member>
-        constexpr csv::string_view annotated_column_name() {
-            if constexpr (rename_annotation_count(Member) == 0) {
-                return std::meta::identifier_of(Member);
-            } else {
-                static_assert(rename_annotation_count(Member) == 1,
-                    "A reflected member can carry only one [[=csv::Rename]] annotation.");
-                constexpr std::meta::info annotation = rename_annotation(Member);
-                return std::define_static_string(
-                    std::meta::extract<typename [:std::meta::type_of(annotation):]>(annotation).view());
-            }
-        }
-
-        template<std::meta::info Member, class... Renames>
-        csv::string_view reflected_column_name(const Renames&... renames) {
-            static_assert((0 + ... + (Member == Renames::first_type::value)) <= 1,
-                "A reflected member can be renamed only once.");
-            // Call-site csv::rename<Member>(...) overrides any [[=csv::Rename]] annotation.
-            csv::string_view name = annotated_column_name<Member>();
-            ((Member == Renames::first_type::value ? (void)(name = renames.second) : (void)0), ...);
-            return name;
-        }
-
-        template<class Record, bool ForcePrivate, std::meta::info Member>
-        consteval bool member_access_allowed() {
-            return std::meta::is_public(Member) || record_allows_private<Record, ForcePrivate>();
-        }
-
         template<std::meta::info Member, bool ForcePrivate, class Record, class... Renames>
         auto reflected_column(Record& record, const Renames&... renames) {
-            static_assert(member_access_allowed<Record, ForcePrivate, Member>(),
+            static_assert(reflection::member_access_allowed<Record, ForcePrivate, Member>(),
                 "Reflected destinations must be public, or the record must be annotated "
                 "[[=csv::Reflectable]] (built with CSV_ALLOW_PRIVATE, or read with ForcePrivate=true).");
             static_assert(!std::meta::is_bit_field(Member),
                 "Reflected destinations must not be bit-fields.");
-            return column(reflected_column_name<Member>(renames...), record.[:Member:]);
+            return column(reflection::reflected_column_name<Member>(renames...), record.[:Member:]);
         }
-
-        // The subset of a record's members that reflected mapping binds:
-        // every data member except those marked [[=csv::Transient]].
-        template<class Record>
-        consteval std::vector<std::meta::info> collect_mapped_members() {
-            std::vector<std::meta::info> kept;
-            for (std::meta::info member : reflected_members<Record>)
-                if (!is_transient_member(member)) kept.push_back(member);
-            return kept;
-        }
-
-        template<class Record>
-        inline constexpr auto mapped_members =
-            std::define_static_array(collect_mapped_members<Record>());
 
         template<bool ForcePrivate, class Reader, class Record, size_t... I, class... Renames>
         auto bind_reflected_columns(const Reader& reader, CSVError& error, Record& record,
@@ -767,7 +558,7 @@ namespace csv {
             static_assert(((std::meta::parent_of(Renames::first_type::value) == ^^Record) && ...),
                 "Every rename must refer to a direct member of the bound record type.");
             return reader.try_bind_columns(error,
-                reflected_column<mapped_members<Record>[I], ForcePrivate>(record, renames...)...);
+                reflected_column<reflection::mapped_members<Record>[I], ForcePrivate>(record, renames...)...);
         }
 
         template<bool ForcePrivate = false, class Reader, class Record, class... Renames>
@@ -776,273 +567,8 @@ namespace csv {
             static_assert(std::is_class_v<Record> && !std::is_const_v<Record>,
                 "A reflected record must be a mutable class or struct.");
             return bind_reflected_columns<ForcePrivate>(reader, error, record,
-                std::make_index_sequence<mapped_members<Record>.size()>{}, renames...);
-        }
-
-        template<class Record, bool ForcePrivate, std::meta::info Member>
-        consteval bool is_reflected_record_column() {
-            using Value = typename [:std::meta::type_of(Member):];
-            return member_access_allowed<Record, ForcePrivate, Member>() &&
-                !std::meta::is_bit_field(Member) &&
-                std::meta::has_identifier(Member) && is_record_column_value<Value>::value;
-        }
-
-        template<class Record, bool ForcePrivate, size_t... I>
-        constexpr bool has_reflected_record_columns(std::index_sequence<I...>) {
-            return sizeof...(I) != 0 &&
-                (is_reflected_record_column<Record, ForcePrivate, mapped_members<Record>[I]>() && ...);
-        }
-
-        template<class Record, bool ForcePrivate, class Bind, size_t... I>
-        void bind_inferred_columns(Bind bind, std::index_sequence<I...>) {
-            static_assert((member_access_allowed<Record, ForcePrivate, mapped_members<Record>[I]>() && ...),
-                "A reflected read of a non-public member requires [[=csv::Reflectable]], "
-                "CSV_ALLOW_PRIVATE, or ForcePrivate=true.");
-            bind(column(reflected_column_name<mapped_members<Record>[I]>(),
-                &[:mapped_members<Record>[I]:])...);
+                std::make_index_sequence<reflection::mapped_members<Record>.size()>{}, renames...);
         }
     }
-
-    /** Override the header used for one member of a reflected record. */
-    template<std::meta::info Member>
-    auto rename(csv::string_view name) {
-        static_assert(std::meta::is_nonstatic_data_member(Member),
-            "A rename must refer to a non-static data member.");
-        return std::make_pair(std::integral_constant<std::meta::info, Member>{},
-            name.empty() ? std::string() : std::string(name.data(), name.size()));
-    }
 #endif
-
-    namespace internals {
-        // A record may own its construction with a static factory, à la C#'s
-        // IParsable<T>.Parse. The factory takes the parsed row and returns the
-        // record, so it handles types the column-binding engine cannot: those
-        // without a default constructor, with const or computed members, or
-        // needing validation during construction.
-        template<class Record, class = void>
-        struct has_csv_row_factory : std::false_type {};
-
-        template<class Record>
-        struct has_csv_row_factory<Record, csv::void_t<decltype(
-            Record::from_csv_row(std::declval<const CSVRow&>()))>>
-            : std::is_convertible<decltype(Record::from_csv_row(std::declval<const CSVRow&>())), Record> {};
-
-        // A record built by its own factory is read through the ordinary CSVRow
-        // path, so it is not handled by the column-binding record reader.
-        template<class Record>
-        constexpr bool uses_record_factory() {
-            return std::is_class<Record>::value && !std::is_const<Record>::value &&
-                !std::is_volatile<Record>::value && has_csv_row_factory<Record>::value;
-        }
-
-        template<class Record, bool ForcePrivate = false>
-        constexpr bool supports_record_read() {
-#ifdef CSV_HAS_REFLECTION
-            if constexpr (!std::is_class_v<Record> || std::is_const_v<Record> ||
-                std::is_volatile_v<Record>) {
-                return false;
-            } else if constexpr (uses_record_factory<Record>()) {
-                // A factory-built record reads through the CSVRow path instead.
-                return false;
-            } else if constexpr (has_record_traits<Record>::value) {
-                return true;
-            } else if constexpr (!requires { sizeof(Record); }) {
-                return false;
-            } else if constexpr (std::is_convertible_v<Record&, CSVRow&>) {
-                // Keep the ordinary CSVRow overload for callers already using it.
-                return false;
-            } else {
-                return has_reflected_record_columns<Record, ForcePrivate>(
-                    std::make_index_sequence<mapped_members<Record>.size()>{});
-            }
-#else
-            // ForcePrivate has no effect without reflection; a single return keeps
-            // this usable as a C++11 constexpr function.
-            return std::is_class<Record>::value && !std::is_const<Record>::value &&
-                !std::is_volatile<Record>::value && has_record_traits<Record>::value &&
-                !uses_record_factory<Record>() && !ForcePrivate;
-#endif
-        }
-
-        template<class Record, bool ForcePrivate = false, class Bind>
-        void bind_record_columns(Bind bind) {
-#ifdef CSV_HAS_REFLECTION
-            if constexpr (!has_record_traits<Record>::value) {
-                bind_inferred_columns<Record, ForcePrivate>(bind,
-                    std::make_index_sequence<mapped_members<Record>.size()>{});
-            } else
-#endif
-            {
-                record_traits<Record>::columns(bind);
-            }
-        }
-
-        // ---- Record serialization (the inverse of record reading) ----
-        //
-        // These traversals visit a record's mapped fields and headers in binding
-        // order. The writer supplies the field visitor so numeric and string
-        // formatting stays on its one code path (internals::to_string). The three
-        // tiers mirror the read side: a static factory, a csv::record_traits
-        // specialization, or C++26 reflection honoring the member annotations.
-
-        // Tier 2: a Bind that reads each record_traits column instead of binding it.
-        // It drives the user's existing columns() declaration in reverse.
-        template<class Record, class Fn>
-        struct RecordFieldVisitor {
-            const Record& record;
-            Fn& fn;
-
-            template<class... Owner, class... T>
-            void operator()(const RecordColumn<Owner, T>&... columns) const {
-                // Fold over the columns, emitting each member value in order.
-                (void)std::initializer_list<int>{ (fn(record.*columns.member), 0)... };
-            }
-        };
-
-        template<class Fn>
-        struct RecordHeaderVisitor {
-            Fn& fn;
-
-            template<class... Owner, class... T>
-            void operator()(const RecordColumn<Owner, T>&... columns) const {
-                // A record_traits header is the column's resolved name. An
-                // index-only column has no header; serialization requires names.
-                (void)std::initializer_list<int>{ (emit(columns.selection), 0)... };
-            }
-
-            void emit(const ColumnSelection& selection) const {
-                static_assert_has_name(selection.named);
-                fn(csv::string_view(selection.name));
-            }
-
-            // Reported at runtime for a record_traits that selects by index only.
-            static void static_assert_has_name(bool) {}
-        };
-
-        // A record owning its serialization with a static factory, symmetric to
-        // from_csv_row. It returns the ordered fields; an optional header_row()
-        // static supplies column names.
-        template<class Record, class = void>
-        struct has_to_csv_fields : std::false_type {};
-
-        template<class Record>
-        struct has_to_csv_fields<Record, csv::void_t<decltype(
-            std::declval<const Record&>().to_csv_fields())>> : std::true_type {};
-
-        template<class Record>
-        constexpr bool uses_record_write_factory() {
-            return std::is_class<Record>::value && has_to_csv_fields<Record>::value;
-        }
-
-        // A factory record supplies only data fields unless it also declares a
-        // static csv_header() range; traits and reflected records always have headers.
-        template<class Record, class = void>
-        struct has_csv_header : std::false_type {};
-
-        template<class Record>
-        struct has_csv_header<Record, csv::void_t<decltype(Record::csv_header())>>
-            : std::true_type {};
-
-#ifdef CSV_HAS_REFLECTION
-        template<class Record, bool ForcePrivate, class Fn, size_t... I>
-        void for_each_reflected_field(const Record& record, Fn& fn, std::index_sequence<I...>) {
-            static_assert((member_access_allowed<Record, ForcePrivate, mapped_members<Record>[I]>() && ...),
-                "Serializing a non-public member requires [[=csv::Reflectable]], "
-                "CSV_ALLOW_PRIVATE, or ForcePrivate=true.");
-            (void)std::initializer_list<int>{
-                (fn(record.[:mapped_members<Record>[I]:]), 0)... };
-        }
-
-        template<class Record, bool ForcePrivate, class Fn, size_t... I>
-        void for_each_reflected_header(Fn& fn, std::index_sequence<I...>) {
-            static_assert((member_access_allowed<Record, ForcePrivate, mapped_members<Record>[I]>() && ...),
-                "Serializing a non-public member requires [[=csv::Reflectable]], "
-                "CSV_ALLOW_PRIVATE, or ForcePrivate=true.");
-            (void)std::initializer_list<int>{
-                (fn(reflected_column_name<mapped_members<Record>[I]>()), 0)... };
-        }
-#endif
-
-        template<class Record, bool ForcePrivate = false>
-        constexpr bool supports_record_write() {
-#ifdef CSV_HAS_REFLECTION
-            if constexpr (uses_record_write_factory<Record>()) {
-                return true;
-            } else if constexpr (has_record_traits<Record>::value) {
-                return true;
-            } else if constexpr (!std::is_class_v<Record> || !requires { sizeof(Record); }) {
-                return false;
-            } else {
-                // Public members only by default; a private member is serialized
-                // only when the record opts in (same gate as reading).
-                return has_reflected_record_columns<Record, ForcePrivate>(
-                    std::make_index_sequence<mapped_members<Record>.size()>{});
-            }
-#else
-            return std::is_class<Record>::value &&
-                (has_record_traits<Record>::value || uses_record_write_factory<Record>()) &&
-                !ForcePrivate;
-#endif
-        }
-
-        // Visit each mapped field value of `record` in binding order.
-        template<class Record, bool ForcePrivate = false, class Fn>
-        void for_each_record_field(const Record& record, Fn&& fn) {
-#ifdef CSV_HAS_REFLECTION
-            if constexpr (!has_record_traits<Record>::value &&
-                !uses_record_write_factory<Record>()) {
-                for_each_reflected_field<Record, ForcePrivate>(record, fn,
-                    std::make_index_sequence<mapped_members<Record>.size()>{});
-            } else
-#endif
-            {
-                record_traits<Record>::columns(
-                    RecordFieldVisitor<Record, typename std::decay<Fn>::type>{record, fn});
-            }
-        }
-
-        template<class Record, bool ForcePrivate>
-        constexpr bool record_write_has_header_impl(std::true_type) {
-            return has_csv_header<Record>::value;
-        }
-
-        template<class Record, bool ForcePrivate>
-        constexpr bool record_write_has_header_impl(std::false_type) {
-            return supports_record_write<Record, ForcePrivate>();
-        }
-
-        // Whether serialization can emit a header row for Record.
-        template<class Record, bool ForcePrivate = false>
-        constexpr bool record_write_has_header() {
-            return record_write_has_header_impl<Record, ForcePrivate>(
-                std::integral_constant<bool, uses_record_write_factory<Record>()>());
-        }
-
-        template<class Record, bool ForcePrivate, class Fn>
-        void for_each_record_header_impl(Fn& fn, std::true_type) {
-            // A factory record carries headers only via a static csv_header().
-            for (csv::string_view name : Record::csv_header()) fn(name);
-        }
-
-        template<class Record, bool ForcePrivate, class Fn>
-        void for_each_record_header_impl(Fn& fn, std::false_type) {
-#ifdef CSV_HAS_REFLECTION
-            if constexpr (!has_record_traits<Record>::value) {
-                for_each_reflected_header<Record, ForcePrivate>(fn,
-                    std::make_index_sequence<mapped_members<Record>.size()>{});
-            } else
-#endif
-            {
-                record_traits<Record>::columns(
-                    RecordHeaderVisitor<typename std::decay<Fn>::type>{fn});
-            }
-        }
-
-        // Visit each mapped header of `Record` in binding order.
-        template<class Record, bool ForcePrivate = false, class Fn>
-        void for_each_record_header(Fn&& fn) {
-            for_each_record_header_impl<Record, ForcePrivate>(fn,
-                std::integral_constant<bool, uses_record_write_factory<Record>()>());
-        }
-    }
 }

@@ -9,7 +9,7 @@ namespace csv {
             struct RowViewAccessor {
                 static inline csv::string_view view(const CSVRow& row, size_t column) {
 #if CSV_EXCEPTIONS_ENABLED
-                    if (column >= row.size()) throw std::runtime_error(CSV_ERROR_INDEX_OUT_OF_BOUNDS);
+                    if (column >= row.size()) throw_field_index_out_of_bounds();
 #endif
                     return row.get_field(column);
                 }

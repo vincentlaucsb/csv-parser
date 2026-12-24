@@ -23,6 +23,7 @@ Notes:
   The persistent coordinator parses a full window on demand. The default window size scales with the parser worker count. An explicit chunk size sets the total for the reader.
 - The protected DFA switch in `include/internal/parser/core.hpp` owns byte-level transitions. See [the DFA guidance](AGENTS.md#protected-parser-dfa-loop) for when to change it and how to validate the change.
 - The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
+- See [record mappings](include/internal/ARCHITECTURE.md#record-mappings) for factory precedence, explicit traits and C++26 member discovery shared by binding and serialization.
 - [Typed conversion and benchmark scope](AGENTS.md#typed-conversion-and-benchmark-scope) covers field-local parser selection and verification that the measured workload exercises the change.
 - The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
@@ -58,8 +59,9 @@ Notes:
 - If a build fix appears to require more than ~3 files or ~60 changed lines, pause and confirm scope first.
 - Apply the 5/2 anti-duplication rule: if equivalent behavior exists in 2+ code paths and each copy is ~5+ meaningful lines, extract a shared helper; if duplication remains, document why and keep regression coverage for each path.
 
-- Explicit operational errors use the shared `CSVError` model in both build modes;
-  compiler exception macros select optional throwing conveniences automatically.
+- See [explicit errors and optional exceptions](include/internal/ARCHITECTURE.md#explicit-errors-and-optional-exceptions)
+  for the shared reporting model in `csv_error.hpp` and the throwing
+  adapters and exception constructors in `csv_exceptions.hpp`.
   Reader worker errors must only be observed after joining the scheduler.
 - Keep `CSVError` lightweight on ordinary calls: success and explicitly static
   diagnostics allocate nothing; runtime diagnostics own their text. See AGENTS.md

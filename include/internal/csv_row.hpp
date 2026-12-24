@@ -53,12 +53,16 @@ namespace csv {
 
         namespace data_frame { struct RowViewAccessor; class RowStorageBuilder; }
 
-        CSV_INLINE_VARIABLE const std::string ERROR_NAN = "Not a number.";
-        CSV_INLINE_VARIABLE const std::string ERROR_OVERFLOW = "Overflow error.";
+        // Retain the existing header variables while sharing conversion text.
+        CSV_INLINE_VARIABLE const std::string ERROR_NAN =
+            CSV_CONVERSION_ERROR_MESSAGES[static_cast<size_t>(CSVConversionError::NotANumber)];
+        CSV_INLINE_VARIABLE const std::string ERROR_OVERFLOW =
+            CSV_CONVERSION_ERROR_MESSAGES[static_cast<size_t>(CSVConversionError::Overflow)];
         CSV_INLINE_VARIABLE const std::string ERROR_FLOAT_TO_INT =
-            "Attempted to convert a floating point value to an integral type.";
-        CSV_INLINE_VARIABLE const std::string ERROR_NEG_TO_UNSIGNED = "Negative numbers cannot be converted to unsigned types.";
-    
+            CSV_CONVERSION_ERROR_MESSAGES[static_cast<size_t>(CSVConversionError::FloatToInt)];
+        CSV_INLINE_VARIABLE const std::string ERROR_NEG_TO_UNSIGNED =
+            CSV_CONVERSION_ERROR_MESSAGES[static_cast<size_t>(CSVConversionError::NegativeToUnsigned)];
+
         inline bool scalar_is_integer(DataType type) noexcept {
             return type >= DataType::CSV_INT8 && type <= DataType::CSV_INT64;
         }
@@ -256,7 +260,7 @@ namespace csv {
             T out{};
             CSVConversionError err;
             try_get(out, err);
-            if (err != CSVConversionError::None) throw std::runtime_error(csv_conversion_error_message(err));
+            if (err != CSVConversionError::None) internals::throw_conversion_error(err);
             return out;
         }
 #endif
@@ -541,13 +545,13 @@ namespace csv {
         /** Serialize all named fields. */
         inline std::string to_json() const {
             const auto* converter = this->get_json_converter();
-            return converter ? converter->row_to_json(this->size(),
+            return converter ? converter->row_to_json<true>(this->size(),
                 [this](size_t i) { return this->get_field(i); }) : "{}";
         }
         /** Serialize all named fields as an array. */
         inline std::string to_json_array() const {
             const auto* converter = this->get_json_converter();
-            return converter ? converter->row_to_json_array(this->size(),
+            return converter ? converter->row_to_json<false>(this->size(),
                 [this](size_t i) { return this->get_field(i); }) : "[]";
         }
 #endif
@@ -555,27 +559,21 @@ namespace csv {
         inline std::string try_to_json(const std::vector<std::string>& subset, CSVError& error) const {
             error.clear();
             const auto* converter = this->get_json_converter();
-            return converter ? converter->try_row_to_json(this->size(),
+            return converter ? converter->try_row_to_json<true>(this->size(),
                 [this](size_t i) { return this->get_field(i); }, subset, error) : "{}";
         }
         inline std::string try_to_json_array(const std::vector<std::string>& subset, CSVError& error) const {
             error.clear();
             const auto* converter = this->get_json_converter();
-            return converter ? converter->try_row_to_json_array(this->size(),
+            return converter ? converter->try_row_to_json<false>(this->size(),
                 [this](size_t i) { return this->get_field(i); }, subset, error) : "[]";
         }
 #if CSV_EXCEPTIONS_ENABLED
         inline std::string to_json(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto out = try_to_json(subset, error);
-            internals::throw_error(error);
-            return out;
+            return internals::checked_call([&](CSVError& error) { return try_to_json(subset, error); });
         }
         inline std::string to_json_array(const std::vector<std::string>& subset = {}) const {
-            CSVError error;
-            auto out = try_to_json_array(subset, error);
-            internals::throw_error(error);
-            return out;
+            return internals::checked_call([&](CSVError& error) { return try_to_json_array(subset, error); });
         }
 #endif
 
@@ -822,7 +820,7 @@ namespace csv {
     template<>
     inline long double CSVField::get<long double>() const {
         if (!is_num())
-            throw std::runtime_error(internals::ERROR_NAN);
+            internals::throw_conversion_error(CSVConversionError::NotANumber);
 
         return this->numeric_value_as_long_double();
     }

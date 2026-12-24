@@ -17,38 +17,28 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     CSVFormat& CSVFormat::delimiter(char delim) {
-        CSVError error;
-        this->try_delimiter(delim, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return this->try_delimiter(delim, error); });
         return *this;
     }
 
     CSVFormat& CSVFormat::delimiter(const std::vector<char>& delims) {
-        CSVError error;
-        this->try_delimiter(delims, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return this->try_delimiter(delims, error); });
         return *this;
     }
 
     CSVFormat& CSVFormat::quote(char quote) {
-        CSVError error;
-        this->try_quote(quote, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return this->try_quote(quote, error); });
         return *this;
     }
 
     CSVFormat& CSVFormat::trim(const std::vector<char>& whitespace) {
-        CSVError error;
-        this->try_trim(whitespace, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return this->try_trim(whitespace, error); });
         return *this;
     }
 
     char CSVFormat::get_delim() const {
-        CSVError error;
         char value = 0;
-        this->try_get_delim(value, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return this->try_get_delim(value, error); });
         return value;
     }
 #endif
@@ -106,9 +96,7 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     CSVFormat& CSVFormat::chunk_size(size_t size) {
-        CSVError error;
-        this->try_chunk_size(size, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return this->try_chunk_size(size, error); });
         return *this;
     }
 #endif

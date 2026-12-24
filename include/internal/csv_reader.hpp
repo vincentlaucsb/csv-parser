@@ -247,7 +247,7 @@ namespace csv {
             const CSVFormat& format = CSVFormat::guess_csv()) {
             owned_stream = std::move(source);
             if (!owned_stream)
-                throw std::invalid_argument(internals::ERROR_READER_NULL_STREAM);
+                internals::throw_null_stream();
             init_from_stream(*owned_stream, format);
             internals::throw_error(error_);
         }
@@ -355,10 +355,9 @@ namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
         template<class... Args>
         internals::binding_for<Args...> bind_columns(Args&&... args) const {
-            CSVError error;
-            auto result = try_bind_columns(error, std::forward<Args>(args)...);
-            internals::throw_error(error);
-            return result;
+            return internals::checked_call([&](CSVError& error) {
+                return try_bind_columns(error, std::forward<Args>(args)...);
+            });
         }
 #endif
 
@@ -378,10 +377,9 @@ namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
         template<bool ForcePrivate = false, class Record, class... Renames>
         auto bind_record(Record& record, const Renames&... renames) const {
-            CSVError error;
-            auto result = try_bind_record<ForcePrivate>(error, record, renames...);
-            internals::throw_error(error);
-            return result;
+            return internals::checked_call([&](CSVError& error) {
+                return try_bind_record<ForcePrivate>(error, record, renames...);
+            });
         }
 #endif
 
@@ -404,19 +402,17 @@ namespace csv {
         /** Consume the next row into `record`, forcing access to non-public members. */
         template<class Record>
         bool read_row_forced(Record& record) {
-            CSVError error;
-            const bool read = try_read_row_forced(record, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) { return try_read_row_forced(record, error); });
         }
 
-        /** Read a batch of reflected records, forcing access to non-public members. */
+        /** Read a batch of reflected records, forcing access to non-public members.
+         *  A zero row count clears the output and throws std::invalid_argument.
+         */
         template<class Record>
         bool read_chunk_forced(std::vector<Record>& out, size_t max_rows) {
-            CSVError error;
-            const bool read = try_read_chunk_forced(out, max_rows, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) {
+                return try_read_chunk_forced(out, max_rows, error);
+            });
         }
 
         /** Drain remaining reflected records, forcing access to non-public members. */
@@ -433,11 +429,7 @@ namespace csv {
         bool try_read_chunk_forced(std::vector<Record>& out, size_t max_rows, CSVError& error) {
             static_assert(internals::supports_record_read<Record, true>(),
                 "try_read_chunk_forced requires a reflected record (no record_traits or factory).");
-            out.clear();
-            if (!validate_chunk_size(max_rows, error)) return false;
-            if (error_) { error = error_; return false; }
-            auto* binding = record_binding_for<Record, true, true>(error);
-            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
+            return read_mapped_chunk<true>(out, max_rows, error);
         }
 #endif
 
@@ -457,19 +449,13 @@ namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
         template<class... T>
         bool read_row(CSVBinding<T...>& binding) {
-            CSVError error;
-            const bool read = try_read_row(binding, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) { return try_read_row(binding, error); });
         }
 
         /** Consume the next row into the mapped members of `record`. */
         template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0>
         bool read_row(Record& record) {
-            CSVError error;
-            const bool read = try_read_row(record, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) { return try_read_row(record, error); });
         }
 #endif
 
@@ -512,10 +498,7 @@ namespace csv {
             (std::is_move_assignable<Record>::value || std::is_copy_assignable<Record>::value),
             int> = 0>
         bool read_row(Record& record) {
-            CSVError error;
-            const bool read = try_read_row(record, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) { return try_read_row(record, error); });
         }
 #endif
 
@@ -542,10 +525,7 @@ namespace csv {
          */
         template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
         std::optional<Record> read_record() {
-            CSVError error;
-            auto record = try_read_record<Record>(error);
-            internals::throw_error(error);
-            return record;
+            return internals::checked_call([&](CSVError& error) { return try_read_record<Record>(error); });
         }
 #endif
 #endif
@@ -572,10 +552,7 @@ namespace csv {
         template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
         bool read_chunk(std::vector<Record>& out, size_t max_rows) {
             if (max_rows == 0) { out.clear(); return false; }
-            CSVError error;
-            const bool read = try_read_chunk(out, max_rows, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) { return try_read_chunk(out, max_rows, error); });
         }
 
         /** Read every remaining row into a vector of `Record`, choosing the applicable path.
@@ -617,10 +594,7 @@ namespace csv {
         template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0>
         bool read_chunk(std::vector<Record>& out, size_t max_rows) {
             if (max_rows == 0) { out.clear(); return false; }
-            CSVError error;
-            const bool read = try_read_chunk(out, max_rows, error);
-            internals::throw_error(error);
-            return read;
+            return internals::checked_call([&](CSVError& error) { return try_read_chunk(out, max_rows, error); });
         }
 
         /** Collect remaining CSVRow objects or mapped records in input order.
@@ -685,11 +659,7 @@ namespace csv {
          */
         template<class Record, csv::enable_if_t<internals::supports_record_read<Record>(), int> = 0>
         bool try_read_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
-            out.clear();
-            if (!validate_chunk_size(max_rows, error)) return false;
-            if (error_) { error = error_; return false; }
-            auto* binding = record_binding_for<Record, true>(error);
-            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
+            return read_mapped_chunk<false>(out, max_rows, error);
         }
 
         ///@}
@@ -865,6 +835,15 @@ namespace csv {
             return record_binding_.get();
         }
 
+        template<bool ForcePrivate, class Record>
+        bool read_mapped_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
+            out.clear();
+            if (!validate_chunk_size(max_rows, error)) return false;
+            if (error_) { error = error_; return false; }
+            auto* binding = record_binding_for<Record, true, ForcePrivate>(error);
+            return binding && binding->read_chunk(*binding, *this, std::addressof(out), max_rows, error);
+        }
+
         template<class Row, class... T>
         struct TypedRecordBinding final : RecordBinding {
             template<bool Batch>
@@ -954,8 +933,8 @@ namespace csv {
             error.clear();
             if (error_) { error = error_; return false; }
             std::unique_ptr<RecordBinding> candidate;
-            internals::bind_record_columns<Row, ForcePrivate>(
-                RecordBinder<Row, Batch>{*this, candidate, error});
+            RecordBinder<Row, Batch> binder{*this, candidate, error};
+            internals::reflection::visit_columns<Row, ForcePrivate, true>(binder);
             if (error) return false;
             if (!candidate)
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,

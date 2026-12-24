@@ -41,9 +41,7 @@ namespace csv {
         /** Column name. */
 #if CSV_EXCEPTIONS_ENABLED
         const std::string& name() const {
-            CSVError error;
-            this->require_valid(error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) { return this->require_valid(error); });
             return frame_->columns()[col_index_];
         }
 #endif
@@ -122,18 +120,16 @@ namespace csv {
         /** Access a visible cell value by row index, allowing edits on mutable frames. */
 #if CSV_EXCEPTIONS_ENABLED
         DataFrameCell operator[](size_t row_index) {
-            CSVError error;
-            auto result = this->try_field(row_index, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_field(row_index, error);
+            });
         }
 
         /** Access a visible cell value by row index without allowing edits. */
         DataFrameCell operator[](size_t row_index) const {
-            CSVError error;
-            auto result = this->try_field(row_index, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_field(row_index, error);
+            });
         }
 
         /** Access a visible cell value as a string_view without materializing a DataFrameCell.
@@ -143,19 +139,17 @@ namespace csv {
          *  storage and must not be retained across DataFrame mutation.
          */
         csv::string_view get_sv(size_t row_index) const {
-            CSVError error;
-            auto result = this->try_get_sv(row_index, error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->try_get_sv(row_index, error);
+            });
         }
 
         /** Materialize this column as a vector of converted values. */
         template<typename T = std::string>
         std::vector<T> to_vector() const {
-            CSVError error;
-            auto result = this->template try_to_vector<T>(error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) {
+                return this->template try_to_vector<T>(error);
+            });
         }
 
         /** Convert to a vector of strings. */
@@ -172,10 +166,7 @@ namespace csv {
          *  Structural mutation invalidates outstanding row, column, and cell proxies.
          */
         bool erase() {
-            CSVError error;
-            const bool result = this->try_erase(error);
-            internals::throw_dataframe_error(error);
-            return result;
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_erase(error); });
         }
 #endif
 

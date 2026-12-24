@@ -52,10 +52,6 @@ namespace csv {
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_READER_NULL_STREAM[] = "CSVReader requires a non-null stream";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_MULTIPLE_DELIMITERS[] =
             "There is more than one possible delimiter.";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_FLOOR_PREFIX[] = "Chunk size must be at least ";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_FLOOR_MIDDLE[] = " bytes (500KB). Provided: ";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_CEILING_PREFIX[] = "Chunk size must fit in uint32_t. Maximum: ";
-        CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHUNK_SIZE_CEILING_MIDDLE[] = ". Provided: ";
         CSV_INLINE_VARIABLE CONSTEXPR_VALUE_14 char ERROR_CHAR_OVERLAP_PREFIX[] =
             "There should be no overlap between the quote character, "
             "the set of possible delimiters "
@@ -66,17 +62,13 @@ namespace csv {
         }
 
         inline std::string make_chunk_size_error(size_t floor, size_t provided) {
-            return std::string(ERROR_CHUNK_SIZE_FLOOR_PREFIX)
-                + std::to_string(floor)
-                + ERROR_CHUNK_SIZE_FLOOR_MIDDLE
-                + std::to_string(provided);
+            return std::string("Chunk size must be at least ") + std::to_string(floor)
+                + " bytes (500KB). Provided: " + std::to_string(provided);
         }
 
         inline std::string make_chunk_size_ceiling_error(size_t ceiling, size_t provided) {
-            return std::string(ERROR_CHUNK_SIZE_CEILING_PREFIX)
-                + std::to_string(ceiling)
-                + ERROR_CHUNK_SIZE_CEILING_MIDDLE
-                + std::to_string(provided);
+            return std::string("Chunk size must fit in uint32_t. Maximum: ") + std::to_string(ceiling)
+                + ". Provided: " + std::to_string(provided);
         }
 
         inline std::string make_row_larger_than_chunk_message(size_t chunk_size) {
@@ -130,8 +122,55 @@ namespace csv {
                 throw std::runtime_error(std::string(error.context));
             }
         }
+
+        // Keep the former inline throw sites transparent to the optimizer.
+        // Outlining these helpers changes code generation in field loops.
+        [[noreturn]] CSV_FORCE_INLINE void throw_out_of_range(const CSVError& error) {
+            throw std::out_of_range(std::string(error.context));
+        }
+
+        inline void throw_dataframe_error(const CSVError& error) {
+            if (!error) return;
+            // Generic row bounds retain their historical runtime_error.
+            if (error.code == CSVErrorCode::ColumnNotFound || error.code == CSVErrorCode::KeyNotFound ||
+                (error.code == CSVErrorCode::IndexOutOfBounds && error.context != CSV_ERROR_INDEX_OUT_OF_BOUNDS))
+                throw_out_of_range(error);
+            throw_error(error);
+        }
+
+        // Check the error before returning the value. The operation may
+        // produce a move-only result or report ordinary EOF without error.
+        template<void (*Translate)(const CSVError&) = throw_error, class Operation>
+        CSV_FORCE_INLINE auto checked_call(Operation&& operation)
+            -> decltype(operation(std::declval<CSVError&>())) {
+            CSVError error;
+            auto result = operation(error);
+            Translate(error);
+            return result;
+        }
+
+        template<class Operation>
+        CSV_FORCE_INLINE auto checked_dataframe(Operation&& operation)
+            -> decltype(operation(std::declval<CSVError&>())) {
+            return checked_call<throw_dataframe_error>(operation);
+        }
+
         [[noreturn]] inline void throw_failed_open_for_writing(const std::string& filename) {
             throw std::runtime_error(std::string(ERROR_FAILED_OPEN_WRITE) + filename);
+        }
+
+        [[noreturn]] inline void throw_null_stream() {
+            throw std::invalid_argument(ERROR_READER_NULL_STREAM);
+        }
+
+        [[noreturn]] CSV_FORCE_INLINE void throw_conversion_error(CSVConversionError error) {
+            throw std::runtime_error(csv_conversion_error_message(error));
+        }
+
+        // Physical field bounds use runtime_error. Schema bounds use
+        // out_of_range, including full-row map conversion.
+        [[noreturn]] CSV_FORCE_INLINE void throw_field_index_out_of_bounds() {
+            throw std::runtime_error(CSV_ERROR_INDEX_OUT_OF_BOUNDS);
         }
 
         [[noreturn]] inline void throw_column_not_found(csv::string_view column) {
