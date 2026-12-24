@@ -975,116 +975,78 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     IndexedCSV::IndexedCSV(const std::string& path, CSVFormat format) {
-        CSVError error;
-        auto opened = try_open(path, error, std::move(format));
-        internals::throw_error(error);
+        auto opened = internals::checked_call([&](CSVError& error) {
+            return try_open(path, error, std::move(format));
+        });
         state_ = std::move(opened->state_);
     }
 
     size_t IndexedCSV::advance(size_t max_records) {
-        CSVError error;
-        const auto count = try_advance(max_records, error);
-        internals::throw_error(error);
-        return count;
+        return internals::checked_call([&](CSVError& error) { return try_advance(max_records, error); });
     }
 
     size_t IndexedCSV::field_count(size_t row) const {
-        CSVError error;
-        const auto count = try_field_count(row, error);
-        internals::throw_error(error);
-        return count;
+        return internals::checked_call([&](CSVError& error) { return try_field_count(row, error); });
     }
 
     bool IndexedCSV::is_inserted(size_t row) const {
-        CSVError error;
-        const auto inserted = try_is_inserted(row, error);
-        internals::throw_error(error);
-        return inserted;
+        return internals::checked_call([&](CSVError& error) { return try_is_inserted(row, error); });
     }
 
     CSVRow IndexedCSV::read_row(size_t row) const {
-        CSVError error;
-        auto result = try_read_row(row, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_read_row(row, error); });
     }
 
     IndexedCSV::Page IndexedCSV::read_rows(size_t offset, size_t count) const {
-        CSVError error;
-        auto result = try_read_rows(offset, count, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_read_rows(offset, count, error); });
     }
 
     CSVRow IndexedCSV::read_original_row(size_t row) const {
-        CSVError error;
-        auto result = try_read_original_row(row, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_read_original_row(row, error); });
     }
 
     IndexedCSV::Page IndexedCSV::read_original_rows(size_t offset, size_t count) const {
-        CSVError error;
-        auto result = try_read_original_rows(offset, count, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) {
+            return try_read_original_rows(offset, count, error);
+        });
     }
 
     std::vector<size_t> IndexedCSV::changed_columns(size_t row) const {
-        CSVError error;
-        auto result = try_changed_columns(row, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_changed_columns(row, error); });
     }
 
     std::string IndexedCSV::read_cell(size_t row, size_t column) const {
-        CSVError error;
-        auto result = try_read_cell(row, column, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_read_cell(row, column, error); });
     }
 
     void IndexedCSV::set_cell(size_t row, size_t column, std::string value) {
-        CSVError error;
-        try_set_cell(row, column, std::move(value), error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) {
+            return try_set_cell(row, column, std::move(value), error);
+        });
     }
 
     void IndexedCSV::insert_row(size_t slot, const std::vector<std::string>& values) {
-        CSVError error;
-        try_insert_row(slot, values, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return try_insert_row(slot, values, error); });
     }
 
     void IndexedCSV::erase_row(size_t row) {
-        CSVError error;
-        try_erase_row(row, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return try_erase_row(row, error); });
     }
 
     void IndexedCSV::move_row(size_t from, size_t to) {
-        CSVError error;
-        try_move_row(from, to, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return try_move_row(from, to, error); });
     }
 
     void IndexedCSV::swap_rows(size_t first, size_t second) {
-        CSVError error;
-        try_swap_rows(first, second, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return try_swap_rows(first, second, error); });
     }
 
     void IndexedCSV::write(const std::string& destination) {
-        CSVError error;
-        try_write(destination, error);
-        internals::throw_error(error);
+        internals::checked_call([&](CSVError& error) { return try_write(destination, error); });
     }
 
     std::unique_ptr<IndexedCSV> IndexedCSV::write_and_open(const std::string& destination) {
-        CSVError error;
-        auto result = try_write_and_open(destination, error);
-        internals::throw_error(error);
-        return result;
+        return internals::checked_call([&](CSVError& error) { return try_write_and_open(destination, error); });
     }
 
 #endif

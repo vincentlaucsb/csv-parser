@@ -48,9 +48,7 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     inline CSVReader parse(csv::string_view in, const CSVFormat& format = CSVFormat::guess_csv()) {
-        CSVError error;
-        auto reader = try_parse(in, error, format);
-        internals::throw_error(error);
+        auto reader = internals::checked_call([&](CSVError& error) { return try_parse(in, error, format); });
         return std::move(*reader);
     }
 #endif
@@ -73,9 +71,7 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
     inline CSVReader parse_unsafe(csv::string_view in, const CSVFormat& format = CSVFormat::guess_csv()) {
-        CSVError error;
-        auto reader = try_parse_unsafe(in, error, format);
-        internals::throw_error(error);
+        auto reader = internals::checked_call([&](CSVError& error) { return try_parse_unsafe(in, error, format); });
         return std::move(*reader);
     }
 

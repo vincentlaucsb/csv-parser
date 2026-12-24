@@ -79,9 +79,9 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         explicit DataFrame(CSVReader& reader) {
-            CSVError error;
-            this->init_unkeyed_from_reader(reader, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) {
+                return this->init_unkeyed_from_reader(reader, error);
+            });
         }
 
         /** Construct an unkeyed DataFrame directly from a CSV file.
@@ -93,9 +93,9 @@ namespace csv {
             CSVFormat format = CSVFormat::guess_csv()
         ) {
             CSVReader reader(filename, format);
-            CSVError error;
-            this->init_unkeyed_from_reader(reader, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) {
+                return this->init_unkeyed_from_reader(reader, error);
+            });
         }
 #endif
 
@@ -110,9 +110,9 @@ namespace csv {
          */
 #if CSV_EXCEPTIONS_ENABLED
         explicit DataFrame(CSVReader& reader, const DataFrameOptions& options) {
-            CSVError error;
-            this->init_from_reader(reader, options, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) {
+                return this->init_from_reader(reader, options, error);
+            });
         }
 
         /** Construct a keyed DataFrame directly from a CSV file.
@@ -125,9 +125,9 @@ namespace csv {
             CSVFormat format = CSVFormat::guess_csv()
         ) {
             CSVReader reader(filename, format);
-            CSVError error;
-            this->init_from_reader(reader, options, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) {
+                return this->init_from_reader(reader, options, error);
+            });
         }
 
         /** Construct a keyed DataFrame using a column name as the key.
@@ -160,9 +160,9 @@ namespace csv {
             KeyFunc key_func,
             DuplicateKeyPolicy policy = DuplicateKeyPolicy::OVERWRITE
         ) {
-            CSVError error;
-            this->init_custom_from_reader(reader, key_func, policy, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) {
+                return this->init_custom_from_reader(reader, key_func, policy, error);
+            });
         }
 
         /** Construct a keyed DataFrame using a custom key function with options. */
@@ -260,9 +260,7 @@ namespace csv {
         /** Insert a new row at the specified index. Structural mutation invalidates outstanding row and cell proxies. */
 #if CSV_EXCEPTIONS_ENABLED
         void insert_row(size_t index, const std::vector<std::string>& row) {
-            CSVError error;
-            this->try_insert_row(index, row, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) { return this->try_insert_row(index, row, error); });
         }
 
         /** Insert a new column with empty values.
@@ -277,9 +275,9 @@ namespace csv {
          *  Established row keys remain unchanged even when key-column values have been edited.
          */
         void insert_column(size_t index, const std::string& name, const std::string& default_value) {
-            CSVError error;
-            this->try_insert_column(index, name, default_value, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) {
+                return this->try_insert_column(index, name, default_value, error);
+            });
         }
 
         /** Append a new column with empty values. */

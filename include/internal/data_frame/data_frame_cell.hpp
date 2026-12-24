@@ -103,9 +103,7 @@ namespace csv {
 
 #if CSV_EXCEPTIONS_ENABLED
         DataFrameCell& operator=(csv::string_view value) {
-            CSVError error;
-            this->try_assign(value, error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) { return this->try_assign(value, error); });
             return *this;
         }
 #endif

@@ -41,9 +41,7 @@ namespace csv {
         /** Column name. */
 #if CSV_EXCEPTIONS_ENABLED
         const std::string& name() const {
-            CSVError error;
-            this->require_valid(error);
-            internals::throw_dataframe_error(error);
+            internals::checked_dataframe([&](CSVError& error) { return this->require_valid(error); });
             return frame_->columns()[col_index_];
         }
 #endif
