@@ -714,6 +714,48 @@ TEST_CASE("Checked DataFrame writing reports short native rows", "[explicit_erro
 #endif
 }
 
+TEST_CASE("Move assignment preserves buffered rows on their original streams", "[writer]") {
+    CSVError error;
+    SECTION("Borrowed streams") {
+        std::ostringstream first, second;
+        {
+            CSVWriter<std::ostringstream> target(first), source(second);
+            target.set_auto_flush(false);
+            source.set_auto_flush(false);
+            REQUIRE(target.try_write_row(error, std::make_tuple(11)));
+            REQUIRE(source.try_write_row(error, std::make_tuple(22)));
+            target = std::move(source);
+            REQUIRE(first.str() == "11\n");
+            REQUIRE(second.str().empty());
+        }
+        REQUIRE(first.str() == "11\n");
+        REQUIRE(second.str() == "22\n");
+    }
+    SECTION("Owned files") {
+        FileGuard first("tests/data/fake_data/move_assign_first.csv");
+        FileGuard second("tests/data/fake_data/move_assign_second.csv");
+        {
+            auto target = CSVWriter<std::ofstream>::try_open(first.filename, error);
+            auto source = CSVWriter<std::ofstream>::try_open(second.filename, error);
+            REQUIRE(target);
+            REQUIRE(source);
+            target->set_auto_flush(false);
+            source->set_auto_flush(false);
+            REQUIRE(target->try_write_row(error, std::make_tuple(11)));
+            REQUIRE(source->try_write_row(error, std::make_tuple(22)));
+            *target = std::move(*source);
+        }
+        std::ifstream first_input(first.filename), second_input(second.filename);
+        std::string first_row, second_row;
+        REQUIRE(std::getline(first_input, first_row));
+        REQUIRE(std::getline(second_input, second_row));
+        REQUIRE(first_row == "11");
+        REQUIRE(second_row == "22");
+        REQUIRE_FALSE(std::getline(first_input, first_row));
+        REQUIRE_FALSE(std::getline(second_input, second_row));
+    }
+}
+
 TEST_CASE("Moving a closed writer does not reopen its output", "[explicit_errors][writer]") {
     FileGuard first("tests/data/fake_data/explicit_errors_closed_first.csv");
     FileGuard second("tests/data/fake_data/explicit_errors_closed_second.csv");

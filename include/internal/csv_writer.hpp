@@ -346,6 +346,7 @@ namespace internals {
         DelimWriter& operator=(DelimWriter&& other) noexcept {
             if (this == &other) return *this;
 
+            best_effort_flush();
             owned_out = std::move(other.owned_out);
             out = other.out;
             quote_minimal = other.quote_minimal;
@@ -380,17 +381,7 @@ namespace internals {
 
         /** Best-effort flush. Use try_flush() or try_close() to observe errors. */
         ~DelimWriter() {
-            // A failed write can have emitted a prefix. Never retry its buffered bytes
-            // during destruction; the caller has already received the I/O failure.
-            if (!out || !ready_for_destruction(*out, 0)) return;
-            CSV_TRY {
-                flush_batch();
-                out->flush();
-            }
-            CSV_CATCH((...), {
-                // Destruction must not replace an active exception or terminate a caller
-                // that already handled a checked I/O failure.
-            })
+            best_effort_flush();
         }
 
         /** Write a C-style array of strings as one delimited row. */
@@ -701,6 +692,20 @@ namespace internals {
     private:
         DelimWriter(std::unique_ptr<OutputStream> stream, bool quote_minimal)
             : owned_out(std::move(stream)), out(owned_out.get()), quote_minimal(quote_minimal) {}
+
+        // Both destruction and replacement release the current output. A
+        // failed write can have emitted a prefix; never retry buffered bytes.
+        void best_effort_flush() noexcept {
+            CSV_TRY {
+                if (!out || !ready_for_destruction(*out, 0)) return;
+                flush_batch();
+                out->flush();
+            }
+            CSV_CATCH((...), {
+                // Cleanup must not replace an active exception or terminate a
+                // caller that already handled a checked I/O failure.
+            })
+        }
 
         // These probes preserve support for lightweight custom output streams in
         // the existing unchecked API. Only checked calls require fail().
