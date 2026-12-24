@@ -230,6 +230,12 @@ It includes the shared record headers without pulling in the binding
 engine, scanner or queues. The explicit traits path still uses the
 descriptors supplied by the customization.
 
+Read and write eligibility are checked independently. A factory can
+provide just one direction. For example, a record with only a read
+factory can still use explicit columns for writing. The reader keeps
+schema resolution in `csv_binding.hpp`. The shared headers need only
+forward declarations of the row, schema and error types.
+
 ### Bound reads
 
 The reader resolves the CSV format before configuring a binding. Named
@@ -595,6 +601,13 @@ For full testing strategy, checklist, and conventions, see:
 
 - `csv_error.hpp` defines `CSVErrorCode`, `CSVError`, and `CSVConversionError`.
   Reading, DataFrame validation, serialization and writing share this error model.
+- `csv_exceptions.hpp` translates these failures at throwing API boundaries.
+  For value-returning operations, `checked_call` runs the explicit operation
+  once and checks its error before returning the result. An empty result
+  at EOF can be successful. DataFrame lookup and bounds failures use the
+  DataFrame translator, which preserves the historical runtime error for
+  generic row bounds. The forward declarations in `data_frame/fwd.hpp`
+  require no exception support.
 - `common.hpp` detects compiler exception support. Throwing API declarations and
   definitions are guarded; explicit-error implementations remain shared by both modes.
   `CSVField::try_get()` and C++23 `as<T>()` use the same typed conversion dispatch,
@@ -607,6 +620,10 @@ For full testing strategy, checklist, and conventions, see:
   no-exceptions task execution calls the same callbacks without exception machinery.
 - DataFrame validation stays in its storage/backend boundary; checked facade and proxy
   operations propagate errors while preserving edit permissions, overlays and key lifetimes.
+- `json_converter.hpp` shares object and array traversal. Only objects
+  append escaped keys. Full rows visit the visible prefix directly.
+  Projections resolve names in request order and preserve duplicates.
+  DataFrame rows check physical bounds before visiting the fields.
 - Writer checked operations observe stream status and preserve borrowed exception masks.
   File close is explicit when failure must be observed; destructors do best-effort cleanup.
   `checked_field_range.hpp` adapts checked row access into a C++11 field range for
