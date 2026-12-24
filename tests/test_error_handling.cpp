@@ -3,6 +3,7 @@
 #include <atomic>
 #include <memory>
 #include <stdexcept>
+#include <typeinfo>
 
 #if CSV_EXCEPTIONS_ENABLED
 /** @file
@@ -21,6 +22,196 @@
 #include <sstream>
 
 using namespace csv;
+
+namespace {
+    template<class Exception, class Operation>
+    void check_exception(const std::string& message, Operation operation) {
+        try {
+            operation();
+            FAIL("Expected an exception");
+        } catch (const Exception& caught) {
+            CHECK(typeid(caught) == typeid(Exception));
+            CHECK(std::string(caught.what()) == message);
+        }
+    }
+}
+
+TEST_CASE("Throwing format setters preserve rejected settings", "[error_handling][format]") {
+    CSVFormat checked, actual;
+    CSVError error;
+    REQUIRE_FALSE(checked.try_delimiter(std::vector<char>{}, error));
+    REQUIRE(error.code == CSVErrorCode::InvalidFormat);
+    check_exception<std::runtime_error>("At least one delimiter is required.",
+        [&] { actual.delimiter(std::vector<char>{}); });
+
+    REQUIRE_FALSE(checked.try_quote(',', error));
+    REQUIRE(error.code == CSVErrorCode::InvalidFormat);
+    check_exception<std::runtime_error>(error.message(), [&] { actual.quote(','); });
+    REQUIRE_FALSE(checked.try_trim({',', '"'}, error));
+    REQUIRE(error.code == CSVErrorCode::InvalidFormat);
+    check_exception<std::runtime_error>(error.message(), [&] { actual.trim({',', '"'}); });
+    REQUIRE_FALSE(checked.try_chunk_size(1, error));
+    REQUIRE(error.code == CSVErrorCode::InvalidChunkSize);
+    check_exception<std::invalid_argument>(error.message(), [&] { actual.chunk_size(1); });
+    CHECK(actual.get_delim() == ',');
+    CHECK(actual.get_quote_char() == '"');
+    CHECK(actual.get_trim_chars().empty());
+    CHECK(actual.get_chunk_size() == checked.get_chunk_size());
+    REQUIRE(&actual.delimiter({',', '|'}) == &actual);
+    check_exception<std::runtime_error>("There is more than one possible delimiter.",
+        [&] { actual.get_delim(); });
+}
+
+TEST_CASE("Field conversions preserve both signed limits and failed outputs", "[error_handling]") {
+    const auto input = GENERATE(as<std::string>{}, "128", "-129", "bad");
+    signed char sentinel = 17;
+    CSVConversionError reason;
+    REQUIRE_FALSE(CSVField(input).try_get(sentinel, reason));
+    CHECK(sentinel == 17);
+    REQUIRE(reason == (input == "bad" ? CSVConversionError::NotANumber : CSVConversionError::Overflow));
+    check_exception<std::runtime_error>(csv_conversion_error_message(reason),
+        [&] { CSVField(input).get<signed char>(); });
+    if (input == "bad")
+        check_exception<std::runtime_error>("Not a number.", [&] { CSVField(input).get<long double>(); });
+}
+
+TEST_CASE("DataFrame lookups and failed edits retain distinct exception types", "[error_handling]") {
+    CSVError error;
+    DataFrameOptions options;
+    options.set_key_column("id");
+    const char* input = "id,value\n1,17\n";
+    auto reader = try_parse(input, error);
+    REQUIRE(reader);
+    auto checked = DataFrame<int>::try_create(*reader, options, error);
+    REQUIRE(checked);
+    auto source = parse(input);
+    DataFrame<int> actual(source, options);
+
+    checked->try_find(2, error);
+    REQUIRE(error.code == CSVErrorCode::KeyNotFound);
+    check_exception<std::out_of_range>(error.message(), [&] { actual[2]; });
+    checked->try_at(4, error);
+    REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
+    check_exception<std::out_of_range>(error.message(), [&] { actual.at(4); });
+    REQUIRE_FALSE(checked->try_insert_row(1, {"bad", "42"}, error));
+    REQUIRE(error.code == CSVErrorCode::ConversionFailed);
+    check_exception<std::runtime_error>(error.message(), [&] { actual.insert_row(1, {"bad", "42"}); });
+    CHECK(checked->size() == 1);
+    CHECK(actual.size() == 1);
+    CHECK(actual[1]["value"].get<int>() == 17);
+}
+
+TEST_CASE("Only mapping failures translate the native system code", "[error_handling]") {
+    CSVError error(CSVErrorCode::MappingFailed, "mapping context");
+    error.system = std::make_error_code(std::errc::io_error);
+    try {
+        internals::throw_error(error);
+        FAIL("Expected a system error");
+    } catch (const std::system_error& caught) {
+        CHECK(caught.code() == error.system);
+        CHECK(std::string(caught.what()) == std::system_error(error.system, "mapping context").what());
+    }
+    error.code = CSVErrorCode::SizeLimitExceeded;
+    check_exception<std::length_error>("mapping context", [&] { internals::throw_error(error); });
+}
+
+#ifndef __EMSCRIPTEN__
+TEST_CASE("Reader creation preserves diagnostics across API variants", "[error_handling]") {
+    CSVError error;
+    const std::string path = "tests/data/fake_data/explicit_errors_missing_directory/file.csv";
+    REQUIRE_FALSE(CSVReader::try_open(path, error));
+    REQUIRE(error.code == CSVErrorCode::OpenFailed);
+    REQUIRE(error.system);
+    CHECK(std::string(error.context) == "Cannot open file " + path);
+    check_exception<std::runtime_error>(std::string(error.context), [&] { CSVReader reader(path); });
+
+    REQUIRE_FALSE(CSVReader::try_open(std::unique_ptr<std::istream>(), error));
+    REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+    REQUIRE_FALSE(error.system);
+    check_exception<std::invalid_argument>(error.message(),
+        [] { CSVReader reader{std::unique_ptr<std::istream>()}; });
+}
+
+TEST_CASE("Checked and throwing reads agree on failure and position", "[error_handling]") {
+    const auto next = GENERATE(as<std::string>{}, "", "2,bad\n", "short\n", "3,4,5\n");
+    const std::string input = "id,value\n1,17\n" + next;
+    CSVFormat format;
+    format.variable_columns(next == "3,4,5\n" ? VariableColumnPolicy::KEEP : VariableColumnPolicy::THROW);
+    CSVError error;
+    const auto compare = [&](CSVReader& checked, CSVReader& actual) {
+        std::vector<CSVRow> rows;
+        REQUIRE_FALSE(checked.try_read_chunk(rows, 0, error));
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+        // The legacy throwing overload treats a zero request as an empty read.
+        REQUIRE_FALSE(actual.read_chunk(rows, 0));
+        REQUIRE(rows.empty());
+        CSVRow row, other;
+        REQUIRE(checked.try_read_row(row, error));
+        REQUIRE(actual.read_row(other));
+        CHECK(other[0].get_sv() == row[0].get_sv());
+        row.try_field("absent", error);
+        REQUIRE(error.code == CSVErrorCode::ColumnNotFound);
+        check_exception<std::runtime_error>(error.message(), [&] { other["absent"]; });
+        row.try_field(2, error);
+        REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
+        check_exception<std::runtime_error>("Index out of bounds.", [&] { other[2]; });
+
+        if (next.empty()) {
+            CHECK_FALSE(checked.try_read_row(row, error));
+            CHECK_FALSE(error);
+            CHECK_FALSE(actual.read_row(other));
+            CHECK_FALSE(actual.has_next_row());
+            return;
+        }
+        if (next == "3,4,5\n") {
+            REQUIRE(checked.try_read_row(row, error));
+            REQUIRE(actual.read_row(other));
+            CHECK(row.try_to_unordered_map(error).empty());
+            REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
+            check_exception<std::out_of_range>(error.message(), [&] { other.to_unordered_map(); });
+            return;
+        }
+        if (next == "short\n") {
+            REQUIRE_FALSE(checked.try_has_next_row(error));
+            REQUIRE(error.code == CSVErrorCode::RowLengthMismatch);
+            check_exception<std::runtime_error>(error.message(), [&] { actual.has_next_row(); });
+            CHECK(actual.n_rows() == checked.n_rows());
+            return;
+        }
+
+        int id = 1, value = 17, actual_id = 1, actual_value = 17;
+        auto binding = checked.try_bind_columns(error, id, value);
+        REQUIRE_FALSE(error);
+        auto throwing = actual.bind_columns(actual_id, actual_value);
+        REQUIRE_FALSE(checked.try_read_row(binding, error));
+        REQUIRE(error.code == CSVErrorCode::ConversionFailed);
+        REQUIRE(error.context == "Record 2, column 1: Not a number.");
+        check_exception<std::runtime_error>(error.message(), [&] { actual.read_row(throwing); });
+        CHECK(actual_id == id);
+        CHECK(actual_value == value);
+        CHECK(actual.n_rows() == checked.n_rows());
+        REQUIRE_FALSE(checked.try_has_next_row(error));
+        REQUIRE(error.code == CSVErrorCode::ConversionFailed);
+        check_exception<std::runtime_error>(error.message(), [&] { actual.has_next_row(); });
+        CHECK(actual.n_rows() == checked.n_rows());
+    };
+    SECTION("Memory-mapped file") {
+        FileGuard file("tests/data/fake_data/paired_errors.csv");
+        { std::ofstream out(file.filename, std::ios::binary); out << input; }
+        auto checked = CSVReader::try_open(file.filename, error, format);
+        REQUIRE(checked);
+        CSVReader actual(file.filename, format);
+        compare(*checked, actual);
+    }
+    SECTION("Stream") {
+        std::istringstream left(input), right(input);
+        auto checked = CSVReader::try_open(left, error, format);
+        REQUIRE(checked);
+        CSVReader actual(right, format);
+        compare(*checked, actual);
+    }
+}
+#endif
 
 #ifndef __EMSCRIPTEN__
 TEST_CASE("std::unique_ptr<std::istream> must not be null", "[error_handling][istream]") {
