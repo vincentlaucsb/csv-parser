@@ -9,19 +9,26 @@ namespace csv { namespace internals { namespace reflection {
 #ifdef CSV_HAS_REFLECTION
     // Expand members once per operation. Only the reader builds owning
     // column selectors. Writers splice values or static names directly.
-    template<class Record, bool ForcePrivate, class Visitor, size_t... I>
-    void visit_reflected(Visitor& visitor, std::index_sequence<I...>) {
+    // These visitors contain only references. Passing the binder directly
+    // keeps GCC from outlining an extra reflected setup function.
+    template<class Record, bool ForcePrivate, bool BindColumns, class Visitor, size_t... I>
+    void visit_reflected(Visitor visitor, std::index_sequence<I...>) {
         static_assert((member_access_allowed<Record, ForcePrivate, mapped_members<Record>[I]>() && ...),
             "A non-public member requires [[=csv::Reflectable]], CSV_ALLOW_PRIVATE, or ForcePrivate=true.");
-        visitor.template reflected<mapped_members<Record>[I]...>();
+        if constexpr (BindColumns) {
+            visitor(column(reflected_column_name<mapped_members<Record>[I]>(),
+                &[:mapped_members<Record>[I]:])...);
+        } else {
+            visitor.template reflected<mapped_members<Record>[I]...>();
+        }
     }
 #endif
 
-    template<class Record, bool ForcePrivate, class Visitor>
+    template<class Record, bool ForcePrivate, bool BindColumns = false, class Visitor>
     void visit_columns(Visitor&& visitor) {
 #ifdef CSV_HAS_REFLECTION
         if constexpr (!has_record_traits<Record>::value) {
-            visit_reflected<Record, ForcePrivate>(visitor,
+            visit_reflected<Record, ForcePrivate, BindColumns>(visitor,
                 std::make_index_sequence<mapped_members<Record>.size()>{});
         } else
 #endif

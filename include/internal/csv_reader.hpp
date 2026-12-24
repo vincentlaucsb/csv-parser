@@ -912,13 +912,6 @@ namespace csv {
             std::unique_ptr<RecordBinding>& binding;
             CSVError& error;
 
-#ifdef CSV_HAS_REFLECTION
-            template<std::meta::info... Members>
-            void reflected() const {
-                (*this)(column(internals::reflection::reflected_column_name<Members>(), &[:Members:])...);
-            }
-#endif
-
             template<class... Owner, class... T>
             void operator()(const internals::RecordColumn<Owner, T>&... columns) const {
                 if (error) return;
@@ -941,7 +934,7 @@ namespace csv {
             if (error_) { error = error_; return false; }
             std::unique_ptr<RecordBinding> candidate;
             RecordBinder<Row, Batch> binder{*this, candidate, error};
-            internals::reflection::visit_columns<Row, ForcePrivate>(binder);
+            internals::reflection::visit_columns<Row, ForcePrivate, true>(binder);
             if (error) return false;
             if (!candidate)
                 return internals::fail_static(error, CSVErrorCode::InvalidArgument,
