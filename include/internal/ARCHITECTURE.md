@@ -599,15 +599,19 @@ For full testing strategy, checklist, and conventions, see:
 
 ## Explicit errors and optional exceptions
 
-- `csv_error.hpp` defines `CSVErrorCode`, `CSVError`, and `CSVConversionError`.
+- `csv_error.hpp` defines `CSVErrorCode`, `CSVError`, `CSVConversionError`,
+  and the reporting helpers for owned and static diagnostic text.
   Reading, DataFrame validation, serialization and writing share this error model.
-- `csv_exceptions.hpp` translates these failures at throwing API boundaries.
-  For value-returning operations, `checked_call` runs the explicit operation
-  once and checks its error before returning the result. An empty result
-  at EOF can be successful. DataFrame lookup and bounds failures use the
-  DataFrame translator, which preserves the historical runtime error for
-  generic row bounds. The forward declarations in `data_frame/fwd.hpp`
-  require no exception support.
+- `csv_exceptions.hpp` constructs library exceptions and translates failures
+  at throwing API boundaries. Delegate to the explicit operation once with
+  `checked_call`. It checks the error before returning a result, including
+  move-only values. EOF can return false successfully. Void and fluent APIs
+  can discard a checked Boolean result. Use `checked_dataframe` for the
+  DataFrame lookup and bounds policy. The forward declarations in
+  `data_frame/fwd.hpp` require no exception support.
+- Field access and conversion call throwing helpers only on failure.
+  Physical row bounds retain `std::runtime_error` even through DataFrame
+  proxies. Schema bounds in full-row maps use `std::out_of_range`.
 - `common.hpp` detects compiler exception support. Throwing API declarations and
   definitions are guarded; explicit-error implementations remain shared by both modes.
   `CSVField::try_get()` and C++23 `as<T>()` use the same typed conversion dispatch,
@@ -616,8 +620,11 @@ For full testing strategy, checklist, and conventions, see:
   no public closed-reader state is introduced. Source adapters own read-operation error
   state. Only the read worker writes it, and the consumer copies it after joining.
   Consumer-side row-policy errors are recorded separately as terminal reader errors.
-- Exceptions from user callbacks retain their existing transport in enabled builds;
-  no-exceptions task execution calls the same callbacks without exception machinery.
+- Callbacks, schedulers and task pools retain user exception propagation,
+  `std::exception_ptr` ownership, cleanup and rethrows. Exception-disabled
+  builds call the same callbacks without exception machinery. On Windows,
+  the quote arena reports failed reservations and commits locally with
+  `std::bad_alloc` when exceptions are enabled.
 - DataFrame validation stays in its storage/backend boundary; checked facade and proxy
   operations propagate errors while preserving edit permissions, overlays and key lifetimes.
 - `json_converter.hpp` shares object and array traversal. Only objects

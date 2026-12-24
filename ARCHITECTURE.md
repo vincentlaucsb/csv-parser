@@ -60,8 +60,8 @@ Notes:
 - Apply the 5/2 anti-duplication rule: if equivalent behavior exists in 2+ code paths and each copy is ~5+ meaningful lines, extract a shared helper; if duplication remains, document why and keep regression coverage for each path.
 
 - See [explicit errors and optional exceptions](include/internal/ARCHITECTURE.md#explicit-errors-and-optional-exceptions)
-  for how both build modes share `CSVError` and how exception-enabled
-  builds translate failures at the API boundary.
+  for the shared reporting model in `csv_error.hpp` and the throwing
+  adapters and exception constructors in `csv_exceptions.hpp`.
   Reader worker errors must only be observed after joining the scheduler.
 - Keep `CSVError` lightweight on ordinary calls: success and explicitly static
   diagnostics allocate nothing; runtime diagnostics own their text. See AGENTS.md
