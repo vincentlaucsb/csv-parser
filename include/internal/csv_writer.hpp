@@ -236,6 +236,9 @@ namespace internals {
      *  formatted strings and csv::TSVWriter<OutputStream>
      *  to write tab separated strings
      *
+     *  @warning Numeric fields are never quoted or escaped. Do not use digits, `-`, `.`
+     *  or the letters in `nan` and `inf` as the delimiter or quote character.
+     *
      *  @par Example w/ std::vector, std::deque, std::list
      *  @snippet test_write_csv.cpp CSV Writer Example
      *

@@ -54,6 +54,23 @@ the output. A custom `DelimWriter` uses its configured quote character.
 With `quote_minimal = false`, string fields are always quoted, including empty
 strings. Tuple, range, and checked row writes follow the same empty-field rules.
 
+## Choosing a Custom Delimiter or Quote Character
+
+Numeric fields are written as is. They are never quoted or escaped, including
+with `quote_minimal = false`. Do not use a character that can appear in a
+formatted number as the `Delim` or `Quote` of a `DelimWriter`:
+
+* the digits `0` to `9`
+* `-` and `.`
+* the letters in `nan` and `inf`: `a`, `f`, `i` and `n`
+
+For example, with `.` as the delimiter, the number `1.5` is written as two
+fields. The write still succeeds, and `try_write_row()` reports no error. If
+your format requires one of these characters, convert the numbers to strings
+first. String fields are quoted and escaped when needed.
+
+Commas, tabs, semicolons and pipes are not affected.
+
 ## Checked Row Writes in Both Exception Modes
 
 `try_write_row(error, row)` accepts ordinary containers, tuples, `CSVRow`,
