@@ -147,7 +147,7 @@ namespace internals {
                 digits.erase(0, dropped);
 
                 // Ties go to the even digit, like in printf()
-                const bool is_odd = !digits.empty() && (digits[0] - '0') % 2 == 1;
+                const bool is_odd = !digits.empty() && (digits[0] - '0') % 2 != 0;
                 if (is_tie ? is_odd : first_dropped >= '5') multiply_add(1, 1);
             }
             else {
