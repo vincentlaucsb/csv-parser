@@ -641,6 +641,87 @@ namespace {
     }
 }
 
+TEST_CASE("Numeric formatting survives snprintf failures", "[explicit_errors][writer][convert_number]") {
+    struct Case {
+        long double value;
+        int decimal_places;
+        std::string expected;
+    };
+
+    // 0.5, 2.5, and 0.125 are exact ties, which go to the even digit
+    const std::vector<Case> cases = {
+        { 0.0L, 0, "0" }, { 0.0L, 3, "0.000" },
+        { 0.5L, 0, "0" }, { 1.5L, 0, "2" }, { 2.5L, 0, "2" }, { 0.125L, 2, "0.12" },
+        { 0.375L, 2, "0.38" }, { 999.96875L, 1, "1000.0" }, { 0.0009765625L, 2, "0.00" },
+        { 0.5L, 30, "0.500000000000000000000000000000" },
+        { 1e23, 0, "99999999999999991611392" },
+        { 1e40, 0, "10000000000000000303786028427003666890752" }
+    };
+
+    // Results of the measuring and the writing call. -2 stands for the
+    // correct length, and every failed write leaves junk behind. No case is
+    // 2 characters long, so a result of 2 is always too short or too long.
+    const std::vector<std::pair<int, int>> failures = {
+        { -1, -1 }, { (std::numeric_limits<int>::min)(), -1 }, { 0, 0 },
+        { -2, -1 }, { -2, 0 }, { -2, 2 }, { -2, 1000 }
+    };
+
+    for (const auto& test : cases) {
+        for (const auto& failure : failures) {
+            CAPTURE(test.expected, failure.first, failure.second);
+            const auto broken_format = [&](char* buffer, size_t size, int, long double) {
+                if (!buffer)
+                    return failure.first == -2 ? static_cast<int>(test.expected.size()) : failure.first;
+                std::fill(buffer, buffer + size, '#');
+                return failure.second;
+            };
+            REQUIRE(internals::fixed_digits(test.value, test.decimal_places, broken_format)
+                == test.expected);
+        }
+
+        // The usual path has the same digits
+        REQUIRE(internals::fixed_digits(test.value, test.decimal_places) == test.expected);
+    }
+}
+
+TEST_CASE("Exact digits match snprintf", "[explicit_errors][writer][convert_number]") {
+    std::vector<long double> values = {
+        0.1L, 1.0L / 3, 2.0L / 3, 87.3, 1234567.891, 1e19L, 1.8446744073709551616e19L, 1e300,
+        (std::numeric_limits<double>::max)(), (std::numeric_limits<double>::min)(),
+        std::numeric_limits<double>::denorm_min(), std::numeric_limits<long double>::epsilon()
+    };
+    long double value = 1.2345678901234567891e-20L;
+    for (int i = 0; i < 200; ++i, value *= 1.7L) values.push_back(value);
+
+    for (const long double number : values) {
+        for (const int decimal_places : { 0, 1, 5, 19, 40 }) {
+            CAPTURE(number, decimal_places);
+            REQUIRE(internals::exact_fixed_digits(number, decimal_places)
+                == internals::fixed_digits(number, decimal_places));
+        }
+    }
+}
+
+TEST_CASE("Checked writers format large and high-precision numbers", "[explicit_errors][writer][convert_number]") {
+    struct PrecisionGuard {
+        int previous = internals::DECIMAL_PLACES;
+        ~PrecisionGuard() { set_decimal_places(previous); }
+    } precision_guard;
+
+    CSVError error;
+    std::ostringstream output;
+    auto writer = make_csv_writer(output);
+    REQUIRE(writer.try_write_row(error, 1e23, -200000000000000000000.0, 1.5));
+    REQUIRE_FALSE(error);
+
+    set_decimal_places(30);
+    REQUIRE(writer.try_write_row(error, 0.5, -3.25, 7));
+    REQUIRE_FALSE(error);
+    REQUIRE(output.str() ==
+        "99999999999999991611392.0,-200000000000000000000.0,1.50000\n"
+        "0.500000000000000000000000000000,-3.250000000000000000000000000000,7\n");
+}
+
 TEST_CASE("Explicit writers report write flush and file-opening failures", "[explicit_errors][writer]") {
     CSVError error;
     SECTION("Write failure") {
