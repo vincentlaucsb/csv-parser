@@ -504,6 +504,17 @@ TEST_CASE("Signed integer conversion - extrema regression", "[test_convert_numbe
     }
 }
 
+TEST_CASE("Floating point conversion - high precision regression", "[test_convert_number][regression]") {
+    DecimalPlacesGuard precision_guard;
+    set_decimal_places(30);
+
+    REQUIRE(csv::internals::to_string(0.5) == "0.500000000000000000000000000000");
+    REQUIRE(csv::internals::to_string(0.125) == "0.125000000000000000000000000000");
+    REQUIRE(csv::internals::to_string(0.75) == "0.750000000000000000000000000000");
+    REQUIRE(csv::internals::to_string(-3.25) == "-3.250000000000000000000000000000");
+    REQUIRE(csv::internals::to_string(2.0) == "2.0");
+}
+
 TEST_CASE("CSV Writer - signed integer extrema regression", "[test_csv_tuple][regression]") {
     // Exercise the public writer API so extrema stay intact in a mixed tuple.
     const int min_int = (std::numeric_limits<int>::min)();
