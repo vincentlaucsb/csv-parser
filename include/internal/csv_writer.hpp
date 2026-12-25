@@ -107,17 +107,34 @@ namespace internals {
                 : "-" + to_string(0ULL - static_cast<unsigned long long>(value));
         }
 
-        /** Correctly rounded digits of a non-negative number. */
+        inline int snprintf_fixed(char* buffer, size_t size, int decimal_places, long double value) {
+            return std::snprintf(buffer, size, "%.*Lf", decimal_places, value);
+        }
+
+        /** Formatter used by fixed_digits(). Tests replace it to simulate
+         *  snprintf failures, which normal finite input does not trigger.
+         */
+        CSV_INLINE_VARIABLE int (*FIXED_FORMATTER)(char*, size_t, int, long double) = &snprintf_fixed;
+
+        /** Correctly rounded digits of a non-negative number.
+         *  Returns an empty string if formatting fails.
+         */
         inline std::string fixed_digits(long double value, int decimal_places) {
-            const int length = std::snprintf(nullptr, 0, "%.*Lf", decimal_places, value);
+            const int length = FIXED_FORMATTER(nullptr, 0, decimal_places, value);
+            if (length <= 0) return std::string();
+
             std::string digits(static_cast<size_t>(length) + 1, '\0');
-            std::snprintf(&digits[0], digits.size(), "%.*Lf", decimal_places, value);
+            // A different count means the buffer may be truncated or incomplete.
+            if (FIXED_FORMATTER(&digits[0], digits.size(), decimal_places, value) != length)
+                return std::string();
+
             digits.pop_back(); // Null terminator
             return digits;
         }
 
         /** Digits of a non-negative whole number of any size.
          *  Dividing by powers of 10 gives wrong digits once these are no longer exact.
+         *  Returns an empty string if formatting fails.
          */
         inline std::string integral_digits(long double value) {
             // Largest power of 10 that fits in an unsigned long long
@@ -127,7 +144,9 @@ namespace internals {
             return fixed_digits(value, 0);
         }
 
-    /** to_string() for floating point numbers */
+    /** to_string() for floating point numbers.
+     *  Returns an empty string if formatting fails.
+     */
     template<
         typename T,
         csv::enable_if_t<std::is_floating_point<T>::value, int> = 0
@@ -142,6 +161,8 @@ namespace internals {
             // fits in a long double.
             if (DECIMAL_PLACES > std::numeric_limits<long double>::digits10) {
                 const std::string digits = fixed_digits(csv_abs((long double)value), DECIMAL_PLACES);
+                // At least one integral digit, a separator and every decimal
+                if (digits.size() < static_cast<size_t>(DECIMAL_PLACES) + 2) return std::string();
                 const std::string decimals = digits.substr(digits.size() - DECIMAL_PLACES);
 
                 // The locale decides which separator snprintf writes
@@ -171,7 +192,9 @@ namespace internals {
             // Integral part
             if (value < 0) result = "-";
 
-            result += integral_digits(abs_integral);
+            const std::string integral = integral_digits(abs_integral);
+            if (integral.empty()) return std::string();
+            result += integral;
 
             // Decimal part
             result += ".";
@@ -259,6 +282,10 @@ namespace internals {
      *  @warning Numeric fields are never quoted or escaped. Do not use digits, `-`, `.`
      *  or the letters in `nan` and `inf` as the delimiter or quote character.
      *
+     *  If a number cannot be formatted, its row is not written and the
+     *  output stream's badbit is set, as `std::ostream` does. Checked writes
+     *  report this as CSVErrorCode::WriteFailed.
+     *
      *  @par Example w/ std::vector, std::deque, std::list
      *  @snippet test_write_csv.cpp CSV Writer Example
      *
@@ -311,7 +338,8 @@ namespace internals {
             out(other.out),
             quote_minimal(other.quote_minimal),
             auto_flush_(other.auto_flush_),
-            batch_buffer_(std::move(other.batch_buffer_)) {
+            batch_buffer_(std::move(other.batch_buffer_)),
+            record_start_(other.record_start_) {
             if (owned_out && out) {
                 out = owned_out.get();
             }
@@ -328,6 +356,7 @@ namespace internals {
             quote_minimal = other.quote_minimal;
             auto_flush_ = other.auto_flush_;
             batch_buffer_ = std::move(other.batch_buffer_);
+            record_start_ = other.record_start_;
 
             if (owned_out && out) {
                 out = owned_out.get();
@@ -699,6 +728,15 @@ namespace internals {
         template<typename Stream>
         static bool ready_for_destruction(const Stream&, long) { return true; }
 
+        template<typename Stream>
+        static auto set_bad(Stream& stream, int)
+            -> decltype(stream.setstate(std::ios_base::badbit), void()) {
+            stream.setstate(std::ios_base::badbit);
+        }
+
+        template<typename Stream>
+        static void set_bad(Stream&, long) {}
+
         template<typename Fn>
         bool checked_operation(CSVError& error, Fn&& operation) {
             error.clear();
@@ -970,6 +1008,7 @@ namespace internals {
         >
         void write_field(T in) {
             const std::string serialized = internals::to_string(in);
+            if (serialized.empty()) numeric_format_failed_ = true;
             write_raw(serialized);
         }
 
@@ -1064,7 +1103,17 @@ namespace internals {
 
         /** Finalize a single CSV row inside the shared batch buffer. */
         void end_record() {
+            if (numeric_format_failed_) {
+                // Never commit a row with a missing numeric field. Report it
+                // like std::ostream does when it cannot format a number.
+                batch_buffer_.resize(record_start_);
+                numeric_format_failed_ = false;
+                set_bad(*out, 0);
+                return;
+            }
+
             batch_buffer_.push_back('\n');
+            record_start_ = batch_buffer_.size();
         }
 
         void finish_write_call() {
@@ -1082,6 +1131,7 @@ namespace internals {
 
             out->write(batch_buffer_.data(), static_cast<std::streamsize>(batch_buffer_.size()));
             batch_buffer_.clear();
+            record_start_ = 0;
         }
 
         void flush_batch_if_needed() {
@@ -1103,6 +1153,9 @@ namespace internals {
         bool auto_flush_ = true;
         static constexpr size_t batch_flush_threshold_ = 64 * 1024;
         std::string batch_buffer_;
+        /** Where the record being appended starts in batch_buffer_. */
+        size_t record_start_ = 0;
+        bool numeric_format_failed_ = false;
         internals::SentinelVecs simd_sentinels_{Delim, Quote};
     };
 

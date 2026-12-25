@@ -1080,6 +1080,103 @@ TEST_CASE("Checked writers reject failed and borrowed close operations", "[expli
 #endif
 }
 
+namespace {
+    // Simulated snprintf failures for issue #385. Real libc failures cannot
+    // be triggered portably with finite input.
+    int negative_size(char*, size_t, int, long double) { return -1; }
+
+    int negative_render(char* buffer, size_t, int places, long double value) {
+        return buffer ? -1 : internals::snprintf_fixed(nullptr, 0, places, value);
+    }
+
+    int short_render(char* buffer, size_t size, int places, long double value) {
+        if (!buffer) return internals::snprintf_fixed(nullptr, 0, places, value);
+        return internals::snprintf_fixed(buffer, size, places, value) - 1;
+    }
+
+    struct FormatterGuard {
+        int saved_places = internals::DECIMAL_PLACES;
+        int (*saved_formatter)(char*, size_t, int, long double) = internals::FIXED_FORMATTER;
+
+        ~FormatterGuard() {
+            internals::FIXED_FORMATTER = saved_formatter;
+            set_decimal_places(saved_places);
+        }
+    };
+}
+
+TEST_CASE("Numeric formatting rejects failed snprintf results - Issue #385", "[test_convert_number][regression]") {
+    FormatterGuard guard;
+    internals::FIXED_FORMATTER = GENERATE(&negative_size, &negative_render, &short_render);
+
+    REQUIRE(internals::fixed_digits(0.5L, 30).empty());
+    REQUIRE(internals::to_string(1e20).empty());
+
+    // The low-precision fast path does not use snprintf.
+    REQUIRE(internals::to_string(1.25) == "1.25000");
+    REQUIRE(internals::to_string(-3.0) == "-3.0");
+
+    set_decimal_places(30);
+    REQUIRE(internals::to_string(0.5).empty());
+    REQUIRE(internals::to_string(-3.25).empty());
+}
+
+TEST_CASE("CSV Writer: numeric formatting failures discard the row - Issue #385", "[explicit_errors][writer][regression]") {
+    FormatterGuard guard;
+    set_decimal_places(30);
+    CSVError error;
+    std::ostringstream output;
+    CSVWriter<std::ostringstream> writer(output);
+
+    SECTION("Large and high-precision values") {
+        REQUIRE(writer.try_write_row(error, "checked", 1e20, 0.5));
+        writer.write_row("unchecked", -1e20, -0.5);
+        REQUIRE(output.str() ==
+            "checked,100000000000000000000.0,0.500000000000000000000000000000\n"
+            "unchecked,-100000000000000000000.0,-0.500000000000000000000000000000\n");
+    }
+
+    SECTION("Failed formatting") {
+        internals::FIXED_FORMATTER = GENERATE(&negative_size, &negative_render, &short_render);
+        writer.set_auto_flush(false);
+        REQUIRE(writer.try_write_row(error, "prefix", 1));
+
+        SECTION("Checked write") {
+            REQUIRE_FALSE(writer.try_write_row(error, "left", 0.5, "right"));
+            REQUIRE(error.code == CSVErrorCode::WriteFailed);
+        }
+        SECTION("Checked tuple") {
+            REQUIRE_FALSE(writer.try_write_row(error, std::make_tuple(1e20, std::string("right"))));
+            REQUIRE(error.code == CSVErrorCode::WriteFailed);
+        }
+        SECTION("Unchecked write") {
+            writer.write_row("left", 1e20, "right");
+        }
+
+        REQUIRE(output.bad());
+        REQUIRE(output.str().empty());
+
+        // Only the failed row was dropped from the buffer.
+        output.clear();
+        internals::FIXED_FORMATTER = guard.saved_formatter;
+        REQUIRE(writer.try_write_row(error, "suffix", 0.5));
+        REQUIRE(writer.try_flush(error));
+        REQUIRE(output.str() == "prefix,1\nsuffix,0.500000000000000000000000000000\n");
+    }
+
+#if CSV_EXCEPTIONS_ENABLED
+    SECTION("Failed formatting with a stream exception mask") {
+        internals::FIXED_FORMATTER = &negative_size;
+        output.exceptions(std::ios::badbit);
+        REQUIRE_THROWS_AS(writer.write_row("left", 1e20), std::ios_base::failure);
+        output.clear();
+        REQUIRE_FALSE(writer.try_write_row(error, "left", 1e20));
+        REQUIRE(error.code == CSVErrorCode::WriteFailed);
+        REQUIRE(output.str().empty());
+    }
+#endif
+}
+
 // ---- Typed record serialization: the inverse of csv::deserialize ----
 
 #if CSV_EXCEPTIONS_ENABLED
