@@ -53,6 +53,7 @@ namespace {
             return "TIMESTAMP";
         case DataType::CSV_NULL:
             return "TEXT";
+        case DataType::CSV_BIGINT: // Doesn't fit in a 64-bit SQL BIGINT.
         case DataType::CSV_STRING:
         default:
             return "TEXT";
@@ -97,26 +98,6 @@ namespace {
         DataType type;
         size_t count;
     };
-
-    DataType dominant_type(const std::unordered_map<DataType, size_t>& counts) {
-        if (counts.find(DataType::CSV_STRING) != counts.end())
-            return DataType::CSV_STRING;
-        if (counts.find(DataType::CSV_INT64) != counts.end())
-            return DataType::CSV_INT64;
-        if (counts.find(DataType::CSV_INT32) != counts.end())
-            return DataType::CSV_INT32;
-        if (counts.find(DataType::CSV_INT16) != counts.end())
-            return DataType::CSV_INT16;
-        if (counts.find(DataType::CSV_INT8) != counts.end())
-            return DataType::CSV_INT8;
-        if (counts.find(DataType::CSV_BOOL) != counts.end())
-            return DataType::CSV_BOOL;
-        if (counts.find(DataType::CSV_TIMESTAMP) != counts.end())
-            return DataType::CSV_TIMESTAMP;
-        if (counts.find(DataType::CSV_DOUBLE) != counts.end())
-            return DataType::CSV_DOUBLE;
-        return DataType::CSV_NULL;
-    }
 
     std::vector<TypeCount> top_type_counts(const std::unordered_map<DataType, size_t>& counts) {
         std::vector<TypeCount> top_counts;
@@ -196,7 +177,7 @@ int main(int argc, char** argv) {
         std::cout << "Schema" << std::endl;
         std::cout << "CREATE TABLE inferred_table (" << std::endl;
         for (size_t i = 0; i < col_names.size(); ++i) {
-            const auto inferred_type = dominant_type(schema[i].type_counts);
+            const auto inferred_type = internals::common_data_type(schema[i].type_counts);
             std::cout << "  " << quote_ident(col_names[i]) << " "
                 << sql_type_for(inferred_type)
                 << (schema[i].nullable ? " NULL" : " NOT NULL");
@@ -210,7 +191,7 @@ int main(int argc, char** argv) {
 
         std::cout << "Column Types" << std::endl;
         for (size_t i = 0; i < col_names.size(); ++i) {
-            const auto inferred_type = dominant_type(schema[i].type_counts);
+            const auto inferred_type = internals::common_data_type(schema[i].type_counts);
             const auto top_counts = top_type_counts(schema[i].type_counts);
 
             std::cout << "  " << quote_ident(col_names[i])

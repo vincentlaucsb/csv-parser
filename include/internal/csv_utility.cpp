@@ -1,7 +1,33 @@
+#include <algorithm>
+
 #include "csv_utility.hpp"
 #include "data_frame.hpp"
 
 namespace csv {
+    namespace internals {
+        DataType common_data_type(const std::unordered_map<DataType, size_t>& type_counts) {
+            const auto is_number = [](DataType type) {
+                return type >= DataType::CSV_INT8 && type <= DataType::CSV_DOUBLE;
+            };
+
+            DataType result = DataType::CSV_NULL;
+            for (const auto& entry : type_counts) {
+                const DataType type = entry.first;
+                if (entry.second == 0 || type == DataType::CSV_NULL || type == result) continue;
+
+                if (result == DataType::CSV_NULL) result = type;
+                // Numeric types are declared from narrowest to widest.
+                else if (is_number(result) && is_number(type)) result = (std::max)(result, type);
+                else return DataType::CSV_STRING;
+            }
+
+            // The classifier also reports floating point values that overflow a
+            // double, which have no DataType of their own.
+            return is_number(result) || result == DataType::CSV_NULL || result == DataType::CSV_BOOL
+                || result == DataType::CSV_TIMESTAMP ? result : DataType::CSV_STRING;
+        }
+    }
+
 #if CSV_EXCEPTIONS_ENABLED
     std::unordered_map<std::string, DataType> csv_data_types(CSVReader& reader) {
         return internals::checked_dataframe([&](CSVError& error) { return try_csv_data_types(reader, error); });
@@ -41,27 +67,7 @@ namespace csv {
             }, error, TYPE_CHUNK_SIZE)) return {};
 
         for (size_t i = 0; i < col_names.size(); i++) {
-            auto& col = type_counts[i];
-            auto& col_name = col_names[i];
-
-            if (col[DataType::CSV_STRING])
-                csv_dtypes[col_name] = DataType::CSV_STRING;
-            else if (col[DataType::CSV_INT64])
-                csv_dtypes[col_name] = DataType::CSV_INT64;
-            else if (col[DataType::CSV_INT32])
-                csv_dtypes[col_name] = DataType::CSV_INT32;
-            else if (col[DataType::CSV_INT16])
-                csv_dtypes[col_name] = DataType::CSV_INT16;
-            else if (col[DataType::CSV_INT8])
-                csv_dtypes[col_name] = DataType::CSV_INT8;
-            else if (col[DataType::CSV_BOOL])
-                csv_dtypes[col_name] = DataType::CSV_BOOL;
-            else if (col[DataType::CSV_TIMESTAMP])
-                csv_dtypes[col_name] = DataType::CSV_TIMESTAMP;
-            else if (col[DataType::CSV_NULL])
-                csv_dtypes[col_name] = DataType::CSV_NULL;
-            else
-                csv_dtypes[col_name] = DataType::CSV_DOUBLE;
+            csv_dtypes[col_names[i]] = internals::common_data_type(type_counts[i]);
         }
 
         return csv_dtypes;
