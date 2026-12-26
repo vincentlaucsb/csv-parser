@@ -1,6 +1,7 @@
 {
   "includeRoots": [
-    "include"
+    "include",
+    "extras/bigint"
   ],
   "output": "build/distribution/csv.hpp",
   "stitchingReport": "build/distribution/csv.hpp.stitching.json",

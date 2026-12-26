@@ -1,6 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include "csv_indexed.hpp"
-#include "shared/file_guard.hpp"
+#include "../shared/file_guard.hpp"
 
 #include <cstdio>
 #include <fstream>

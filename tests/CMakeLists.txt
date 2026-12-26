@@ -49,6 +49,9 @@ if(CMAKE_CXX_STANDARD LESS 14)
     set_target_properties(csv_catch_cxx14 PROPERTIES CXX_STANDARD 14)
     target_include_directories(csv_catch_cxx14 PUBLIC "${CSV_INCLUDE_DIR}")
     target_link_libraries(csv_catch_cxx14 PUBLIC csv_float_backend)
+    if(Boost_FOUND AND (CSV_ENABLE_EXTRAS OR CSV_ENABLE_BIGINT))
+        target_include_directories(csv_catch_cxx14 SYSTEM PUBLIC ${Boost_INCLUDE_DIRS})
+    endif()
     target_compile_definitions(csv_catch_cxx14 PUBLIC
         $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_DEFINITIONS>)
     target_compile_options(csv_catch_cxx14 PUBLIC
@@ -123,6 +126,15 @@ if(CMAKE_CXX_STANDARD GREATER_EQUAL 23)
 endif()
 add_test(NAME csv_error_api_smoke COMMAND csv_error_api_smoke)
 
+if(CSV_BIGINT_AVAILABLE)
+    foreach(_bigint_test csv_bigint_test csv_bigint_boost_first_test)
+        add_executable(${_bigint_test} extras/test_bigint.cpp)
+        target_link_libraries(${_bigint_test} PRIVATE csv)
+        add_test(NAME ${_bigint_test} COMMAND ${_bigint_test})
+    endforeach()
+    target_compile_definitions(csv_bigint_boost_first_test PRIVATE CSV_TEST_BOOST_FIRST=1)
+endif()
+
 add_executable(csv_writer_precision_smoke
     compatibility/writer_precision/main.cpp
     compatibility/writer_precision/second.cpp)
@@ -192,7 +204,7 @@ add_csv_parser_test_target(csv_write_test
 # Catch2 requires C++14. Build the add-on in C++11 jobs as well, and link
 # its runtime tests where Catch2 can use the same standard as the library.
 if(TARGET csv_indexed AND CMAKE_CXX_STANDARD GREATER_EQUAL 14)
-    add_csv_parser_test_target(csv_indexed_test test_indexed_csv.cpp)
+    add_csv_parser_test_target(csv_indexed_test extras/test_indexed_csv.cpp)
     target_link_libraries(csv_indexed_test csv_indexed)
 endif()
 
