@@ -1231,4 +1231,19 @@ TEST_CASE("serialize with ForcePrivate serializes private members", "[serialize]
     REQUIRE(out == "symbol_,quantity_\nGLD,12\nSLV,30\n");
 }
 #endif
+
+namespace {
+    // MSVC parses `Index < ...` as a template-id when any class template
+    // named Index is visible, including OpenCV FLANN's cvflann::Index.
+    template<typename T>
+    class Index {};
+}
+
+TEST_CASE("CSV Writer compiles when Index is a class template", "[test_csv_tuple][msvc][regression]") {
+    std::stringstream output;
+    auto writer = make_csv_writer(output);
+    writer << std::vector<std::string>{"alpha", "beta"};
+    writer << std::make_tuple(std::string("gamma"), 4);
+    REQUIRE(output.str() == "alpha,beta\ngamma,4\n");
+}
 #endif

@@ -1034,7 +1034,7 @@ namespace internals {
 
         /** Recursive template for writing std::tuples */
         template<size_t Index = 0, typename... T>
-        typename std::enable_if<Index < sizeof...(T), void>::type write_tuple(const std::tuple<T...>& record) {
+        typename std::enable_if<(Index < sizeof...(T)), void>::type write_tuple(const std::tuple<T...>& record) {
             const size_t field_start = batch_buffer_.size();
             write_field(std::get<Index>(record));
 
@@ -1051,7 +1051,7 @@ namespace internals {
 
         /** Base case for writing std::tuples */
         template<size_t Index = 0, typename... T>
-        typename std::enable_if<Index == sizeof...(T), void>::type write_tuple(const std::tuple<T...>& record) {
+        typename std::enable_if<(Index == sizeof...(T)), void>::type write_tuple(const std::tuple<T...>& record) {
             (void)record;
             finish_record();
         }
