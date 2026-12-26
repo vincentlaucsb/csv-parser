@@ -135,12 +135,21 @@ namespace csv {
 #endif
     ///@}
 
+    namespace internals {
+        /** Find the narrowest type that can represent every type counted in a column. */
+        DataType common_data_type(const std::unordered_map<DataType, size_t>& type_counts);
+    }
+
     /** @name Utility Functions */
     ///@{
     /** Infer SQL-friendly column data types from an existing CSVReader.
      *
      *  This consumes rows from `reader` using the chunked ETL path and returns
      *  one inferred `DataType` per column name.
+     *
+     *  Numeric columns use the widest numeric type found, so integers mixed with
+     *  decimals give `CSV_DOUBLE`. Columns mixing other types are `CSV_STRING`.
+     *  Empty fields are ignored, and a column without values is `CSV_NULL`.
      */
     std::unordered_map<std::string, DataType> try_csv_data_types(CSVReader& reader, CSVError& error);
 
