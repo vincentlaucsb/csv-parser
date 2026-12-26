@@ -18,6 +18,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BUILD_PYTHON "Build Python Binding" OFF)
 option(CSV_BUILD_SINGLE_INCLUDE_TEST "Build single-header smoke test (requires single_header)" OFF)
+option(CSV_ENABLE_EXTRAS "Enable optional CSV extras" OFF)
+option(CSV_ENABLE_BIGINT "Require the optional Boost.Multiprecision adapter" OFF)
 option(CSV_BUILD_INDEXED_EDITOR "Build the optional file-backed indexed editor" OFF)
 option(ENABLE_CODE_COVERAGE "Enable code coverage instrumentation" OFF)
 option(CSV_ENABLE_THREADS "Enable multi-threaded CSV parsing" ON)
@@ -162,6 +164,61 @@ unset(_csv_developer_default)
 
 ## Main Library
 add_subdirectory(${CSV_SOURCE_DIR})
+if(CSV_ENABLE_EXTRAS)
+  set(CSV_BUILD_INDEXED_EDITOR ON)
+endif()
+
+# Boost is header-only here and never needed by the ordinary csv objects.
+# Probe the same header/standard gate as consumers, including compiler-path Boost.
+if(CSV_ENABLE_EXTRAS OR CSV_ENABLE_BIGINT)
+  cmake_policy(PUSH)
+  if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 NEW)
+  endif()
+  find_package(Boost 1.76 QUIET)
+  cmake_policy(POP)
+  foreach(_csv_bigint_target csv csv_no_simd)
+    if(Boost_FOUND)
+      target_include_directories(${_csv_bigint_target} SYSTEM INTERFACE ${Boost_INCLUDE_DIRS})
+    endif()
+    target_compile_definitions(${_csv_bigint_target} INTERFACE CSV_ENABLE_BIGINT=1)
+  endforeach()
+endif()
+include(CheckCXXSourceCompiles)
+include(CMakePushCheckState)
+cmake_push_check_state()
+set(CMAKE_REQUIRED_INCLUDES "${CSV_INCLUDE_DIR}")
+if(Boost_FOUND AND (CSV_ENABLE_EXTRAS OR CSV_ENABLE_BIGINT))
+  list(APPEND CMAKE_REQUIRED_INCLUDES ${Boost_INCLUDE_DIRS})
+endif()
+if(NOT CSV_ENABLE_EXCEPTIONS)
+  if(MSVC)
+    set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} /EHs-c-")
+  else()
+    set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -fno-exceptions")
+  endif()
+endif()
+if(CSV_ENABLE_EXTRAS OR CSV_ENABLE_BIGINT)
+  list(APPEND CMAKE_REQUIRED_DEFINITIONS -DCSV_ENABLE_BIGINT=1)
+endif()
+unset(CSV_BIGINT_AVAILABLE CACHE)
+check_cxx_source_compiles("
+#include \"csv.hpp\"
+#ifndef CSV_HAS_BIGINT
+#error Boost.Multiprecision unavailable
+#endif
+int main() { return 0; }
+" CSV_BIGINT_AVAILABLE)
+cmake_pop_check_state()
+if(CSV_BIGINT_AVAILABLE)
+  if(CSV_ENABLE_EXTRAS OR CSV_ENABLE_BIGINT)
+    message(STATUS "CSV bigint support: enabled")
+  else()
+    message(STATUS "CSV bigint support: automatically enabled (Boost on include path)")
+  endif()
+elseif(CSV_ENABLE_EXTRAS OR CSV_ENABLE_BIGINT)
+  message(FATAL_ERROR "CSV bigint support requires compatible Boost.Multiprecision headers")
+endif()
 if(CSV_BUILD_INDEXED_EDITOR)
   add_subdirectory(extras)
 endif()
@@ -294,6 +351,7 @@ if(CSV_DEVELOPER OR CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         ${CSV_INCLUDE_DIR}/*.hpp
         ${CSV_INCLUDE_DIR}/*.h
         ${CSV_INCLUDE_DIR}/*.cpp
+        ${CSV_ROOT_DIR}/extras/bigint/*.hpp
       )
 
       if(CSV_SINGLE_HEADER_PREGENERATED_HEADER)

@@ -394,6 +394,31 @@ with CMake, or your compiler's exception-disabled flags, to select the explicit-
 API. See the [Godot / no-exceptions guide](https://vincentlaucsb.github.io/csv-parser/no_exceptions.html)
 for engine-owned resources, conversions, DataFrames, writing, and error semantics.
 
+### Optional 128-bit integer conversion
+
+When compatible Boost.Multiprecision headers are on the compiler's include
+path, `csv.hpp` automatically enables the header-only adapter (`CSV_HAS_BIGINT`).
+CMake can also require it using `-DCSV_ENABLE_BIGINT=ON` or enable all extras with
+`-DCSV_ENABLE_EXTRAS=ON`. Boost 1.76–1.81 supports C++11; Boost 1.82 or later
+requires C++14 or later. Boost is otherwise not a dependency.
+
+```cpp
+#include "csv.hpp"
+// Inside a row-processing loop:
+boost::multiprecision::int128_t id;
+csv::CSVConversionError error;
+if (row["id"].try_get(id, error)) {
+    // Use the exact integer, including values outside the 64-bit range.
+}
+```
+
+With exceptions enabled, `row["id"].get<boost::multiprecision::int128_t>()`
+is also available. Both signed and unsigned fixed 128-bit types accept
+decimal integers (including leading zeros); conversion rejects malformed or
+out-of-range input without modifying the output. The adapter includes Boost
+headers, increasing compile time when enabled, but does not change ordinary
+numeric conversion, scanner code, or field layout.
+
 ### Threading Modes
 
 `CSVReader` automatically chooses a parser worker count for large files and
@@ -438,7 +463,7 @@ To skip downloading the benchmark files too, use a sparse clone for the core lib
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/vincentlaucsb/csv-parser.git
 git -C csv-parser sparse-checkout init --cone
-git -C csv-parser sparse-checkout set cmake include third_party
+git -C csv-parser sparse-checkout set cmake include extras/bigint third_party
 ```
 
 CMake builds use fast_float for floating-point conversion. They reuse a compatible

@@ -38,6 +38,7 @@ SOFTWARE.
 #include "internal/csv_callback.hpp"
 #include "internal/csv_utility.hpp"
 #include "internal/csv_writer.hpp"
+#include "../extras/bigint/csv_bigint.hpp"
 
 /** INSERT_CSV_SOURCES **/
 
