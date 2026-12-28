@@ -77,7 +77,7 @@ namespace csv {
 
             indexed_proxy_iterator() = default;
             indexed_proxy_iterator(Owner* owner, size_t index, Accessor accessor = Accessor())
-                : owner_(owner), index_(index), accessor_(accessor) {}
+                : daddy(owner), index_(index), accessor_(accessor) {}
 
             CSV_FORCE_INLINE reference operator*() const {
                 // A second read at the same position must see intervening edits.
@@ -94,15 +94,15 @@ namespace csv {
 
             // The old position suffices. Copying a populated cell would
             // also copy its text and refresh the snapshot before use.
-            indexed_proxy_iterator operator++(int) { return indexed_proxy_iterator(owner_, index_++, accessor_); }
-            indexed_proxy_iterator operator--(int) { return indexed_proxy_iterator(owner_, index_--, accessor_); }
+            indexed_proxy_iterator operator++(int) { return indexed_proxy_iterator(daddy, index_++, accessor_); }
+            indexed_proxy_iterator operator--(int) { return indexed_proxy_iterator(daddy, index_--, accessor_); }
 
             indexed_proxy_iterator operator+(difference_type n) const {
-                return indexed_proxy_iterator(owner_, static_cast<size_t>(index_ + n), accessor_);
+                return indexed_proxy_iterator(daddy, static_cast<size_t>(index_ + n), accessor_);
             }
 
             indexed_proxy_iterator operator-(difference_type n) const {
-                return indexed_proxy_iterator(owner_, static_cast<size_t>(index_ - n), accessor_);
+                return indexed_proxy_iterator(daddy, static_cast<size_t>(index_ - n), accessor_);
             }
 
             difference_type operator-(const indexed_proxy_iterator& other) const {
@@ -110,7 +110,7 @@ namespace csv {
             }
 
             bool operator==(const indexed_proxy_iterator& other) const {
-                return owner_ == other.owner_ && index_ == other.index_;
+                return daddy == other.daddy && index_ == other.index_;
             }
 
             bool operator!=(const indexed_proxy_iterator& other) const {
@@ -118,7 +118,7 @@ namespace csv {
             }
 
         private:
-            Owner* owner_ = nullptr;
+            Owner* daddy = nullptr;
             size_t index_ = 0;
             Accessor accessor_;
             mutable Proxy cached_proxy_;
@@ -127,12 +127,12 @@ namespace csv {
             // so. A plain row proxy only needs a value assignment.
             template<class A>
             auto refresh(const A& access, int) const
-                -> decltype(access.read_into(owner_, index_, cached_proxy_), void()) {
-                access.read_into(owner_, index_, cached_proxy_);
+                -> decltype(access.read_into(daddy, index_, cached_proxy_), void()) {
+                access.read_into(daddy, index_, cached_proxy_);
             }
 
             void refresh(const Accessor& access, long) const {
-                cached_proxy_ = access(owner_, index_);
+                cached_proxy_ = access(daddy, index_);
             }
         };
     }
