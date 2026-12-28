@@ -137,7 +137,10 @@ flowchart LR
   C -->|no, eligible C++26 type| M[Reflected members]
   D --> B[Reader mapping]
   M --> B
-  D --> W
+  D -->|Data fields in binding order| W
+  D -->|Header requested| H{All selectors named?}
+  H -->|Yes| W
+  H -->|No| E[InvalidArgument before buffering]
   M -->|Direct values or static names| W
   click C "../../include/internal/reflection/traits.hpp"
   click M "../../include/internal/reflection/metadata.hpp"
@@ -292,7 +295,8 @@ reader failed. Reentrant consumption is unsupported.
 | Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
 | Dense native record | Typed fields | Bypassed on success | Local or window barrier |
 | Bound scanner fallback | Field readers | Unbounded scans only | Local or window barrier |
-| Writer | Escaped bytes | None | Caller |
+| Mapped record header | Escaped names after validating all selectors | None | Caller |
+| Writer data rows | Escaped bytes | None | Caller |
 
 [Serialization](../../include/internal/csv_writer.hpp) buffers a range
 until record-boundary drains or the final flush. DataFrame output visits

@@ -43,6 +43,29 @@ Through the magic of SFINAE, `write_row()` also supports any of the operations o
 
 \snippet tests/test_write_csv.cpp CSV write_row Variadic Example
 
+## Writing mapped records
+
+For a fully named `csv::record_traits` mapping, `write_record_header<Record>()`
+writes the names in binding order. `csv::serialize` writes this header
+automatically before the data rows.
+
+\snippet tests/test_write_csv.cpp Serialize example
+
+If any column uses a numeric index, the mapping cannot supply a complete
+header. Both index-only and mixed name/index mappings cause
+`write_record_header<Record>()` and automatic header generation in
+`csv::serialize` to throw `std::invalid_argument` before buffering any part
+of the header. Previously buffered rows remain intact.
+
+With or without compiler exceptions, `writer.write_record_header<Record>(error)`
+returns `false` and sets `error.code` to `csv::CSVErrorCode::InvalidArgument`
+for these mappings. It reports stream failures as `csv::CSVErrorCode::WriteFailed`.
+As with other buffered writes, use `try_flush(error)` to check pending output.
+
+To write data only, use `writer.write_record(record)` or, with exceptions
+enabled, `csv::serialize(output, records, false)`. Both write fields in
+binding order, even when the numeric indices are out of order.
+
 ## Empty Fields and Quoting
 
 With minimal quoting, a row containing one empty field is written as `""`
