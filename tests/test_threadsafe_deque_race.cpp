@@ -326,12 +326,20 @@ TEST_CASE("A singleton completes the queue notification threshold", "[threading]
     internals::ThreadSafeDeque<int> rows(3);
     rows.notify_all();
     rows.append_rows({21, 22});
-    auto waiter = std::async(std::launch::async, [&] { rows.wait(); });
+    std::promise<void> started;
+    auto ready = started.get_future();
+    auto waiter = std::async(std::launch::async, [&] {
+        started.set_value();
+        rows.wait();
+    });
+    ready.wait();
+    const auto below = waiter.wait_for(std::chrono::milliseconds(50));
     rows.push_back(23);
-    const auto status = waiter.wait_for(std::chrono::seconds(10));
+    const auto at_threshold = waiter.wait_for(std::chrono::seconds(10));
     rows.kill_all();
     waiter.get();
-    REQUIRE(status == std::future_status::ready);
+    CHECK(below == std::future_status::timeout);
+    CHECK(at_threshold == std::future_status::ready);
     CHECK(rows.size() == 3);
 }
 #endif
