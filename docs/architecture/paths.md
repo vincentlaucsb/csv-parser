@@ -278,6 +278,25 @@ unread part of the detached batch in the ordinary FIFO. Application and
 reader errors are sticky. Callback exceptions propagate after marking the
 reader failed. Reentrant consumption is unsupported.
 
+## Checked writing
+
+```mermaid
+flowchart LR
+  F[try_write_frame] --> H[Write header and check stream]
+  H --> B[Batch loop]
+  R[try_write_rows in C++20] --> B
+  B -->|checked row| I[Validate proxy and read width]
+  S[try_write_row with checked fields] --> I
+  B -->|other rows| O[Ordinary row writer]
+  I --> T[try_field by index]
+  T -->|success| E[Escape while field is alive]
+  E -->|more fields| T
+  T -->|error| X[Discard current row and return error]
+  I -->|zero fields| D[End record]
+  E -->|last field| D
+  click T "../../include/internal/csv_writer.hpp"
+```
+
 ## Optimization coverage
 
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
@@ -292,7 +311,8 @@ reader failed. Reentrant consumption is unsupported.
 | Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
 | Dense native record | Typed fields | Bypassed on success | Local or window barrier |
 | Bound scanner fallback | Field readers | Unbounded scans only | Local or window barrier |
-| Writer | Escaped bytes | None | Caller |
+| Checked rows and frames | Escaped bytes from indexed fields | None | Caller |
+| Ordinary writer | Escaped bytes | None | Caller |
 
 [Serialization](../../include/internal/csv_writer.hpp) buffers a range
 until record-boundary drains or the final flush. DataFrame output visits

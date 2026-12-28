@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "basic_csv_parser_simd.hpp"
-#include "checked_field_range.hpp"
 #include "reflection/visitation.hpp"
 #include "csv_exceptions.hpp"
 #include "data_frame/fwd.hpp"
@@ -663,13 +662,7 @@ namespace internals {
                 || internals::has_checked_csv_fields<std::ranges::range_reference_t<Rows>>::value)
         bool try_write_rows(Rows&& rows, CSVError& error) {
             return this->checked_operation(error, [this, &rows, &error]() {
-                for (auto&& row : rows) {
-                    if (!this->append_checked_row(row, error, 0)) return false;
-                    this->flush_batch_if_needed();
-                    if (!this->check_write_status(error)) return false;
-                }
-                this->finish_write_call();
-                return true;
+                return this->write_checked_rows(rows, error);
             });
         }
 #endif
@@ -808,7 +801,12 @@ namespace internals {
             end_record();
             flush_batch_if_needed();
             if (!this->check_write_status(error)) return false;
-            for (const auto& row : frame) {
+            return write_checked_rows(frame, error);
+        }
+
+        template<typename Rows>
+        bool write_checked_rows(Rows& rows, CSVError& error) {
+            for (auto&& row : rows) {
                 if (!this->append_checked_row(row, error, 0)) return false;
                 flush_batch_if_needed();
                 if (!this->check_write_status(error)) return false;
@@ -832,16 +830,38 @@ namespace internals {
         }
 
         template<typename Row>
+        static auto record_valid(const Row& row, int) -> decltype(row.is_valid(), bool()) {
+            return row.is_valid();
+        }
+
+        template<typename Row>
+        static bool record_valid(const Row&, long) { return true; }
+
+        template<typename Row>
         auto append_checked_row(Row&& row, CSVError& error, int)
             -> decltype(row.try_field(size_t{0}, error).get_sv(), bool()) {
-            const size_t row_start = batch_buffer_.size();
-            append_range_fields(internals::checked_field_range(row, error));
-            if (error) {
-                // No bytes from this row have been sent yet. Discard its
-                // incomplete buffered record while retaining earlier rows.
-                batch_buffer_.resize(row_start);
-                return false;
+            // Validate even zero-width proxies before asking for their size.
+            if (!record_valid(row, 0)) {
+                return internals::fail_static(error, CSVErrorCode::InvalidProxy,
+                    "CSV row or column proxy is invalid.");
             }
+
+            const size_t row_start = batch_buffer_.size();
+            const size_t width = row.size();
+            for (size_t i = 0; i < width; ++i) {
+                // An edited cell can own the text borrowed by get_sv(). Keep
+                // the cell alive and consume the result in the same expression.
+                const auto& field = row.try_field(i, error);
+                if (error) {
+                    // A failed field may be unreadable. No bytes from this row
+                    // have been sent yet, so retain only earlier records.
+                    batch_buffer_.resize(row_start);
+                    return false;
+                }
+                if (i) batch_buffer_.push_back(Delim);
+                write_escaped_field(field.get_sv());
+            }
+            if (width == 1) quote_lone_empty_field(row_start);
             end_record();
             return true;
         }
@@ -1008,13 +1028,6 @@ namespace internals {
 
         void write_field(const std::string& value) {
             write_escaped_field(csv::string_view(value.data(), value.size()));
-        }
-
-        // Preserve the owning checked field through serialization. This also
-        // avoids instantiating the string-conversion fallback in C++11/14.
-        template<typename Field>
-        void write_field(const internals::CheckedFieldValue<Field>& in) {
-            in.with_view([this](csv::string_view value) { write_escaped_field(value); });
         }
 
         template<
