@@ -239,6 +239,25 @@ static inline void set_decimal_places(int precision) {
 }
 
 namespace internals {
+    // Always close an owned output even if flushing failed. In that
+    // case preserve the first error and discard any secondary failure.
+    template<class Close>
+    inline bool close_owned_output(bool flushed, CSVError& error, Close&& close) {
+        bool closed;
+        CSV_TRY {
+            closed = std::forward<Close>(close)();
+        }
+        CSV_CATCH((const std::ios_base::failure& failure), {
+            if (flushed) fail(error, CSVErrorCode::WriteFailed, failure.what());
+            return false;
+        })
+        if (!flushed) return false;
+        if (!closed) {
+            return fail_static(error, CSVErrorCode::WriteFailed, "Failed to close CSV output.");
+        }
+        return true;
+    }
+
     template<typename T, typename = void>
     struct has_checked_csv_fields : std::false_type {};
 
@@ -676,18 +695,10 @@ namespace internals {
             // Detach before closing so neither close errors nor a failed flush can
             // trigger a second write from the writer's destructor.
             out = nullptr;
-            CSV_TRY {
+            return internals::close_owned_output(flushed, error, [this] {
                 owned_out->close();
-            }
-            CSV_CATCH((const std::ios_base::failure& failure), {
-                if (flushed) internals::fail(error, CSVErrorCode::WriteFailed, failure.what());
-                return false;
-            })
-            if (!flushed) return false;
-            if (owned_out->fail()) {
-                return internals::fail_static(error, CSVErrorCode::WriteFailed, "Failed to close CSV output.");
-            }
-            return true;
+                return !owned_out->fail();
+            });
         }
 
     private:

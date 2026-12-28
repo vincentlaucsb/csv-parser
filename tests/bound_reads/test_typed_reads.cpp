@@ -5,6 +5,8 @@
 #include <deque>
 #include <limits>
 #include <memory>
+#include <new>
+#include <stdexcept>
 
 using namespace csv;
 using namespace csv_test::bound_reads;
@@ -1016,6 +1018,27 @@ TEST_CASE("Rejected bindings leave the first record available", "[typed_reads][e
         CHECK(valid.quantity == 23);
     });
 }
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("An initial vector capacity hint is best effort", "[typed_vector]") {
+    size_t requested = 1;
+    auto reserve = [&](size_t capacity) { requested = capacity; };
+    internals::reserve_initial_records(0, 4, reserve);
+    internals::reserve_initial_records(5, 4, reserve);
+    CHECK(requested == 1);
+    internals::reserve_initial_records(4, 4, reserve);
+    CHECK(requested == 4);
+
+    REQUIRE_NOTHROW(internals::reserve_initial_records(2, 4, [&](size_t capacity) {
+        requested = capacity;
+        throw std::bad_alloc();
+    }));
+    CHECK(requested == 2);
+    REQUIRE_THROWS_AS(internals::reserve_initial_records(1, 4, [](size_t) {
+        throw std::logic_error("unexpected failure");
+    }), std::logic_error);
+}
+#endif
 
 TEST_CASE("Vector capacity uses complete data records from the winning delimiter", "[typed_vector]") {
     using namespace csv::internals::parser;

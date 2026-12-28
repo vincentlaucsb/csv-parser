@@ -862,6 +862,60 @@ TEST_CASE("Move assignment preserves buffered rows on their original streams", "
     }
 }
 
+TEST_CASE("Moving an open writer transfers its buffered output", "[explicit_errors][writer]") {
+    FileGuard file("tests/data/fake_data/move_open_writer.csv");
+    CSVError error;
+    auto writer = CSVWriter<std::ofstream>::try_open(file.filename, error);
+    REQUIRE(writer);
+    writer->set_auto_flush(false);
+    REQUIRE(writer->try_write_row(error, "buffered", 17));
+    CSVWriter<std::ofstream> moved(std::move(*writer));
+    require_closed_writer(*writer);
+    REQUIRE(moved.try_close(error));
+    require_closed_writer(moved);
+
+    std::ifstream input(file.filename);
+    std::string row;
+    REQUIRE(std::getline(input, row));
+    CHECK(row == "buffered,17");
+    CHECK_FALSE(std::getline(input, row));
+}
+
+TEST_CASE("Closing an owned output preserves the first failure", "[explicit_errors][writer]") {
+    const bool flushed = GENERATE(false, true);
+    CSVError error;
+    if (!flushed) error = CSVError(CSVErrorCode::WriteFailed, "flush failed");
+    size_t calls = 0;
+    SECTION("Close returns a status") {
+        const bool closed = GENERATE(false, true);
+        const bool success = internals::close_owned_output(flushed, error, [&] {
+            ++calls;
+            return closed;
+        });
+        CHECK(success == (flushed && closed));
+        if (success) CHECK_FALSE(error);
+        if (flushed && !closed) {
+            CHECK(error.code == CSVErrorCode::WriteFailed);
+            CHECK(error.context == "Failed to close CSV output.");
+        }
+    }
+#if CSV_EXCEPTIONS_ENABLED
+    SECTION("Close throws a stream error") {
+        const std::ios_base::failure failure("close failed");
+        CHECK_FALSE(internals::close_owned_output(flushed, error, [&]() -> bool {
+            ++calls;
+            throw failure;
+        }));
+        if (flushed) {
+            CHECK(error.code == CSVErrorCode::WriteFailed);
+            CHECK(error.context == failure.what());
+        }
+    }
+#endif
+    CHECK(calls == 1);
+    if (!flushed) CHECK(error.context == "flush failed");
+}
+
 TEST_CASE("Moving a closed writer does not reopen its output", "[explicit_errors][writer]") {
     FileGuard first("tests/data/fake_data/explicit_errors_closed_first.csv");
     FileGuard second("tests/data/fake_data/explicit_errors_closed_second.csv");

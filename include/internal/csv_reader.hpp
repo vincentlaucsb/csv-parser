@@ -34,6 +34,21 @@
 
 /** The all encompassing namespace */
 namespace csv {
+#if CSV_EXCEPTIONS_ENABLED
+    namespace internals {
+        template<class Reserve>
+        inline void reserve_initial_records(size_t hint, size_t max_size, Reserve&& reserve) {
+            if (!hint || hint > max_size) return;
+            try {
+                std::forward<Reserve>(reserve)(hint);
+            } catch (const std::bad_alloc&) {
+                // A short first sample can overestimate the final allocation.
+                // Let normal vector growth report any actual allocation failure.
+            }
+        }
+    }
+#endif
+
     /** @class CSVReader
      *  @brief Main class for parsing CSVs from files and in-memory sources
      *
@@ -614,14 +629,8 @@ namespace csv {
                 read_scheduler_.join();
                 const size_t hint = parser->record_capacity_hint(
                     sizeof(Record), !std::is_same<Record, CSVRow>::value);
-                if (hint && hint <= out.max_size()) {
-                    try {
-                        out.reserve(hint);
-                    } catch (const std::bad_alloc&) {
-                        // A short first sample can overestimate the final allocation.
-                        // Let normal vector growth report any actual allocation failure.
-                    }
-                }
+                internals::reserve_initial_records(hint, out.max_size(),
+                    [&out](size_t capacity) { out.reserve(capacity); });
             }
             // A result too large for the vector must fail instead of returning a prefix.
             read_chunk(out, (std::numeric_limits<size_t>::max)());
