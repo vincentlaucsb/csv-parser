@@ -159,16 +159,21 @@ TEST_CASE("Quoted start odds have known roots for balanced scans", "[speculative
 TEST_CASE("The odds model handles a missing quadratic or constant term", "[speculative][probability]") {
     // Supply independent fractions directly. The scanner ordinarily
     // samples complementary fractions from a single quote-parity pass.
+    struct Sample {
+        size_t outside_unquoted;
+        size_t inside_unquoted;
+        long double expected;
+    };
+    const auto sample = GENERATE(
+        Sample{3, 0, 0.5L}, // x / 4 - 1 / 8 = 0
+        Sample{4, 4, 0.L}   // x^2 + x = 0
+    );
     PrefixScanResult outside, inside;
     outside.total_states = inside.total_states = 4;
-    outside.unquoted_states = 3;
+    outside.unquoted_states = sample.outside_unquoted;
+    inside.unquoted_states = sample.inside_unquoted;
     inside.log_other_start_valid_probability = std::log(0.5L);
-    // The equation reduces to x / 4 - 1 / 8 = 0.
-    CHECK(std::fabs(quoted_odds_from_probability_model(outside, inside) - 0.5L) < 1e-12L);
-
-    outside.unquoted_states = inside.unquoted_states = 4;
-    // The roots are now -1 and 0.
-    CHECK(quoted_odds_from_probability_model(outside, inside) == 0);
+    CHECK(std::fabs(quoted_odds_from_probability_model(outside, inside) - sample.expected) < 1e-12L);
 }
 
 TEST_CASE("The log likelihood cutoffs are strict", "[speculative][probability]") {
