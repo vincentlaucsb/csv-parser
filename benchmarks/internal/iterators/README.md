@@ -55,7 +55,52 @@ digest comparisons take place after timing.
   a one-byte minimum. The executable checks that only parallel reads
   processed speculative chunks. Indexed controls use `row[i]`.
 
-## Results
+## After the #401 merge
+
+The [12-pair comparison](after401.csv) uses master `9a6cb2df` and
+`79b8eac8`, including the short-row recovery fix and inherited cell
+reads. Reproduce it with `--pairs 12`. The machine, build flags and input
+match the earlier experiment below. All 26 cases matched checksums.
+Each row gives median elapsed times and the median within-pair change
+in throughput. Pair zero is excluded.
+
+| Case | Master ms | Branch ms | Change | Master first | Branch first |
+|---|---:|---:|---:|---:|---:|
+| indexed | 93.81 | 94.24 | -2.3% | -2.2% | -2.8% |
+| forward | 138.33 | 104.35 | +31.1% | +33.5% | +30.4% |
+| subscript | 157.37 | 95.19 | +64.5% | +66.6% | +61.5% |
+| strings | 216.48 | 97.29 | +121.8% | +121.8% | +117.4% |
+| reverse | 190.98 | 129.87 | +45.9% | +44.0% | +45.9% |
+| standard_reverse | 174.61 | 134.32 | +28.6% | +29.2% | +24.9% |
+| clean_views | 48.96 | 47.00 | +0.5% | +6.4% | -0.3% |
+| clean_cells | 53.59 | 46.31 | +14.6% | +19.4% | +12.8% |
+| clean_postfix | 76.33 | 45.91 | +67.5% | +76.3% | +56.4% |
+| sparse_views | 52.57 | 47.07 | +9.5% | +9.5% | +11.2% |
+| sparse_cells | 56.14 | 47.02 | +18.7% | +20.9% | +8.4% |
+| sparse_postfix | 69.77 | 47.37 | +51.3% | +60.2% | +37.3% |
+| mapped_views | 53.21 | 48.51 | +7.0% | +5.2% | +7.7% |
+| mapped_cells | 56.90 | 47.27 | +17.7% | +14.1% | +24.3% |
+| mapped_postfix | 81.77 | 47.88 | +66.1% | +74.3% | +64.8% |
+| edited_views | 94.15 | 88.87 | +7.4% | +10.2% | +7.2% |
+| edited_cells | 125.10 | 89.87 | +36.2% | +36.2% | +36.2% |
+| edited_postfix | 158.45 | 93.33 | +68.8% | +77.4% | +68.5% |
+| fields_mmap_1 | 207.79 | 181.51 | +12.2% | +14.2% | +12.0% |
+| indexed_mmap_1 | 168.40 | 166.46 | +0.6% | +0.6% | +0.4% |
+| fields_mmap_4 | 185.48 | 151.83 | +25.6% | +26.9% | +24.1% |
+| indexed_mmap_4 | 144.21 | 138.19 | +3.5% | +3.8% | +2.8% |
+| fields_stream_1 | 221.31 | 184.46 | +17.8% | +20.6% | +15.5% |
+| indexed_stream_1 | 172.75 | 167.78 | +4.2% | +1.1% | +6.9% |
+| fields_stream_4 | 203.31 | 168.78 | +19.9% | +20.9% | +19.0% |
+| indexed_stream_4 | 153.31 | 154.21 | -1.6% | +0.1% | -1.9% |
+
+All four end-to-end field scans improved in both run orders. The retained
+indexed control was 2.3% slower. The parallel indexed stream control was
+1.6% slower overall and changed sign with run order. Both controls were
+slightly faster in the earlier series. Treat these small differences as
+inconclusive. The field iterator and column postfix improvements held
+across series.
+
+## Earlier measurements before #401
 
 The [first 16 pairs](samples.csv) and [eight-pair repeat](repeat.csv) compare `a0dd43e6` on master with `8e9e5ae9`
 on a Core i5-12400 running Windows 11 Home build 26300. Both used MSVC
