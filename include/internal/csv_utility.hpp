@@ -147,8 +147,9 @@ namespace csv {
      *  This consumes rows from `reader` using the chunked ETL path and returns
      *  one inferred `DataType` per column name.
      *
-     *  Numeric columns use the widest numeric type found, so integers mixed with
-     *  decimals give `CSV_DOUBLE`. Columns mixing other types are `CSV_STRING`.
+     *  Numeric columns use the widest numeric type found, except that mixing
+     *  `CSV_BIGINT` with `CSV_DOUBLE` gives `CSV_STRING` to preserve large integers.
+     *  Columns mixing unrelated types also give `CSV_STRING`.
      *  Empty fields are ignored, and a column without values is `CSV_NULL`.
      */
     std::unordered_map<std::string, DataType> try_csv_data_types(CSVReader& reader, CSVError& error);

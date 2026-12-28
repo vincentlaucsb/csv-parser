@@ -16,7 +16,9 @@ namespace csv {
                 if (entry.second == 0 || type == DataType::CSV_NULL || type == result) continue;
 
                 if (result == DataType::CSV_NULL) result = type;
-                // Numeric types are declared from narrowest to widest.
+                // CSV_BIGINT fields cannot be read as doubles.
+                else if ((result == DataType::CSV_BIGINT && type == DataType::CSV_DOUBLE)
+                    || (result == DataType::CSV_DOUBLE && type == DataType::CSV_BIGINT)) return DataType::CSV_STRING;
                 else if (is_number(result) && is_number(type)) result = (std::max)(result, type);
                 else return DataType::CSV_STRING;
             }

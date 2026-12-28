@@ -771,13 +771,13 @@ TEST_CASE("Type inference returns a type that holds every value in a mixed colum
         DataType expected;
     };
     const std::vector<TypeCase> cases = {
-        // Integers widen, and become floating point beside a decimal
+        // Ordinary integers widen to floating point beside a decimal
         { "3", "70000", DataType::CSV_INT32 },
         { "3", "2.5", DataType::CSV_DOUBLE },
         { "9223372036854775807", "2.5", DataType::CSV_DOUBLE },
         { "3", "9223372036854775808", DataType::CSV_BIGINT },
         { "9223372036854775808", "9223372036854775809", DataType::CSV_BIGINT },
-        { "9223372036854775808", "2.5", DataType::CSV_DOUBLE },
+        { "9223372036854775809", "2.5", DataType::CSV_STRING },
         // Only text holds values of unrelated types
         { "true", "3", DataType::CSV_STRING },
         { "true", "2.5", DataType::CSV_STRING },
@@ -805,6 +805,40 @@ TEST_CASE("Type inference returns a type that holds every value in a mixed colum
         REQUIRE_FALSE(error);
         CHECK(types["forward"] == item.expected);
         CHECK(types["reverse"] == item.expected);
+    }
+}
+
+TEST_CASE("Type inference preserves big integers mixed with decimals across batches", "[data_frame][etl][csv_data_types]") {
+    // The odd ID cannot be read as a double. Put the conflicting values in separate batches.
+    static csv_test::GeneratedFile fixture("tests/data/fake_data/mixed_bigint_decimal.csv");
+    const auto& filename = fixture.path([](std::ostream& out) {
+        out << "bigint_first,decimal_first,id,price\n"
+            << "9223372036854775809,2.5,3,4\n";
+        for (size_t i = 1; i < large_row_count; ++i) out << "1,2,3,4\n";
+        out << "1.5,9223372036854775809,9223372036854775809,4.5\n";
+    });
+
+    CSVError error;
+    const auto validate = [&](CSVReader& reader) {
+        auto types = try_csv_data_types(reader, error);
+        REQUIRE_FALSE(error);
+        CHECK(types.at("bigint_first") == DataType::CSV_STRING);
+        CHECK(types.at("decimal_first") == DataType::CSV_STRING);
+        CHECK(types.at("id") == DataType::CSV_BIGINT);
+        CHECK(types.at("price") == DataType::CSV_DOUBLE);
+    };
+#ifndef __EMSCRIPTEN__
+    SECTION("Memory-mapped file") {
+        auto reader = CSVReader::try_open(filename, error);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+#endif
+    SECTION("Stream") {
+        std::ifstream input(filename, std::ios::binary);
+        auto reader = CSVReader::try_open(input, error);
+        REQUIRE(reader);
+        validate(*reader);
     }
 }
 
