@@ -675,6 +675,11 @@ TEST_CASE("Bound scalar conversion failures preserve CSVField errors and committ
         check_bound_conversion_failure("1970-01-02T00:00:00Z", "123", std::chrono::seconds(86400),
             CSVConversionError::NotANumber);
     }
+    SECTION("Quoted time point followed by an invalid timestamp") {
+        using TimePoint = std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds>;
+        check_bound_conversion_failure("\"1970-01-02T00:00:00Z\"", "not-a-date",
+            TimePoint(std::chrono::seconds(86400)), CSVConversionError::NotANumber);
+    }
 }
 
 TEST_CASE("Lookahead counts filtered records in bound conversion errors", "[bound_reads][has_next_row]") {

@@ -1213,6 +1213,13 @@ TEST_CASE("Moved-from formats are validated before resolved delimiter access", "
     // header must not let that state bypass validation and reach unchecked access.
     const bool empty_candidates = format.get_possible_delims().empty();
     CSVError error;
+    if (empty_candidates) {
+        char delimiter = '?';
+        REQUIRE_FALSE(format.try_get_delim(delimiter, error));
+        CHECK(error.code == CSVErrorCode::InvalidFormat);
+        CHECK(error.context == "At least one delimiter is required.");
+        CHECK(delimiter == '?');
+    }
     const auto validate = [&](const std::unique_ptr<CSVReader>& reader) {
         if (empty_candidates) {
             REQUIRE_FALSE(reader);

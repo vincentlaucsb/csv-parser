@@ -358,7 +358,13 @@ TEST_CASE("Typed readers preserve unread records after speculative repair",
 
         // Move again just before reading the repaired record.
         for (int i = past_preview; i < spanning_row; ++i) check_typed_row(initial, i);
+        CSVReader& alias = initial;
+        initial = std::move(alias);
+        CHECK(initial.n_rows() == static_cast<size_t>(spanning_row));
         CSVReader moved(std::move(initial));
+        CHECK(initial.speculative_diagnostics().chunks == 0);
+        CHECK(initial.parse_worker_count() == 1);
+        CHECK(moved.parse_worker_count() == 4);
         CHECK(moved.speculative_diagnostics().chunks == first_chunks);
 
         for (int i = spanning_row; i <= last_typed; ++i) check_typed_row(moved, i);

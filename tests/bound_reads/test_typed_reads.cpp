@@ -309,7 +309,6 @@ TEST_CASE("try_read_record constructs immutable records from rows", "[typed_read
 }
 #endif
 
-#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("read_chunk builds a batch of factory records", "[typed_reads][factory]") {
     std::vector<FactoryTrade> trades;
     for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
@@ -330,9 +329,15 @@ TEST_CASE("An assignable factory record supports in-place read_row", "[typed_rea
         REQUIRE_FALSE(error);
         CHECK(trade.symbol == "explicit \"first\" symbol");
         CHECK(trade.quantity == 12);
+        REQUIRE(reader.try_read_row(trade, error));
+        CHECK_FALSE(reader.try_read_row(trade, error));
+        CHECK_FALSE(error);
+        CHECK(trade.symbol == "explicit second symbol");
+        CHECK(trade.quantity == 30);
     });
 }
 
+#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("csv::deserialize builds a vector in one call", "[typed_reads][deserialize]") {
     //! [Deserialize example]
     const char input[] = "ticker,quantity\nGLD,12\nSLV,30\n";
@@ -991,6 +996,43 @@ TEST_CASE("Typed chunks preserve the accepted prefix and the first error",
             CHECK(error.code == CSVErrorCode::ConversionFailed);
             CHECK(error.message().find("Record 2, column 2") != std::string::npos);
             CHECK(rows.empty());
+            CHECK(reader.n_rows() == 1);
+        });
+}
+
+TEST_CASE("Factory batches distinguish invalid requests from terminal width errors",
+    "[typed_reads][factory][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    for_bound_sources("ticker,quantity\nGLD,12\nSLV\nOIL,30\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            std::vector<FactoryTrade> trades{{"stale", -1}};
+            CHECK_FALSE(reader.try_read_chunk(trades, 0, error));
+            CHECK(error.code == CSVErrorCode::InvalidArgument);
+            CHECK(trades.empty());
+            CHECK(reader.n_rows() == 0);
+
+            REQUIRE(reader.try_read_chunk(trades, 1, error));
+            REQUIRE_FALSE(error);
+            REQUIRE(trades.size() == 1);
+            CHECK(trades.front().symbol == "GLD");
+            CHECK(trades.front().quantity == 12);
+#if CSV_EXCEPTIONS_ENABLED
+            CHECK_FALSE(reader.read_chunk(trades, 0));
+            CHECK(trades.empty());
+#endif
+            CHECK_FALSE(reader.try_read_chunk(trades, 2, error));
+            REQUIRE(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(error.message() == "Line too short SLV");
+            CHECK(trades.empty());
+
+            error.clear();
+            CHECK_FALSE(reader.try_read_chunk(trades, 1, error));
+            CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(trades.empty());
+#if CSV_EXCEPTIONS_ENABLED
+            CHECK_THROWS_WITH(reader.read_chunk(trades, 1), error.message());
+#endif
             CHECK(reader.n_rows() == 1);
         });
 }

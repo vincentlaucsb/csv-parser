@@ -555,6 +555,14 @@ TEST_CASE("Const CSVField reads preserve lazy conversion semantics", "[const_csv
         REQUIRE(text.try_get(view));
         REQUIRE(view == "hello");
     }
+    SECTION("Fields without a numeric value do not compare equal to zero") {
+        const CSVField oversized("9223372036854775808");
+        REQUIRE(oversized.type() == DataType::CSV_BIGINT);
+        CHECK_FALSE(oversized == 0);
+        CHECK_FALSE(CSVField("") == 0);
+        CHECK_FALSE(CSVField("text") == 0);
+        CHECK_FALSE(CSVField("1970-01-01T00:00:00Z") == 0);
+    }
     SECTION("Conversion failures preserve outputs and interpretation") {
         const CSVField fractional("1.5");
         int integer = 99;
@@ -594,6 +602,33 @@ TEST_CASE("Const CSVField reads preserve lazy conversion semantics", "[const_csv
         REQUIRE(hex.try_parse_hex(value));
         REQUIRE(value == 255);
         REQUIRE(hex.is_str());
+    }
+    SECTION("Rejected timestamps preserve each destination") {
+        const CSVField negative("-1");
+        unsigned long long wide = 17;
+        std::chrono::seconds duration(23);
+        std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds> point(
+            std::chrono::seconds(31));
+        // Select the template even when uint64_t aliases unsigned long long.
+        CHECK_FALSE(negative.try_parse_timestamp<unsigned long long>(wide));
+        CHECK(wide == 17);
+        CHECK_FALSE(negative.try_parse_timestamp(duration));
+        CHECK(duration.count() == 23);
+        CHECK_FALSE(negative.try_parse_timestamp(point));
+        CHECK(point.time_since_epoch().count() == 31);
+    }
+    SECTION("Decimal parsing preserves null and boolean classifications") {
+        CSVField empty("");
+        CSVField boolean("true");
+        long double value = 9.5L;
+        CHECK_FALSE(empty.try_parse_decimal(value));
+        CHECK(value == 9.5L);
+        CHECK(empty.is_null());
+        CHECK_FALSE(empty.try_parse_decimal(value, ','));
+        CHECK(value == 9.5L);
+        CHECK_FALSE(boolean.try_parse_decimal(value));
+        CHECK(value == 9.5L);
+        CHECK(boolean.is_bool());
     }
     SECTION("A mismatched decimal separator clears the previous numeric interpretation") {
         CSVField decimal("1.25");
