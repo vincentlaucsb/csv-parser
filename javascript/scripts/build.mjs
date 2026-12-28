@@ -36,7 +36,7 @@ if (process.argv[2] === '--decode-benchmark') {
         '-DCLASSIFY_SCALAR_FLOAT_BACKEND_HEADER="fast_float/csv_fast_float_backend.hpp"',
         '-DCSV_ENABLE_THREADS=0', '-DCSV_NO_SIMD', '-DNDEBUG', '-fno-exceptions',
         '--no-entry', '-lembind', '-sALLOW_MEMORY_GROWTH', '-sMODULARIZE', '-sEXPORT_ES6',
-        '-sENVIRONMENT=web,worker', '-sSINGLE_FILE', '-sEXPORTED_RUNTIME_METHODS=FS',
+        '-sENVIRONMENT=web,worker', '-sSINGLE_FILE', '-sEXPORTED_RUNTIME_METHODS=FS', '-sASYNCIFY',
         '-o', 'dist/editor_wasm.mjs',
     ], { stdio: 'inherit' });
 }

@@ -8,6 +8,63 @@ test('the original factory is an alias of openDocument', () => {
 
 const decode = bytes => new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes);
 
+test('polling a save yields without allowing calls into suspended WASM', async () => {
+    const text = 'id,note\r\n' + '007,"hello,\n東京"\r\n'.repeat(500000) + '8,last';
+    const input = new TextEncoder().encode(text);
+    const doc = await openDocument(input);
+    try {
+        assert.equal(doc.indexedBytes, 0);
+        assert.equal(doc.sourceBytes, input.length);
+        doc.advance(1);
+        const start = doc.indexedBytes;
+        assert.ok(start > 0 && start < input.length);
+        assert.equal(doc.availableRows, 1);
+        const preparing = doc.prepareSaveAsync();
+        assert.deepEqual(doc.saveProgress, {
+            phase: 'indexing', unit: 'bytes', completed: start, total: input.length,
+        });
+        assert.throws(() => doc.prepareSave(), /in progress/);
+        assert.throws(() => doc.setCell(0, 0, 'wrong'), /in progress/);
+        await assert.rejects(doc.prepareSaveAsync(), /in progress/);
+        const sparse = await preparing;
+        assert.equal(doc.saveProgress, undefined);
+        assert.deepEqual(sparse.bytes, input);
+        assert.equal(sparse.finish(true), true);
+        assert.equal(doc.indexedBytes, input.length);
+        doc.insertColumn(1, 'state', 'pending');
+        const polls = [];
+        const timer = setInterval(() => {
+            if (doc.saveProgress) polls.push(doc.saveProgress);
+        }, 1);
+        let saved;
+        try {
+            saved = await doc.prepareSaveAsync();
+        } finally { clearInterval(timer); }
+        const writes = polls.filter(p => p.phase === 'writing');
+        assert.ok(writes.some(p => p.completed > 0 && p.completed < p.total));
+        assert.ok(writes.every((p, i) => p.unit === 'rows' && p.total === 500001 &&
+            (!i || p.completed >= writes[i - 1].completed)));
+        assert.ok(polls.some(p => p.phase === 'reindexing' && p.unit === 'bytes' && p.total === saved.bytes.length));
+        assert.equal(doc.saveProgress, undefined);
+        doc.setCell(0, 0, 'newer');
+        assert.equal(saved.finish(true), false);
+        assert.equal(doc.sourceBytes, input.length);
+        assert.deepEqual(doc.readRows(0, 1), [['newer', 'pending', 'hello,\n東京']]);
+    } finally { doc.dispose(); }
+});
+
+test('empty, discarded and disposed asynchronous saves leave no active progress', async () => {
+    const doc = await openDocument('a,b\n');
+    const save = await doc.prepareSaveAsync();
+    assert.equal(decode(save.bytes), 'a,b\n');
+    assert.equal(save.finish(false), false);
+    assert.equal(doc.saveProgress, undefined);
+    const closing = doc.prepareSaveAsync();
+    doc.dispose();
+    await assert.rejects(closing, /closed/);
+    assert.equal(doc.saveProgress, undefined);
+});
+
 test('reads the requested prefix and preserves clean source bytes', async () => {
     const source = '\ufeffid,note\r\n' + '0007,"line 1\nline 2,字"\r\n'.repeat(5000) + '9,tail,more';
     const frame = await openDocument(new TextEncoder().encode(source));

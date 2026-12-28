@@ -14,10 +14,21 @@ export interface PreparedSave {
     finish(success: boolean): boolean;
 }
 
+/** Counts apply to the current phase only. */
+export interface SaveProgress {
+    readonly phase: 'indexing' | 'writing' | 'reindexing';
+    readonly unit: 'bytes' | 'rows';
+    readonly completed: number;
+    readonly total: number;
+}
+
 export interface Document {
     /** Names discovered so far. Read again after advancing the index. */
     readonly columns: string[];
     readonly availableRows: number;
+    /** Byte counts for the current source, independent of pending edits. */
+    readonly indexedBytes: number;
+    readonly sourceBytes: number;
     readonly complete: boolean;
     advance(count: number): void;
     /** Complete indexing and return the exact count. */
@@ -32,6 +43,10 @@ export interface Document {
     renameColumn(index: number, name: string): void;
     deleteColumn(index: number): void;
     prepareSave(): PreparedSave;
+    /** Yield between batches so a host can poll saveProgress. */
+    prepareSaveAsync(): Promise<PreparedSave>;
+    /** Latest snapshot during asynchronous preparation, otherwise undefined. */
+    readonly saveProgress: SaveProgress | undefined;
     toUint8Array(): Uint8Array<ArrayBuffer>;
     dispose(): void;
 }
@@ -54,8 +69,10 @@ function text(s: string) {
 function session(module: EditorModule): Document {
     let active: EditorModule | undefined = module;
     let pending: object | undefined;
+    let progress: SaveProgress | undefined;
     function live() {
         if (!active) throw new Error('DataFrame is closed');
+        if (active.saveCheckpoint) throw new Error('Save preparation in progress');
         return active;
     }
     function discard() {
@@ -66,10 +83,7 @@ function session(module: EditorModule): Document {
         check(error);
         discard();
     }
-    function prepareSave(): PreparedSave {
-        discard();
-        const wasm = live();
-        check(wasm.prepare());
+    function snapshot(wasm: EditorModule): PreparedSave {
         const token = pending = {};
         try {
             return {
@@ -89,6 +103,8 @@ function session(module: EditorModule): Document {
 
     return {
         get availableRows() { return live().availableRows(); },
+        get indexedBytes() { return live().indexedBytes(); },
+        get sourceBytes() { return live().sourceBytes(); },
         get complete() { return live().complete(); },
         get columns() { return live().columns(); },
         advance(count) { check(live().advance(index(count))); },
@@ -116,7 +132,36 @@ function session(module: EditorModule): Document {
         },
         renameColumn(column, name) { edited(live().renameColumn(index(column), text(name))); },
         deleteColumn(column) { edited(live().deleteColumn(index(column))); },
-        prepareSave,
+        prepareSave() {
+            discard();
+            const wasm = live();
+            check(wasm.prepare(false));
+            return snapshot(wasm);
+        },
+        get saveProgress() { return progress; },
+        async prepareSaveAsync() {
+            discard();
+            const wasm = live();
+            const phases = ['indexing', 'writing', 'reindexing'] as const;
+            let lastYield = 0;
+            wasm.saveCheckpoint = (stage, completed, total) => {
+                if (!active) return false;
+                const phase = phases[stage];
+                const now = performance.now();
+                if (progress?.phase === phase && now - lastYield < 16) return false;
+                lastYield = now;
+                progress = Object.freeze({ phase, completed, total, unit: phase === 'writing' ? 'rows' : 'bytes' });
+                return true;
+            };
+            try {
+                check(await wasm.prepare(true));
+            } finally {
+                wasm.saveCheckpoint = undefined;
+                progress = undefined;
+                if (!active) wasm.closeFrame();
+            }
+            return snapshot(live());
+        },
         toUint8Array() {
             const wasm = live();
             check(wasm.serialize());
@@ -125,7 +170,8 @@ function session(module: EditorModule): Document {
         },
         dispose() {
             pending = undefined;
-            active?.closeFrame();
+            // A suspended save owns the WASM stack until preparation returns.
+            if (active && !active.saveCheckpoint) active.closeFrame();
             active = undefined;
         },
     };

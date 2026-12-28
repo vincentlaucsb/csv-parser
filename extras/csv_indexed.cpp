@@ -20,6 +20,7 @@
 namespace csv {
     namespace {
         constexpr size_t page_records = 500;
+        constexpr size_t progress_records = 4096;
         constexpr size_t page_bytes = 1024 * 1024;
         constexpr size_t inserted_tag = size_t(1) << (std::numeric_limits<size_t>::digits - 1);
 
@@ -465,7 +466,8 @@ namespace csv {
 
         bool encode(const CSVRow& row, const Edit* edit, std::string& bytes,
             bool at_file_start, CSVError& error) const;
-        bool emit(const std::string& destination, State* rebased, CSVError& error) const;
+        bool emit(const std::string& destination, State* rebased, CSVError& error,
+            const SaveObserver& progress = {}) const;
     };
 
     IndexedCSV::IndexedCSV() : state_(new State) {}
@@ -569,6 +571,11 @@ namespace csv {
     }
 
     bool IndexedCSV::complete() const noexcept { return !state_->reader; }
+    size_t IndexedCSV::source_bytes() const noexcept { return state_->source_size; }
+    size_t IndexedCSV::indexed_bytes() const noexcept {
+        if (complete()) return source_bytes();
+        return state_->records.empty() ? 0 : state_->records.back().end();
+    }
     size_t IndexedCSV::row_count() const noexcept { return state_->order.size(); }
     const std::vector<std::string>& IndexedCSV::column_names() const noexcept { return state_->names->get_col_names(); }
     size_t IndexedCSV::column_count() const noexcept { return state_->width; }
@@ -758,7 +765,7 @@ namespace csv {
     // destination creation. Read a bounded page at a time, with no per-record
     // edits stored for columns that have a default.
     bool internals::indexed::IndexedStorage::write_projected(
-        const std::string& path, CSVError& error) const {
+        const std::string& path, CSVError& error, const SaveObserver& progress) const {
         const auto& state = *editor_->state_;
         if (state.format.get_header() > 0 || !format_.get_col_names().empty()) {
             return fail_static(error, CSVErrorCode::UnsupportedOperation,
@@ -787,6 +794,7 @@ namespace csv {
             const auto header = data_frame::RowStorageBuilder::make_row(labels, names_, error);
             if (error || !write_row(header)) return false;
         }
+        if (progress) progress(SaveStage::Writing, 0, available_rows());
         for (size_t offset = 0; offset < available_rows();) {
             const auto count = (std::min)(page_records, available_rows() - offset);
             const auto page = try_read_rows(offset, count, error);
@@ -795,6 +803,7 @@ namespace csv {
                 if (!write_row(row)) return false;
             }
             offset += count;
+            if (progress) progress(SaveStage::Writing, offset, available_rows());
         }
         const bool terminal = state.records.empty() || state.records.back().end() != state.source_size;
         if (!first && (terminal || encoded.empty()) && !put(state.newline.data(), state.newline.size()))
@@ -802,7 +811,8 @@ namespace csv {
         return std::fclose(output.release()) == 0 || write_failed(error);
     }
 
-    bool IndexedCSV::State::emit(const std::string& destination, State* rebased, CSVError& error) const {
+    bool IndexedCSV::State::emit(const std::string& destination, State* rebased, CSVError& error,
+        const SaveObserver& progress) const {
         auto source = open_source(source_path);
         if (!source) return read_failed(error);
         auto output = create_output(destination);
@@ -885,6 +895,8 @@ namespace csv {
         // A clean run is transferred as one contiguous byte interval. Only
         // its boundary may need adjusting when the original EOF row moves.
         size_t position = 0;
+        size_t reported = 0;
+        if (progress) progress(SaveStage::Writing, 0, order.size());
         bool checked_final_quote = false;
         bool repair_final_quote = false;
         std::string encoded;
@@ -893,6 +905,10 @@ namespace csv {
             const size_t piece_end = id + piece.count;
             auto edit = edits.lower_bound(id);
             while (id < piece_end) {
+                if (progress && position - reported >= progress_records) {
+                    progress(SaveStage::Writing, position, order.size());
+                    reported = position;
+                }
                 const bool source_row = id < inserted_tag;
                 bool rewrite_at_start = false;
                 if (source_row && written == 0 && id != 0) {
@@ -934,7 +950,19 @@ namespace csv {
                         if (!separate(first_byte)) return false;
                     }
                     const size_t start = written;
-                    if (!copy(first.start, needs_separator ? source_end : last.end())) return false;
+                    // Report inside long clean spans without splitting the
+                    // logical run or changing its separator and EOF handling.
+                    size_t cursor = first.start;
+                    if (progress) {
+                        for (size_t n = progress_records; n < count; n += progress_records) {
+                            const size_t next = records[id + n].start;
+                            if (!copy(cursor, next)) return false;
+                            cursor = next;
+                            reported = position + n;
+                            progress(SaveStage::Writing, reported, order.size());
+                        }
+                    }
+                    if (!copy(cursor, needs_separator ? source_end : last.end())) return false;
                     if (needs_separator) {
                         if (source_end != last.end()) {
                             if (!track_separator(last.end(), source_end)) return false;
@@ -988,6 +1016,7 @@ namespace csv {
         }
 
         if (std::fclose(output.release()) != 0) return write_failed(error);
+        if (progress && position) progress(SaveStage::Writing, position, order.size());
         if (rebased) {
             rebased->source_path = destination;
             rebased->source_size = written;
@@ -1006,14 +1035,28 @@ namespace csv {
         return !error && state_->emit(destination, nullptr, error);
     }
 
-    std::unique_ptr<IndexedCSV> IndexedCSV::try_write_and_open(const std::string& destination, CSVError& error) {
-        try_advance((std::numeric_limits<size_t>::max)(), error);
-        if (error) return nullptr;
+    bool IndexedCSV::finish_scan(SaveStage stage, const SaveObserver& progress, CSVError& error) {
+        if (!progress || complete()) {
+            try_advance((std::numeric_limits<size_t>::max)(), error);
+            return !error;
+        }
+        do {
+            progress(stage, indexed_bytes(), source_bytes());
+            try_advance(progress_records, error);
+            if (error) return false;
+        } while (!complete());
+        progress(stage, source_bytes(), source_bytes());
+        return true;
+    }
+
+    std::unique_ptr<IndexedCSV> IndexedCSV::try_write_and_open(const std::string& destination, CSVError& error,
+        const SaveObserver& progress) {
+        if (!finish_scan(SaveStage::Indexing, progress, error)) return nullptr;
         std::unique_ptr<IndexedCSV> result(new IndexedCSV);
         result->state_->names = state_->names;
         result->state_->empty_original = state_->empty_original;
         result->state_->width = result->state_->names->size();
-        if (!state_->emit(destination, result->state_.get(), error)) return nullptr;
+        if (!state_->emit(destination, result->state_.get(), error, progress)) return nullptr;
         return result;
     }
 
@@ -1094,8 +1137,9 @@ namespace csv {
         internals::checked_call([&](CSVError& error) { return try_write(destination, error); });
     }
 
-    std::unique_ptr<IndexedCSV> IndexedCSV::write_and_open(const std::string& destination) {
-        return internals::checked_call([&](CSVError& error) { return try_write_and_open(destination, error); });
+    std::unique_ptr<IndexedCSV> IndexedCSV::write_and_open(const std::string& destination,
+        const SaveObserver& progress) {
+        return internals::checked_call([&](CSVError& error) { return try_write_and_open(destination, error, progress); });
     }
 
 #endif

@@ -885,6 +885,50 @@ TEST_CASE("Indexed frame reads only requested rows and retains evicted fields in
     CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
 }
 
+TEST_CASE("Document progress observes long clean runs without changing the saved bytes") {
+    FileGuard input("tests/data/progress-source.csv");
+    FileGuard saved("tests/data/progress-output.csv");
+    std::string bytes = "id,note\r\n";
+    for (size_t i = 0; i < 500000; ++i)
+        bytes += std::to_string(i) + ",\"two\nlines and a comma,\"\r\n";
+    bytes += "500000,last";
+    write_fixture(input, bytes);
+    csv::CSVError error;
+    auto frame = csv::Document::try_create(input.filename, error);
+    REQUIRE(frame);
+    CHECK(frame->source_bytes() == bytes.size());
+    CHECK(frame->indexed_bytes() == 0);
+    REQUIRE(frame->try_advance(1, error) == 1);
+    CHECK(frame->indexed_bytes() == bytes.find("\r\n1,"));
+    CHECK(frame->available_rows() == 1);
+    using Stage = csv::SaveStage;
+    size_t indexed = 0, written = 0;
+    bool partial_scan = false, partial_write = false;
+    auto result = frame->try_write_and_open(saved.filename, error, [&](Stage stage, size_t done, size_t total) {
+        REQUIRE(done <= total);
+        if (stage == Stage::Indexing) {
+            CHECK(written == 0);
+            CHECK(total == bytes.size());
+            CHECK(done >= indexed);
+            partial_scan |= indexed > 0 && done < total;
+            indexed = done;
+        } else {
+            CHECK(stage == Stage::Writing);
+            CHECK(indexed == bytes.size());
+            CHECK(total == 500001);
+            CHECK(done >= written);
+            partial_write |= done > 0 && done < total;
+            written = done;
+        }
+    });
+    REQUIRE(result);
+    CHECK(partial_scan);
+    CHECK(partial_write);
+    CHECK(written == 500001);
+    CHECK(result->indexed_bytes() == bytes.size());
+    CHECK(saved_bytes(saved) == bytes);
+}
+
 TEST_CASE("Indexed frame saves projected columns and ragged rows without materializing defaults") {
     FileGuard input("tests/data/frame-source.csv");
     FileGuard saved("tests/data/frame-output.csv");
@@ -909,8 +953,19 @@ TEST_CASE("Indexed frame saves projected columns and ragged rows without materia
     REQUIRE(frame->try_erase_column(0, error));
     const Values expected{{"Ann", "A;B", "001"}, {"Sue", "quoted \"text\""}, {"Eve", "A;B", "003", "extra"}};
     CHECK(values(frame->try_read_rows(0, 10, error)) == expected);
-    auto rebased = frame->try_write_and_open(saved.filename, error);
+    std::vector<csv::SaveStage> stages;
+    size_t reindexed = 0;
+    auto rebased = frame->try_write_and_open(saved.filename, error,
+        [&](csv::SaveStage phase, size_t done, size_t total) {
+            if (stages.empty() || stages.back() != phase) stages.push_back(phase);
+            CHECK(done <= total);
+            if (phase == csv::SaveStage::Writing) CHECK(total == expected.size());
+            if (phase == csv::SaveStage::Reindexing) reindexed = done;
+        });
     REQUIRE(rebased);
+    const std::vector<csv::SaveStage> expected_stages{csv::SaveStage::Writing, csv::SaveStage::Reindexing};
+    CHECK(stages == expected_stages);
+    CHECK(reindexed == saved_bytes(saved).size());
     CHECK(rebased->complete());
     CHECK(values(rebased->try_read_rows(0, 10, error)) == expected);
     CHECK(saved_bytes(saved) == "\xEF\xBB\xBFname;state;id;note\r\nAnn;\"A;B\";001\r\nSue;\"quoted \"\"text\"\"\"\r\nEve;\"A;B\";003;extra");

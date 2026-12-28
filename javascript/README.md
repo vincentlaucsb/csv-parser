@@ -75,6 +75,10 @@ double quote and a header row. For headerless TSV use
 Values stay strings. Call `advance(count)` to index more records or
 `readRows(offset, count)` to index through a page and return it.
 `availableRows`, `complete` and `columns` describe the current index.
+For a background scan, call `advance(4096)` in successive worker tasks and
+poll `indexedBytes` and `sourceBytes` between tasks. These count original
+UTF-8 bytes independently of pending edits. Use `complete` to detect EOF
+even when the final row has no newline. Reading the counters does no I/O.
 `nRows()` requests the exact count and may scan to the end. Column
 insertion and deletion also finish the scan. To append, use
 `doc.insertRow(doc.nRows(), cells)`.
@@ -85,8 +89,44 @@ persist `save.bytes`, then call `save.finish(true)` on success or
 latest unmodified snapshot returns true and adopts the new index. A later
 edit or save supersedes an earlier snapshot.
 
-Run the editor in a worker for interactive use. Once opened, operations are
-synchronous. The private virtual filesystem retains the source bytes and
+### Polling save progress
+
+Use `prepareSaveAsync()` to let timers and worker messages run during a save.
+For example, a worker can report the current phase to its host every 100 ms.
+
+```js
+async function saveDocument(doc, persist) {
+    const timer = setInterval(() => {
+        const progress = doc.saveProgress;
+        if (progress) postMessage({ type: 'save-progress', ...progress });
+    }, 100);
+    const save = await doc.prepareSaveAsync().finally(() => clearInterval(timer));
+    try {
+        await persist(save.bytes);
+        return save.finish(true);
+    } catch (error) {
+        save.finish(false);
+        throw error;
+    }
+}
+```
+
+For a progress bar use `completed / total` when `total > 0`. Reset the bar
+when `phase` changes. The `indexing` and `reindexing` phases count bytes.
+The `writing` phase counts logical data rows. An already indexed document
+skips indexing, and a sparse save reuses offsets without reindexing.
+Small saves can finish between polls. The snapshot is `undefined` outside
+asynchronous preparation. The host owns progress for persistence and
+must still acknowledge the save.
+
+While preparation is running, only read `saveProgress` or call `dispose()`.
+Other operations reject concurrent use. Disposing closes the document once
+the pending WASM call returns and rejects the save. Once the promise resolves,
+edits are allowed and invalidate the prepared snapshot as usual.
+
+Run the editor in a worker for interactive use. Large records and the final
+byte copy can still block between yields. The synchronous `prepareSave()`
+and `toUint8Array()` remain available. The private virtual filesystem retains the source bytes and
 needs space for output during saves. WASM32 and device memory limits apply.
 Call `dispose()` when the document closes.
 

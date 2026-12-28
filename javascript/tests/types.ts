@@ -5,6 +5,10 @@ const openLegacy: typeof openDocument = openDataFrame;
 const doc: Document = await openLegacy('code\n007');
 const frame: IndexedDataFrame = doc;
 const page: string[][] = frame.readRows(0, 500);
+const bytesRemaining: number = doc.sourceBytes - doc.indexedBytes;
+const preparing = doc.prepareSaveAsync();
+const phase: 'indexing' | 'writing' | 'reindexing' | undefined = doc.saveProgress?.phase;
+(await preparing).finish(false);
 // @ts-expect-error Editing preserves lexical values
 frame.setCell(0, 0, 7);
 frame.dispose();

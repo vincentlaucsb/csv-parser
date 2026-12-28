@@ -1,12 +1,20 @@
 #pragma once
 
 #include <csv.hpp>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace csv {
     namespace internals { namespace indexed { class IndexedStorage; } }
+
+    /** Indexing and reindexing count bytes. Writing counts logical data rows.
+     * Observers run inline on the saving thread and must not reenter the editor.
+     * Stage completion does not imply successful publication.
+     */
+    enum class SaveStage { Indexing, Writing, Reindexing };
+    using SaveObserver = std::function<void(SaveStage, size_t completed, size_t total)>;
 
     /** An incrementally indexed editor for a seekable CSV file.
      *
@@ -29,6 +37,11 @@ namespace csv {
          * already made and set error. */
         size_t try_advance(size_t max_records, CSVError& error);
         bool complete() const noexcept;
+        /** Original byte offset through the last indexed record, or source_bytes()
+         * at EOF. Neither query advances the scan or counts pending edits.
+         */
+        size_t indexed_bytes() const noexcept;
+        size_t source_bytes() const noexcept;
         /** Current indexed and inserted rows, excluding deletions. Final at EOF. */
         size_t row_count() const noexcept;
         /** Original names including blanks and duplicates; no synthesized names. */
@@ -72,7 +85,8 @@ namespace csv {
         bool try_write(const std::string& destination, CSVError& error);
         /** Write and return an independently opened editor rebased onto the
          * output offsets, with a complete index and no pending edits. */
-        std::unique_ptr<IndexedCSV> try_write_and_open(const std::string& destination, CSVError& error);
+        std::unique_ptr<IndexedCSV> try_write_and_open(const std::string& destination, CSVError& error,
+            const SaveObserver& progress = {});
         /** Change the path used for subsequent reads, without opening it.
          * The caller must ensure the new path contains the same source bytes. */
         void rebind_source(std::string path);
@@ -94,11 +108,12 @@ namespace csv {
         void move_row(size_t from, size_t to);
         void swap_rows(size_t first, size_t second);
         void write(const std::string& destination);
-        std::unique_ptr<IndexedCSV> write_and_open(const std::string& destination);
+        std::unique_ptr<IndexedCSV> write_and_open(const std::string& destination, const SaveObserver& progress = {});
 #endif
 
     private:
         friend class internals::indexed::IndexedStorage;
+        bool finish_scan(SaveStage stage, const SaveObserver& progress, CSVError& error);
         IndexedCSV();
         struct State;
         std::unique_ptr<State> state_;

@@ -225,16 +225,22 @@ namespace indexed {
         return projected_ ? write_projected(path, error) : editor_->try_write(path, error);
     }
 
-    std::unique_ptr<IndexedCSV> IndexedStorage::save_and_reopen(const std::string& path, CSVError& error) {
-        if (!ensure((std::numeric_limits<size_t>::max)(), error)) return nullptr;
-        if (!projected_) return editor_->try_write_and_open(path, error);
-        if (!write_projected(path, error)) return nullptr;
+    std::unique_ptr<IndexedCSV> IndexedStorage::save_and_reopen(const std::string& path, CSVError& error,
+        const SaveObserver& progress) {
+        if (!projected_) {
+            auto saved = editor_->try_write_and_open(path, error, progress);
+            widen();
+            return saved;
+        }
+        const bool indexed = editor_->finish_scan(SaveStage::Indexing, progress, error);
+        widen();
+        if (!indexed || !write_projected(path, error, progress)) return nullptr;
         auto resolved = format_;
         if (!resolved.try_delimiter(delimiter(), error)) return nullptr;
         auto saved = IndexedCSV::try_open(path, error, resolved);
         if (!saved) return nullptr;
-        saved->try_advance((std::numeric_limits<size_t>::max)(), error);
-        return error ? nullptr : std::move(saved);
+        if (!saved->finish_scan(SaveStage::Reindexing, progress, error)) return nullptr;
+        return saved;
     }
 
     size_t Row::size() const noexcept { return source_ ? source_->n_cols() : 0; }

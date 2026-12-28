@@ -74,6 +74,8 @@ namespace indexed {
         size_t try_advance(size_t records, CSVError& error);
         size_t available_rows() const noexcept { return editor_->row_count(); }
         bool complete() const noexcept { return editor_->complete(); }
+        size_t indexed_bytes() const noexcept { return editor_->indexed_bytes(); }
+        size_t source_bytes() const noexcept { return editor_->source_bytes(); }
         size_t try_n_rows(CSVError& error) const;
         bool try_empty(CSVError& error) const;
         size_t n_cols() const noexcept { return names_->size(); }
@@ -126,7 +128,8 @@ namespace indexed {
 
     protected:
         IndexedStorage(std::unique_ptr<IndexedCSV> editor, CSVFormat format);
-        std::unique_ptr<IndexedCSV> save_and_reopen(const std::string& path, CSVError& error);
+        std::unique_ptr<IndexedCSV> save_and_reopen(const std::string& path, CSVError& error,
+            const SaveObserver& progress);
         CSVFormat format_;
 
     private:
@@ -144,7 +147,7 @@ namespace indexed {
         CSVRow snapshot(size_t index, CSVError& error) const;
         CSVRow project(const CSVRow& row, size_t index, data_frame::RowStorageBuilder& output,
             CSVError& error) const;
-        bool write_projected(const std::string& path, CSVError& error) const;
+        bool write_projected(const std::string& path, CSVError& error, const SaveObserver& progress = {}) const;
         bool valid_name(const std::string& name, CSVError& error) const;
 
         std::unique_ptr<IndexedCSV> editor_;
@@ -170,14 +173,15 @@ namespace indexed {
         /** The returned clean frame is independent. Adopt it only after
          *  confirming publication of the new file.
          */
-        std::unique_ptr<Frame> try_write_and_open(const std::string& path, CSVError& error) {
-            auto editor = save_and_reopen(path, error);
+        std::unique_ptr<Frame> try_write_and_open(const std::string& path, CSVError& error,
+            const SaveObserver& progress = {}) {
+            auto editor = save_and_reopen(path, error, progress);
             return editor ? std::unique_ptr<Frame>(new Frame(Provider(std::move(editor), format_))) : nullptr;
         }
 
 #if CSV_EXCEPTIONS_ENABLED
-        std::unique_ptr<Frame> write_and_open(const std::string& path) {
-            return checked_call([&](CSVError& error) { return try_write_and_open(path, error); });
+        std::unique_ptr<Frame> write_and_open(const std::string& path, const SaveObserver& progress = {}) {
+            return checked_call([&](CSVError& error) { return try_write_and_open(path, error, progress); });
         }
 #endif
     };

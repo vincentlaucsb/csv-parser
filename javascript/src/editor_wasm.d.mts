@@ -9,6 +9,8 @@ export interface EditorModule {
     openFrame(delimiter: number, quote: number, header: boolean): string;
     columns(): string[];
     availableRows(): number;
+    indexedBytes(): number;
+    sourceBytes(): number;
     complete(): boolean;
     advance(count: number): string;
     countRows(): number | string;
@@ -21,7 +23,9 @@ export interface EditorModule {
     insertColumn(index: number, name: string, value: string): string;
     renameColumn(index: number, name: string): string;
     deleteColumn(index: number): string;
-    prepare(): string;
+    saveCheckpoint?: (stage: number, completed: number, total: number) => boolean;
+    prepare(asynchronous: false): string;
+    prepare(asynchronous: true): string | Promise<string>;
     serialize(): string;
     outputPath(): string;
     finish(commit: boolean): void;

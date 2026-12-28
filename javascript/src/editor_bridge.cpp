@@ -1,6 +1,7 @@
 #include <csv_document.hpp>
 #include <emscripten/bind.h>
 #include <emscripten/em_js.h>
+#include <emscripten/emscripten.h>
 #include <cstdint>
 #include <cstdio>
 
@@ -92,9 +93,21 @@ namespace {
         return error.message();
     }
 
-    std::string prepare() {
+    // Only the opt-in save suspends. Give timers and worker messages a
+    // chance to read a JS snapshot without reentering a suspended WASM call.
+    EM_JS(bool, report_progress, (int stage, size_t done, size_t total), {
+        return Module['saveCheckpoint'](stage, done >>> 0, total >>> 0);
+    });
+
+    std::string prepare(bool asynchronous) {
         CSVError error;
-        pending = frame->try_write_and_open(output, error);
+        csv::SaveObserver progress;
+        if (asynchronous) {
+            progress = [](csv::SaveStage stage, size_t done, size_t total) {
+                if (report_progress(static_cast<int>(stage), done, total)) emscripten_sleep(0);
+            };
+        }
+        pending = frame->try_write_and_open(output, error, progress);
         if (!pending) std::remove(output);
         return error.message();
     }
@@ -128,6 +141,8 @@ namespace {
         function("openFrame", &open_frame);
         function("columns", +[] { return val::array(frame->columns()); });
         function("availableRows", +[] { return frame->available_rows(); });
+        function("indexedBytes", +[] { return frame->indexed_bytes(); });
+        function("sourceBytes", +[] { return frame->source_bytes(); });
         function("complete", +[] { return frame->complete(); });
         function("advance", &advance);
         function("countRows", &count_rows);

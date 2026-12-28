@@ -32,6 +32,11 @@ count and can finish a full scan or report an I/O error. An indexed
 frame keeps one index entry per original row, even when no pages are
 live. The caller must serialize access and keep the file unchanged.
 
+For incremental scan progress, read `indexed_bytes()` and `source_bytes()`
+between calls to `advance()`. These counters use original source offsets
+and ignore pending edits. Neither advances the index. Use `complete()` to
+confirm EOF even when the final record has no newline.
+
 A row or cell holds its parsed data across cache eviction, so keeping
 many proxies alive can retain more memory than the page cache. Keep the
 frame alive too. Structural edits and frame moves invalidate existing
@@ -65,6 +70,19 @@ format)`, `try_at()`, `try_field()`, `try_assign()`, `try_n_rows()`,
 each operation. The indexed provider supports positional editing.
 Keyed construction, grouping and column analytics remain available
 on resident frames.
+
+### Save progress
+
+`write_and_open(path, observer)` and `try_write_and_open(path, error, observer)`
+accept an optional `csv::SaveObserver`. The observer receives a
+`csv::SaveStage`, a completed count and a total. `Indexing` counts input
+bytes, `Writing` counts logical data rows and `Reindexing` counts output
+bytes. A stage may be skipped. Reset the displayed count on a stage change
+and handle a zero total for empty input.
+
+The observer runs synchronously on the saving thread. Do not reenter the
+document from it. For a polling UI, publish a synchronized copy of all three
+values. Check the save result separately before adopting the output.
 
 ### Storage provider contract
 
