@@ -31,7 +31,7 @@ set(_reader_sources
 		csv_reader.hpp
 		csv_callback.hpp
 		csv_reader.cpp
-		csv_reader_iterator.cpp
+		iterator.hpp
 		csv_row.hpp
 		csv_row.cpp
 		data_type.hpp
