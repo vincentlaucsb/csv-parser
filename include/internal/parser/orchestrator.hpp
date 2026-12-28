@@ -9,34 +9,24 @@ namespace csv {
         template<bool EagerClassify = false>
         class CSVParseOrchestrator : public ICSVParseOrchestrator {
         public:
-            CSVParseOrchestrator(
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags,
-                const CSVFormat& format,
-                size_t source_size,
-                const ColNamesPtr& col_names = nullptr,
-                bool source_size_known = true
-            )
-                : serial_parser_(parse_flags, ws_flags, col_names),
-                  parse_flags_(parse_flags), ws_flags_(ws_flags)
+            explicit CSVParseOrchestrator(const CSVParseOrchestratorArgs& args)
+                : serial_parser_(args.parse_flags, args.ws_flags, args.col_names),
+                  parse_flags_(args.parse_flags), ws_flags_(args.ws_flags)
 #if CSV_ENABLE_THREADS
-                  , col_names_(col_names), scanner_(parse_flags)
+                  , col_names_(args.col_names), scanner_(args.parse_flags)
 #endif
             {
 #if CSV_ENABLE_THREADS
-                const size_t threshold = format.get_speculative_parallel_min_bytes();
-                minimum_source_extent_ = source_size_known ? 0 : threshold;
-                if (format.is_threading_enabled() && (!source_size_known || source_size >= threshold)) {
-                    worker_count_ = format.get_speculative_parallel_threads();
+                const size_t threshold = args.format.get_speculative_parallel_min_bytes();
+                minimum_source_extent_ = args.source_size_known ? 0 : threshold;
+                if (args.format.is_threading_enabled()
+                    && (!args.source_size_known || args.source_size >= threshold)) {
+                    worker_count_ = args.format.get_speculative_parallel_threads();
                     if (worker_count_ == 0) {
                         const unsigned int hardware_threads = std::thread::hardware_concurrency();
                         worker_count_ = hardware_threads == 0 ? 2 : static_cast<size_t>(hardware_threads);
                     }
                 }
-#else
-                (void)format;
-                (void)source_size;
-                (void)source_size_known;
 #endif
             }
 
@@ -298,32 +288,11 @@ namespace csv {
         };
 
         inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
-            const ParseFlagMap& parse_flags,
-            const WhitespaceMap& ws_flags,
-            const CSVFormat& format,
-            size_t source_size,
-            const ColNamesPtr& col_names,
-            bool source_size_known
-        ) {
-            if (format.is_eager_field_classification_enabled()) {
-                return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<true>(
-                    parse_flags,
-                    ws_flags,
-                    format,
-                    source_size,
-                    col_names,
-                    source_size_known
-                ));
+            const CSVParseOrchestratorArgs& args) {
+            if (args.format.is_eager_field_classification_enabled()) {
+                return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<true>(args));
             }
-
-            return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<false>(
-                    parse_flags,
-                    ws_flags,
-                    format,
-                    source_size,
-                    col_names,
-                    source_size_known
-                ));
+            return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<false>(args));
         }
         }
     }

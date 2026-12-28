@@ -203,14 +203,18 @@ namespace csv {
 #endif
         };
 
+        // The factory borrows the driver's settings only during construction.
+        struct CSVParseOrchestratorArgs {
+            const ParseFlagMap& parse_flags;
+            const WhitespaceMap& ws_flags;
+            const CSVFormat& format;
+            const ColNamesPtr& col_names;
+            size_t source_size;
+            bool source_size_known;
+        };
+
         inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
-            const ParseFlagMap& parse_flags,
-            const WhitespaceMap& ws_flags,
-            const CSVFormat& format,
-            size_t source_size,
-            const ColNamesPtr& col_names = nullptr,
-            bool source_size_known = true
-        );
+            const CSVParseOrchestratorArgs& args);
 
         /** Abstract base class for source adapters.
          *

@@ -327,8 +327,9 @@ namespace csv {
                 );
             }
 
-            parse_orchestrator_ = make_csv_parse_orchestrator(parse_flags_, whitespace_flags(),
-                resolved.format, source_size_, col_names_, !unknown_size);
+            parse_orchestrator_ = make_csv_parse_orchestrator({
+                parse_flags_, whitespace_flags(), resolved.format, col_names_, source_size_, !unknown_size
+            });
             const size_t workers = parse_worker_count();
             // An exhausted preview still contains unparsed rows, but a single
             // worker can consume them without a coordinator or more source I/O.

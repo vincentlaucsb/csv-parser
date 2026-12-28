@@ -126,6 +126,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     and validator alone with `CSV_ENABLE_SPECULATIVE_SCAN`.
 
 - parser/orchestrator.hpp
+  - The driver passes `CSVParseOrchestratorArgs` to the factory, which
+    selects eager or lazy classification once. The factory and constructor
+    borrow settings only during construction. See the
+    [constructor argument guidance](AGENTS.md#constructor-arguments).
   - Chooses serial or speculative execution from the same format and window
     criteria for ordinary rows, bound records and compact callbacks.
     This is the sole window dispatch point. One-worker and short windows
