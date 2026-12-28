@@ -116,6 +116,29 @@ with `df[0][1].get<Priority>()` in an exceptions-enabled build. The field
 still classifies as `CSV_STRING` for `"high"`. This customization does not
 register a new `DataType` or extend the separate record binding path.
 
+### Reading a signed 128-bit integer with Boost.Int128
+
+For an ID such as `18446744073709551617` (2⁶⁴ + 1), converting through a
+`double` loses the last bit. Read the original decimal digits with `get_sv()`
+instead. This example uses C++14 and the header-only
+[Boost.Int128](https://github.com/boostorg/int128) library. Only the application
+needs the Boost.Int128 headers on its include path.
+
+Put this specialization in a shared header. It accepts an optional sign
+followed by one or more decimal digits. It rejects whitespace, decimal
+points and exponents. The unsigned magnitude allows one extra value for
+negative inputs, so the smallest signed integer (−2¹²⁷) is representable.
+
+\snippet tests/boost_int128.cpp Boost Int128 Conversion
+
+Use the checked overload in either exception mode. The same conversion
+works on a field obtained from a row.
+
+\snippet tests/boost_int128.cpp Boost Int128 Usage
+
+With exceptions enabled, `field.get<boost::int128::int128>()` returns the
+same value and throws `std::runtime_error` on failure.
+
 ## Classification Policy
 
 `data_type()` exposes csv-parser's scalar classification policy. It recognizes

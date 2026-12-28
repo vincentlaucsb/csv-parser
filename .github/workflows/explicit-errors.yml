@@ -14,6 +14,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  boost-int128-example:
+    name: Boost.Int128 field conversion example
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: boostorg/int128
+          ref: 9f685a03f9113848a19194e0ddc9847db001a942 # Boost 1.93.0
+          path: build/int128
+          persist-credentials: false
+      - name: Run the documented C++14 example with and without exceptions
+        run: |
+          flags=(-std=c++14 -pthread -Iinclude -isystem build/int128/include)
+          g++ "${flags[@]}" tests/boost_int128.cpp -o build/example
+          ./build/example
+          g++ "${flags[@]}" -fno-exceptions tests/boost_int128.cpp -o build/example-noexcept
+          ./build/example-noexcept
+
   header-distribution:
     uses: ./.github/workflows/optimized-single-header.yml
 
