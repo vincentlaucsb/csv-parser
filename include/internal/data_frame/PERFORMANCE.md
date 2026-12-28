@@ -113,3 +113,90 @@ python tools/benchmarks/data_frame/run.py <baseline.exe> <candidate.exe> --outpu
 ```
 
 The runner performs warmups, alternates pair order, verifies checksums, and retains raw samples and median/range/IQR summaries. Use the same build mode/compiler flags for each pair; compare variants within a pair rather than absolute times across build styles. Standalone benchmark sources live under `tools/benchmarks/data_frame/`, outside the amalgamation input tree. They are manual investigation tools and are not part of the library or test targets.
+
+## Nullable dirty pointer in DataFrameStorage
+
+### Compiled library after the proxy refactor
+
+Compared master `9a6cb2df` with `5f8428e0` after #401 merged. The same
+MSVC build settings, fixture and paired method described below apply.
+Each round has one warmup per executable and seven alternating pairs.
+The median uses all 14 paired throughput changes. Positive is faster.
+The [samples](performance/nullable-dirty.csv) are labeled `merged-1` and
+`merged-2`. All checksums matched. Column proxies remained 48 bytes.
+
+| Scan | Median throughput change | Round 1 | Round 2 |
+|---|---:|---:|---:|
+| `clean_indexed` | +5.8% | +6.3% | +3.3% |
+| `clean_iterator` | -1.3% | +3.2% | -6.4% |
+| `clean_quoted_indexed` | +2.6% | +18.4% | +1.1% |
+| `dirty_indexed` | +1.3% | +2.4% | +0.0% |
+| `dirty_iterator` | -5.2% | -5.2% | -5.3% |
+| `mapped_indexed` | -10.7% | -8.8% | -12.6% |
+| `mapped_iterator` | -7.9% | -7.5% | -8.7% |
+| `chunk_parallel` | -1.8% | +2.8% | -3.9% |
+
+Clean indexed reads improved in both rounds. Dirty and mapped iteration
+slowed in both rounds and both run orders. Mapped indexed reads also
+slowed overall, though the first round changed direction by run order.
+The chunked and clean iterator results did not repeat. These shared-host
+measurements suggest a tradeoff worth investigating before merge.
+
+### Earlier comparison before the proxy refactor
+
+Compared master `a0dd43e6` with the same storage and test changes applied
+before #401 (local commit `73c99043`) on Windows 11 (build 26300),
+Core i5-12400 (6 cores, 12 threads), MSVC 19.51 x64, AVX2 and threads
+enabled. Both builds use the [same harness](../../../tools/benchmarks/data_frame/benchmark.cpp)
+and 500001 distinct four-column rows from the method above. Isolated
+scans exclude parsing. The chunked case includes fresh stream parsing
+and scans all columns in 50000-row chunks with two executor workers.
+The dirty case edits every 499th row. The mapped case also hides `id`.
+
+Each round warms both executables and alternates which runs first in
+seven pairs. The table reports median paired throughput changes across
+three rounds per build, calculated as `100 × (base_ms / candidate_ms − 1)`.
+Positive values mean faster scans. The [raw samples](performance/nullable-dirty.csv)
+preserve the pair order, with the baseline first on even pairs. All
+checksums matched and `DataFrameColumn` remained 48 bytes.
+
+| Scan | Library | Library by round | Header | Header by round |
+|---|---:|---:|---:|---:|
+| `clean_indexed` | +9.1% | +9.1% / +4.5% / +17.3% | +13.5% | +13.5% / +21.7% / +11.8% |
+| `clean_iterator` | -2.4% | -5.4% / -2.7% / +4.0% | -1.1% | +6.8% / -11.1% / -1.1% |
+| `clean_quoted_indexed` | +13.6% | -2.9% / +19.3% / +18.4% | +6.0% | +24.9% / +1.5% / +3.5% |
+| `dirty_indexed` | +3.7% | -1.8% / +1.7% / +5.1% | -4.3% | +8.9% / -8.2% / +5.7% |
+| `dirty_iterator` | +2.4% | -3.9% / -1.3% / +6.5% | +0.9% | -0.1% / -4.8% / +6.4% |
+| `mapped_indexed` | -2.7% | -15.8% / -1.4% / -2.7% | -1.1% | +14.0% / -2.9% / +4.9% |
+| `mapped_iterator` | +1.3% | -2.3% / +5.1% / +4.8% | +1.0% | +4.4% / -11.6% / +17.9% |
+| `chunk_parallel` | +0.3% | -3.2% / +3.5% / +2.9% | -3.0% | -3.5% / -1.4% / -1.7% |
+
+Clean indexed throughput rose in all six rounds and in both run orders.
+The compiled library was slower on mapped indexed reads in each round
+(−2.7% pooled), though the direction varied by run order within rounds.
+Header-only chunked reads also slowed (−3.0% pooled). The remaining
+results varied by round, run order or build. Treat them as inconclusive.
+
+The host was shared. Another build started during the third header round.
+Using only the first two rounds gives +6.8% and +16.2% for clean indexed
+scans, −4.4% for compiled mapped scans and −3.3% for header-only chunked
+reads. The table retains all samples, including outliers.
+
+In an earlier version, `find_edits` calculated the row index only in the
+dirty branch. MSVC emitted an out-of-line iterator dereference in the scan
+loop and mapped iteration slowed in all seven compiled pairs on this base.
+Computing the index before the acquire load restored the original inlining
+decision. The iterator implementation and direct field view are unchanged.
+The CSV retains the earlier runs separately. `initial-1` and `initial-2`
+predate the scheduler merge (base `2c475499`). `before-index` measures that
+same storage change on `a0dd43e6`. Only `final-1` through `final-3`
+contribute to the table.
+
+For reproduction, follow the commands above using Ninja Release and the
+matching library per revision. Compile the harness with
+`/O2 /MD /EHsc /std:c++20 /arch:AVX2 /DNDEBUG /DCSV_ENABLE_THREADS=1`.
+The library build also uses `/Ithird_party/fast_float` and
+`/DCLASSIFY_SCALAR_FLOAT_BACKEND_HEADER=\"csv_fast_float_backend.hpp\"`.
+For header-only runs, generate with single_header 1.3.1 using the CMake
+target on Linux, then compile the same harness with MSVC. Run `run.py`
+three times per build with separate output directories.
