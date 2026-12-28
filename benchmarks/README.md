@@ -7,7 +7,7 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 | Case | Workload |
 | --- | --- |
 | [Version comparison](internal/version_compare/README.md) | Count rows and fields across releases and scheduler implementations |
-| [Indexed editor](internal/indexed_editor/README.md) | Time the first readable records, full index and last-row edit |
+| [Indexed editor](internal/indexed_editor/README.md) | Time the first page, index, row and column edits, and sparse and structural saves with `csv::Document` |
 | [Small CSV reads](internal/small_files/preview.md) | Measure full reads under 1 MB and check large-file throughput after skipping the coordinator for complete previews |
 | [Mmap row and field counts](internal/read/README.md) | Count rows and fields and measure peak working set |
 | [Streaming read APIs](internal/reader_api/README.md) | Compare bound locals, a reused struct and CSVRow for numbers, string views and owning strings |

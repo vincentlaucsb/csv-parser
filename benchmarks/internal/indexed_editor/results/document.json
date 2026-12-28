@@ -1,0 +1,94 @@
+{
+  "warmups": 1,
+  "runs": 3,
+  "inputs": [
+    {
+      "file": "bench_8col_quoted_500000_rows_standard.csv",
+      "bytes": 42478074,
+      "sha256": "405706da91a999946f0939baa80a8200998d7d60e24a85ab488daeb490acd46e",
+      "rows": 500000,
+      "median": {
+        "first_page_ms": 26.9794,
+        "complete_index_ms": 167.283,
+        "edit_last_ms": 0.2694,
+        "sparse_save_ms": 59.8924,
+        "insert_column_ms": 0.028,
+        "insert_row_ms": 0.0199,
+        "projected_save_ms": 1683.25
+      },
+      "samples": [
+        {
+          "first_page_ms": 89.5109,
+          "complete_index_ms": 334.021,
+          "edit_last_ms": 0.2176,
+          "sparse_save_ms": 59.8924,
+          "insert_column_ms": 0.028,
+          "insert_row_ms": 0.0199,
+          "projected_save_ms": 3659.51
+        },
+        {
+          "first_page_ms": 26.9794,
+          "complete_index_ms": 152.825,
+          "edit_last_ms": 0.2694,
+          "sparse_save_ms": 94.2152,
+          "insert_column_ms": 0.0177,
+          "insert_row_ms": 0.0163,
+          "projected_save_ms": 1353.41
+        },
+        {
+          "first_page_ms": 25.6069,
+          "complete_index_ms": 167.283,
+          "edit_last_ms": 0.6592,
+          "sparse_save_ms": 54.0357,
+          "insert_column_ms": 0.0383,
+          "insert_row_ms": 0.0199,
+          "projected_save_ms": 1683.25
+        }
+      ]
+    },
+    {
+      "file": "bench_8col_multiline_5000000_rows_standard.csv",
+      "bytes": 445428482,
+      "sha256": "a4fcb41d7786c18a2c98bfcad963ec683ffa8c31cdda7601d89cea59ebcb463e",
+      "rows": 5000000,
+      "median": {
+        "first_page_ms": 39.5928,
+        "complete_index_ms": 1581.62,
+        "edit_last_ms": 0.2497,
+        "sparse_save_ms": 2897.58,
+        "insert_column_ms": 0.0176,
+        "insert_row_ms": 0.0094,
+        "projected_save_ms": 15818.3
+      },
+      "samples": [
+        {
+          "first_page_ms": 185.879,
+          "complete_index_ms": 9023.11,
+          "edit_last_ms": 0.2073,
+          "sparse_save_ms": 7688.89,
+          "insert_column_ms": 0.0169,
+          "insert_row_ms": 0.0057,
+          "projected_save_ms": 53900.0
+        },
+        {
+          "first_page_ms": 25.0167,
+          "complete_index_ms": 1567.2,
+          "edit_last_ms": 0.446,
+          "sparse_save_ms": 2872.98,
+          "insert_column_ms": 0.0186,
+          "insert_row_ms": 0.0094,
+          "projected_save_ms": 15818.3
+        },
+        {
+          "first_page_ms": 39.5928,
+          "complete_index_ms": 1581.62,
+          "edit_last_ms": 0.2497,
+          "sparse_save_ms": 2897.58,
+          "insert_column_ms": 0.0176,
+          "insert_row_ms": 0.0145,
+          "projected_save_ms": 11529.5
+        }
+      ]
+    }
+  ]
+}
