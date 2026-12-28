@@ -41,7 +41,6 @@ namespace csv {
                 inline const ConstColNamesPtr& names() const noexcept { return dispatch(Names()); }
                 inline size_t n_cols() const noexcept { return dispatch(Count()); }
                 inline CellBinding bind(size_t row, size_t column) const { return dispatch(Bind{row, column}); }
-                inline csv::string_view view(size_t row, size_t column) const { return dispatch(View{row, column}); }
                 inline CellBinding try_bind(size_t row, size_t column, CSVError& error) const {
                     error.clear();
                     if (row >= rows().size() || column >= n_cols()) {
@@ -54,6 +53,15 @@ namespace csv {
                         return CellBinding{nullptr, 0};
                     }
                     return binding;
+                }
+
+                // Use the same physical column and overlay that passed validation.
+                inline csv::string_view try_view(size_t row, size_t column, CSVError& error) const {
+                    const CellBinding cell = try_bind(row, column, error);
+                    if (error) return {};
+                    csv::string_view value;
+                    if (cell.overlay && cell.overlay->try_get_view(cell.physical_column, value)) return value;
+                    return RowViewAccessor::view(rows()[row], cell.physical_column);
                 }
 
                 inline const RowOverlay* find_edits(const CSVRow* row) const {
@@ -156,10 +164,6 @@ namespace csv {
                 struct Bind {
                     size_t row, column;
                     template<typename B> CellBinding operator()(const B& b) const { return b.bind(row, column); }
-                };
-                struct View {
-                    size_t row, column;
-                    template<typename B> csv::string_view operator()(const B& b) const { return b.view(row, column); }
                 };
                 struct Edits {
                     size_t row;

@@ -292,6 +292,10 @@ TEST_CASE("CSVRow iterator snapshots preserve decoding and scalar slots", "[test
         REQUIRE(third.get_sv() == "333");
         REQUIRE(third.try_get(value));
         REQUIRE(value == 333);
+        REQUIRE(it[1].try_get(value));
+        REQUIRE(value == 444);
+        REQUIRE(reverse[1].try_get(value));
+        REQUIRE(value == 333);
         REQUIRE((++it)->get_sv() == "444");
         REQUIRE((*reverse).try_get(value));
         REQUIRE(value == 444);
@@ -319,6 +323,10 @@ TEST_CASE("CSVRow iterators retain their span across chunk transitions", "[test_
         REQUIRE(count == large_row_count);
         row = CSVRow();
         REQUIRE(first[0].get_sv() == "0");
+        REQUIRE(first[3].get_sv() == "3");
+        REQUIRE(last[3].get_sv() == "1");
+        REQUIRE(last.base() - first == 5);
+        REQUIRE((last + 2).base() == 3 + first);
         REQUIRE((++first)->get_sv() == "1");
         REQUIRE(last[0].get_sv() == "4");
         REQUIRE((++last)->get_sv() == "3");

@@ -28,6 +28,51 @@ namespace {
     }
 }
 
+TEST_CASE("Column iterators refresh edited cells without changing earlier copies",
+    "[data_frame][iterator]") {
+    const auto& filename = issue_333_file();
+    auto validate = [](CSVReader& reader) {
+        DataFrame<> frame(reader);
+        const auto& source = frame;
+        const auto names = source.column_view("name");
+        auto it = names.begin();
+        REQUIRE(it->get_sv() == "person_1");
+
+        // The same iterator must observe promotion, a second edit to its
+        // current cell and a return to unedited text on the next row.
+        const std::string long_edit(128, 'x');
+        frame.at(0)["name"] = csv::string_view(long_edit);
+        auto snapshot = *it;
+        CHECK(snapshot.get_sv() == csv::string_view(long_edit));
+        frame.at(0)["name"] = "short";
+        CHECK(it->get_sv() == "short");
+        CHECK((it++)->get_sv() == "short");
+        CHECK(it->get_sv() == "person_2");
+        CHECK((it--)->get_sv() == "person_2");
+        CHECK(it->get_sv() == "short");
+        CHECK(snapshot.get_sv() == csv::string_view(long_edit));
+        CHECK_THROWS_AS(snapshot = "blocked", std::runtime_error);
+
+        REQUIRE(frame.column_view("id").erase());
+        CHECK_THROWS_AS(it->get_sv(), std::runtime_error);
+        const auto mapped = source.column_view("name");
+        CHECK(mapped.get_sv(0) == "short");
+        CHECK(mapped.begin()->get_sv() == "short");
+        CHECK((mapped.end() - 1)->get_sv() == "person_500001");
+        CHECK(mapped.get_sv(500000) == "person_500001");
+        CHECK_THROWS_AS(mapped.end()->get_sv(), std::out_of_range);
+    };
+    SECTION("mmap") {
+        CSVReader reader(filename, CSVFormat());
+        validate(reader);
+    }
+    SECTION("stream") {
+        std::ifstream input(filename, std::ios::binary);
+        CSVReader reader(input, CSVFormat());
+        validate(reader);
+    }
+}
+
 TEST_CASE("DataFrame: const row proxies observe first and subsequent edits - issue 333",
     "[data_frame][issue_333]") {
     const auto& filename = issue_333_file();

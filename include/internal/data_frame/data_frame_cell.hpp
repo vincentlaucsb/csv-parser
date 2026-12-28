@@ -117,6 +117,18 @@ namespace csv {
 
     private:
         template<typename KeyType> friend class DataFrame;
+        template<typename KeyType> friend class DataFrameColumn;
+
+        // Reuse the iterator's string capacity while taking a fresh
+        // read-only snapshot under the overlay's normal synchronization.
+        void read_into(const CSVRow* source, const internals::data_frame::CellBinding& binding) {
+            row_ = source;
+            edit_context_ = binding.overlay;
+            col_index_ = binding.physical_column;
+            can_mutate_ = false;
+            frame_bound_ = false;
+            refresh_value(binding.overlay);
+        }
 
         // Frame-bound cells can defer overlay allocation until assignment. Cell
         // reads retain the existing snapshot semantics; row proxies resolve afresh.

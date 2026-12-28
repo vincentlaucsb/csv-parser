@@ -6,9 +6,9 @@
 #include <vector>
 
 #include "../common.hpp"
+#include "../iterator.hpp"
 #include "data_frame_cell.hpp"
 #include "fwd.hpp"
-#include "indexed_proxy_iterator.hpp"
 
 namespace csv {
     template<typename KeyType>
@@ -16,7 +16,13 @@ namespace csv {
     public:
         struct cell_accessor {
             DataFrameCell operator()(const DataFrameColumn<KeyType>* owner, size_t row_index) const {
-                return owner->make_cell(row_index, false);
+                return owner->make_cell(row_index);
+            }
+
+            void read_into(const DataFrameColumn* owner, size_t row_index, DataFrameCell& cell) const {
+                owner->validate_access(row_index);
+                const auto& storage = owner->frame_->storage_;
+                cell.read_into(&storage.rows()[row_index], storage.bind(row_index, owner->col_index_));
             }
         };
 
@@ -57,9 +63,7 @@ namespace csv {
             // Retain the explicit owner check for GCC's object-size diagnostics
             // when an unbound proxy and the subsequent storage access are inlined.
             if (!this->require_valid(error) || !frame_) return {};
-            const auto binding = frame_->storage_.try_bind(row_index, col_index_, error);
-            (void)binding;
-            return error ? csv::string_view() : frame_->cell_view(row_index, col_index_);
+            return frame_->storage_.try_view(row_index, col_index_, error);
         }
         csv::string_view try_name(CSVError& error) const {
             if (!this->require_valid(error) || !frame_) return {};
@@ -69,8 +73,9 @@ namespace csv {
         std::vector<T> try_to_vector(CSVError& error) const {
             std::vector<T> values;
             if (!this->require_valid(error)) return values;
-            values.reserve(this->size());
-            for (size_t i = 0; i < this->size(); ++i) {
+            const size_t count = this->size();
+            values.reserve(count);
+            for (size_t i = 0; i < count; ++i) {
                 auto cell = this->try_field(i, error);
                 if (error) return values;
                 T value{};
@@ -148,8 +153,8 @@ namespace csv {
         operator std::vector<std::string>() const {
             std::vector<std::string> result;
             result.reserve(this->size());
-            for (size_t i = 0; i < this->size(); ++i)
-                result.emplace_back(this->make_cell(i, false).get_sv());
+            for (const auto& cell : *this)
+                result.emplace_back(cell.get_sv());
             return result;
         }
 
@@ -170,7 +175,7 @@ namespace csv {
         auto to_sv_range() const {
             return std::views::iota(size_t{0}, this->size())
                 | std::views::transform([this](size_t row_index) {
-                    return std::string(this->make_cell(row_index, false).get_sv());
+                    return std::string(this->make_cell(row_index).get_sv());
                 });
         }
 #endif
@@ -185,7 +190,7 @@ namespace csv {
 #endif
 
     private:
-        DataFrameCell make_cell(size_t row_index, bool mutable_access) const {
+        void validate_access(size_t row_index) const {
 #if CSV_EXCEPTIONS_ENABLED
             CSVError error;
             if (!this->require_valid(error) || !frame_->validate_row_index(row_index, error))
@@ -193,7 +198,11 @@ namespace csv {
 #else
             CSV_DEBUG_ASSERT(this->is_valid() && row_index < this->size());
 #endif
-            return frame_->make_cell(row_index, col_index_, mutable_access);
+        }
+
+        DataFrameCell make_cell(size_t row_index) const {
+            validate_access(row_index);
+            return frame_->make_cell(row_index, col_index_, false);
         }
 
         bool require_valid(CSVError& error) const {
