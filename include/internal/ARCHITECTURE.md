@@ -125,8 +125,8 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 ### Internal storage and transport
 
 - RawCSVData
-  - Owns a stable block of packed records, a column-name handle, a lazy JSON
-    converter and optional eager scalar storage. It has no input owner.
+  - Owns a stable block of packed records, a column-name handle and a lazy
+    JSON converter. It has no input owner.
   - Stores the source window's absolute start. Each parsed row adds its
     local start for `byte_offset()` and reports the original `raw_length()`.
 
@@ -438,11 +438,13 @@ header longer than the mmap head buffer.
 
 ### Field storage and conversion contract
 
-A record contains a native-endian 32-bit field count, one more 32-bit
-offset than fields, then contiguous decoded bytes. Two adjacent offsets
-give a constant-time field range. Equal offsets encode an empty field.
-Reads and writes use fixed-size `memcpy` because records can start at any
-byte. This layout is private and has no persistence guarantee.
+`CSVRow` and its iterators carry the width. Each record starts with a
+32-bit offset to its optional scalar values, measured from the record
+start. A zero marks a lazy row. Next come one more 32-bit offset than
+fields and the contiguous decoded text. Adjacent offsets into the text
+delimit each field. Equal offsets encode an empty field. Records and
+scalars may start at any byte, so access uses fixed-size `memcpy`. The
+format is native-endian, private and confined to the current process.
 
 The scanner trims configured whitespace and writes the field once, compacting
 doubled quotes directly into the payload. The writer estimates the width
@@ -452,11 +454,15 @@ from 4 to 256 KiB. Larger records get larger blocks. Unrepresentable records
 yield `RowTooLarge`. A failed speculative fragment can still be discarded
 before an error reaches the consumer.
 
-Eager records have a private four-byte prefix indexing block-local scalar
-storage. Classification happens after relocation and trimming. Each field
-needs at least four bytes of offset storage, so the block size bounds the
-scalar directory before publication. Lazy blocks omit the prefix and do
-not allocate scalar storage.
+When allocating a text block, the eager `PackedWriter` reserves space for
+one scalar per field seen so far, subject to the text size limit. This
+avoids copying a large field just to append its scalar. The writer
+classifies the final text and appends one `CSVFieldScalar` per field
+before publishing the row. If the values do not fit, the writer moves
+only the unfinished record to a fresh block.
+A reader copies the indexed value into its `CSVField`. Text views and
+native bindings bypass these values. A `from_csv_row` factory gets an
+ordinary row and can use its cached values through field access.
 
 For width errors the consumer joins the worker before using the queued
 record's original offset and length to copy its text from the resident

@@ -69,12 +69,13 @@ derived from the selected backend.
 
 ```mermaid
 flowchart LR
-  P[CSVRowOutput] --> W[PackedWriter]
-  W --> H[Width and cumulative 32-bit offsets]
-  W --> D[Concatenated decoded bytes]
-  H --> A[RawCSVData block]
-  D --> A
-  R[CSVRow] -->|shared ownership| A
+  P[CSVRowOutput] -->|compile-time classification policy| W[PackedWriter]
+  W --> H[Scalar offset and cumulative field offsets]
+  H --> D[Decoded text]
+  D -->|eager| S[Scalar values]
+  D -->|lazy| A[Complete record in RawCSVData]
+  S --> A
+  R[CSVRow with width] -->|shared ownership| A
   V[Parallel CSVRowView] -->|large budget fallback| R
   V -->|borrows descriptors| B[CallbackBatch]
   B --> I[Shared input slice or repaired seam]
@@ -84,8 +85,10 @@ flowchart LR
   click V "../../include/internal/csv_row.hpp"
 ```
 
-Adjacent offsets delimit a field. Owning rows retain their block independently
-of input windows. Views and their field spans expire on callback return.
+Adjacent offsets delimit a field. The first word locates the scalar values
+within the same record, or is zero for a lazy row. Only an unfinished
+record can move. Owning rows retain their block independently of input
+windows. Callback views and their field spans expire on callback return.
 
 ## Scheduling and speculation
 
@@ -282,7 +285,7 @@ reader failed. Reentrant consumption is unsupported.
 
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|
-| CSVReader | Packed rows | Unbounded scans | Ordered prefix for parallel slices |
+| CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Ordered prefix for parallel slices |
 | Buffered rows before callback dispatch | Borrow existing packed rows | Already scanned | Caller |
 | Serial void callback | Direct views | Unbounded scans | Caller |
 | Serial bool or CSVError callback | Direct views | Bounded DFA only | Caller |

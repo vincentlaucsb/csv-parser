@@ -277,7 +277,6 @@ namespace csv {
 
             void set_output(Sink& output) noexcept { output_ = &output; }
             Sink& output() noexcept { return *output_; }
-            const RawCSVDataPtr& block() const noexcept { return arena_.owner(); }
             void release_chunk() noexcept {
                 arena_.release();
                 input_ = {};
@@ -291,7 +290,7 @@ namespace csv {
                 owner_ = std::move(owner);
                 flags_ = &flags;
                 trim_ = trim ? &whitespace : nullptr;
-                arena_.reset(names, source_start, EagerClassify, bytes.size());
+                arena_.reset(names, source_start, bytes.size());
             }
 
             CSV_FORCE_INLINE void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
@@ -317,20 +316,13 @@ namespace csv {
                     if (output_) csv_push_row(*output_, CSVRow{});
                     return;
                 }
-                const auto& block = arena_.owner();
-                IF_CONSTEXPR (EagerClassify) {
-                    auto& sidecar = block->field_scalars;
-                    Packed::store(record - 4, static_cast<uint32_t>(sidecar.size()));
-                    for (size_t i = 0; i < width; ++i)
-                        sidecar.emplace_back(classify_field_scalar(Packed::field(record, width, i)));
-                }
-                CSVRow row(block, start, record, width, raw_end - start);
+                CSVRow row(arena_.owner(), start, record, width, raw_end - start);
                 if (output_) csv_push_row(*output_, std::move(row));
             }
 
         private:
             Sink* output_ = nullptr;
-            PackedWriter arena_;
+            PackedWriter<EagerClassify> arena_;
             std::shared_ptr<void> owner_;
             csv::string_view input_;
             const ParseFlagMap* flags_ = nullptr;

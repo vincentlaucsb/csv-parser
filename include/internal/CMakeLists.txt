@@ -36,7 +36,6 @@ set(_reader_sources
 		csv_row.cpp
 		data_type.hpp
 		memory/quote_arena.hpp
-		memory/field_scalar_list.hpp
 		raw_csv_data.hpp
 		row_deque.hpp
 		single_thread_deque.hpp

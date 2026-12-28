@@ -164,7 +164,6 @@ if(CSV_ENABLE_EXCEPTIONS)
 target_sources(csv_test PRIVATE
     test_col_names.cpp
     test_csv_delimiter.cpp
-    test_csv_field_array.cpp
     test_csv_iterator.cpp
     test_csv_row_offsets.cpp
     test_speculative_parser.cpp

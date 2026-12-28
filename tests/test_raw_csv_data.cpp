@@ -3,6 +3,7 @@
 #include "internal/parser/driver.hpp"
 #include "internal/parser/stream.hpp"
 
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <sstream>
@@ -11,6 +12,7 @@
 #if CSV_ENABLE_THREADS
 #include <thread>
 #endif
+#include <type_traits>
 #include <vector>
 
 using namespace csv;
@@ -36,52 +38,31 @@ static std::vector<CSVRow> parse_raw_rows(
     return rows;
 }
 
-TEST_CASE("CSVParserCore default field policy leaves scalar sidecar empty", "[raw_csv_parse][eager_classification]") {
-    std::vector<CSVRow> rows;
-    auto chunk = std::make_shared<std::string>("1,true,1970-01-02T00:00:00.123Z\n");
-    CSVParserCore<std::vector<CSVRow>, false> parser(
-            internals::make_parse_flags(',', '"'),
-            internals::WhitespaceMap()
-        );
-
-    parser.parse_chunk(*chunk, chunk, rows);
-    parser.end_feed();
-    const auto& block = parser.output_policy().block();
-    REQUIRE(block);
-    REQUIRE(block->field_scalars.empty());
-    REQUIRE(rows.size() == 1);
-    REQUIRE(rows[0][0].get<int>() == 1);
-    REQUIRE(rows[0][1].get<bool>());
-    REQUIRE(rows[0][2].is_timestamp());
-}
-
-TEST_CASE("CSVParserCore eager field policy classifies final logical field views", "[raw_csv_parse][eager_classification]") {
+TEMPLATE_TEST_CASE("CSVParserCore stores scalars only for eager rows",
+    "[raw_csv_parse][eager_classification]", std::false_type, std::true_type) {
+    constexpr bool eager = TestType::value;
     std::vector<CSVRow> rows;
     auto chunk = std::make_shared<std::string>(
-        "plain,\"quoted\",\"a\"\"b\", true ,,123,-4.5,1970-01-02T00:00:00.123Z\n"
+        "plain,\"quoted\",\"a\"\"b\", true ,,123,-4.5,1970-01-02T00:00:00.123Z\nnext\n"
     );
-    CSVParserCore<std::vector<CSVRow>, true> parser(
-            internals::make_parse_flags(',', '"'),
-            internals::make_ws_flags({ ' ' })
-        );
+    CSVParserCore<std::vector<CSVRow>, eager> parser(
+        internals::make_parse_flags(',', '"'), internals::make_ws_flags({ ' ' }));
 
     parser.parse_chunk(*chunk, chunk, rows);
     parser.end_feed();
-    const auto& block = parser.output_policy().block();
-    REQUIRE(block);
-    REQUIRE(block->field_scalars.size() == 8);
-    REQUIRE(rows.size() == 1);
+    REQUIRE(rows.size() == 2);
+    REQUIRE(rows[0].size() == 8);
+    REQUIRE(rows[1].size() == 1);
 
-    const auto& scalars = block->field_scalars;
-    REQUIRE(scalars[0].type == DataType::CSV_STRING);
-    REQUIRE(scalars[1].type == DataType::CSV_STRING);
-    REQUIRE(scalars[2].type == DataType::CSV_STRING);
-    REQUIRE(scalars[3].type == DataType::CSV_BOOL);
-    REQUIRE(scalars[4].type == DataType::CSV_NULL);
-    REQUIRE(scalars[5].type == DataType::CSV_INT8);
-    REQUIRE(scalars[6].type == DataType::CSV_DOUBLE);
-    REQUIRE(scalars[7].type == DataType::CSV_TIMESTAMP);
+    // Both rows fit in the first block. Lazy conversion returns the same
+    // values, so check the space between their payloads as well.
+    const auto last = rows[0][7].get_sv();
+    const auto end = reinterpret_cast<std::uintptr_t>(last.data()) + last.size();
+    const auto next = reinterpret_cast<std::uintptr_t>(rows[1][0].get_sv().data());
+    const size_t scalar_bytes = eager ? rows[0].size() * sizeof(CSVFieldScalar) : 0;
+    CHECK(next == end + scalar_bytes + Packed::header(rows[1].size()));
 
+    REQUIRE(rows[0][5].type() == DataType::CSV_INT8);
     REQUIRE(rows[0][0].get<std::string>() == "plain");
     REQUIRE(rows[0][1].get<std::string>() == "quoted");
     REQUIRE(rows[0][2].get<std::string>() == "a\"b");
