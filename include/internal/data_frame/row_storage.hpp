@@ -121,7 +121,7 @@ namespace csv {
                 }
 
             private:
-                PackedWriter arena_;
+                PackedWriter<false> arena_;
                 size_t count_ = 0;
             };
         }

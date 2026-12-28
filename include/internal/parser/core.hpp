@@ -311,7 +311,7 @@ namespace csv {
             }
 
             CSV_FORCE_INLINE void end_row(size_t start, size_t raw_end, size_t width) {
-                auto record = arena_.finish<EagerClassify>(width);
+                auto record = arena_.finish(width);
                 if (!record) {
                     if (output_) csv_push_row(*output_, CSVRow{});
                     return;
@@ -322,7 +322,7 @@ namespace csv {
 
         private:
             Sink* output_ = nullptr;
-            PackedWriter arena_;
+            PackedWriter<EagerClassify> arena_;
             std::shared_ptr<void> owner_;
             csv::string_view input_;
             const ParseFlagMap* flags_ = nullptr;

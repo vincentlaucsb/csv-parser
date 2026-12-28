@@ -454,9 +454,12 @@ from 4 to 256 KiB. Larger records get larger blocks. Unrepresentable records
 yield `RowTooLarge`. A failed speculative fragment can still be discarded
 before an error reaches the consumer.
 
-For eager rows, `PackedWriter` classifies the final field text and appends
-one `CSVFieldScalar` per field before publishing the row. If the values
-do not fit, the writer moves only the unfinished record to a fresh block.
+When allocating a text block, the eager `PackedWriter` reserves space for
+one scalar per field seen so far, subject to the text size limit. This
+avoids copying a large field just to append its scalar. The writer
+classifies the final text and appends one `CSVFieldScalar` per field
+before publishing the row. If the values do not fit, the writer moves
+only the unfinished record to a fresh block.
 A reader copies the indexed value into its `CSVField`. Text views and
 native bindings bypass these values. A `from_csv_row` factory gets an
 ordinary row and can use its cached values through field access.

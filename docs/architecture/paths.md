@@ -69,7 +69,7 @@ derived from the selected backend.
 
 ```mermaid
 flowchart LR
-  P[CSVRowOutput] --> W[PackedWriter]
+  P[CSVRowOutput] -->|compile-time classification policy| W[PackedWriter]
   W --> H[Scalar offset and cumulative field offsets]
   H --> D[Decoded text]
   D -->|eager| S[Scalar values]
