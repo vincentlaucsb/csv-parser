@@ -11,13 +11,18 @@ add_subdirectory(csv-parser)
 target_link_libraries(my_app PRIVATE csv_indexed)
 ```
 
-## Indexed DataFrame
+## Editing with csv::Document
 
-Include `<indexed_data_frame.hpp>` and use `csv::IndexedDataFrame<>`
+Include `<csv_document.hpp>` and use `csv::Document`
 for positional DataFrame editing. The same row lookup, cell assignment
 and insertion expressions work on a resident `csv::DataFrame<>`.
 
-\snippet tests/test_indexed_csv.cpp Indexed DataFrame Example
+The earlier `<indexed_data_frame.hpp>` include still works.
+`csv::IndexedDataFrame<>` and `csv::IndexedCSVEditor` are aliases for
+`csv::Document`. Use `csv::IndexedCSV` for direct control of the lower-level
+record index.
+
+\snippet tests/test_indexed_csv.cpp Document Example
 
 `empty()` discovers at most one data record. Positional reads and
 `read_rows(offset, limit)` advance as far as the requested range, or
@@ -54,7 +59,7 @@ for headerless files do not persist. For a separate export using a
 writer's own dialect, `writer << frame` writes the full visible header
 and all visible cells, including missing fields as empty values.
 
-Both exception modes support `IndexedDataFrame<>::try_create(path, error,
+Both exception modes support `Document::try_create(path, error,
 format)`, `try_at()`, `try_field()`, `try_assign()`, `try_n_rows()`,
 `try_write()` and the other checked methods. Check `CSVError` after
 each operation. The indexed provider supports positional editing.

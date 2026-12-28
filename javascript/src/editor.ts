@@ -14,7 +14,7 @@ export interface PreparedSave {
     finish(success: boolean): boolean;
 }
 
-export interface IndexedDataFrame {
+export interface Document {
     /** Names discovered so far. Read again after advancing the index. */
     readonly columns: string[];
     readonly availableRows: number;
@@ -51,7 +51,7 @@ function text(s: string) {
     return s;
 }
 
-function session(module: EditorModule): IndexedDataFrame {
+function session(module: EditorModule): Document {
     let active: EditorModule | undefined = module;
     let pending: object | undefined;
     function live() {
@@ -132,8 +132,8 @@ function session(module: EditorModule): IndexedDataFrame {
 }
 
 /** Open a private byte snapshot. Use in a worker for interactive applications. */
-export async function openDataFrame(input: string | Uint8Array | ArrayBuffer,
-    options: EditorOptions = {}): Promise<IndexedDataFrame> {
+export async function openDocument(input: string | Uint8Array | ArrayBuffer,
+    options: EditorOptions = {}): Promise<Document> {
     const { delimiter = ',', quoteChar = '"', header = true } = options;
     if (typeof header !== 'boolean') throw new TypeError('Expected a boolean header option');
     for (const c of [delimiter, quoteChar]) {
@@ -149,3 +149,7 @@ export async function openDataFrame(input: string | Uint8Array | ArrayBuffer,
     check(wasm.openFrame(delimiter.charCodeAt(0), quoteChar.charCodeAt(0), header));
     return session(wasm);
 }
+
+// Compatibility exports share the same factory and document type.
+export { openDocument as openDataFrame };
+export type IndexedDataFrame = Document;

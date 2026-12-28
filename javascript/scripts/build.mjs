@@ -30,7 +30,7 @@ if (process.argv[2] === '--decode-benchmark') {
     // Keep the editor and its virtual filesystem out of both parser binaries.
     // Inline this module's bytes so an embedded worker needs no asset URL.
     execFileSync('em++', [
-        'src/editor_bridge.cpp', '../extras/csv_indexed.cpp', '../extras/indexed_data_frame.cpp',
+        'src/editor_bridge.cpp', '../extras/csv_indexed.cpp', '../extras/csv_document.cpp',
         ...globSync(['../include/internal/*.cpp', '../include/internal/parser/*.cpp']).sort(),
         '-I../include', '-I../extras', '-I../third_party', '-std=c++17', '-O3', '-flto',
         '-DCLASSIFY_SCALAR_FLOAT_BACKEND_HEADER="fast_float/csv_fast_float_backend.hpp"',

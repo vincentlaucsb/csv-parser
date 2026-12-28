@@ -1,14 +1,16 @@
 #include <catch2/catch_all.hpp>
 #include "csv_indexed.hpp"
+#include "csv_document.hpp"
 #include "indexed_data_frame.hpp"
-#include <sstream>
 #include "shared/file_guard.hpp"
 
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,11 @@
 #include <signal.h>
 #include <sys/resource.h>
 #endif
+
+static_assert(std::is_same<csv::Document, csv::IndexedDataFrame<>>::value,
+    "The original DataFrame spelling must remain interchangeable with Document");
+static_assert(std::is_same<csv::Document, csv::IndexedCSVEditor>::value,
+    "IndexedCSVEditor must retain the Document API");
 
 namespace {
     using Fields = std::vector<std::string>;
@@ -838,7 +845,7 @@ TEST_CASE("Eager and indexed frames share checked positional operations and CSVW
         exercise_dataframe(*frame);
     }
     SECTION("File") {
-        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error);
+        auto frame = csv::Document::try_create(input.filename, error);
         REQUIRE(frame);
         exercise_dataframe(*frame);
     }
@@ -854,7 +861,7 @@ TEST_CASE("Indexed frame reads only requested rows and retains evicted fields in
         REQUIRE(out.good());
     }
     csv::CSVError error;
-    auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error);
+    auto frame = csv::Document::try_create(input.filename, error);
     REQUIRE(frame);
     CHECK(frame->available_rows() == 0);
     CHECK_FALSE(frame->try_empty(error));
@@ -885,7 +892,7 @@ TEST_CASE("Indexed frame saves projected columns and ragged rows without materia
     csv::CSVFormat format;
     csv::CSVError error;
     REQUIRE(format.header_row(0).try_delimiter(';', error));
-    auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format);
+    auto frame = csv::Document::try_create(input.filename, error, format);
     REQUIRE(frame);
     CHECK(frame->try_advance(1, error) == 1);
     CHECK(frame->n_cols() == 2);
@@ -918,7 +925,7 @@ TEST_CASE("Shared DataFrame operators keep indexing incremental and preserve cle
     FileGuard input("tests/data/frame-sparse.csv");
     FileGuard saved("tests/data/frame-sparse-output.csv");
     write_fixture(input, "id,name\n01,\"Ann\"\n02,Bob\n03,Cam");
-    csv::IndexedDataFrame<> frame(input.filename);
+    csv::Document frame(input.filename);
     CHECK_FALSE(frame.empty());
     frame[1]["name"] = "B, B";
     CHECK_FALSE(frame.complete());
@@ -927,12 +934,12 @@ TEST_CASE("Shared DataFrame operators keep indexing incremental and preserve cle
     CHECK(frame.complete());
     frame.write(saved.filename);
     CHECK(saved_bytes(saved) == "id,name\n01,\"Ann\"\n02,\"B, B\"\n03,Cam");
-    // [Indexed DataFrame Example]
-    csv::IndexedDataFrame<> document(input.filename);
+    // [Document Example]
+    csv::Document document(input.filename);
     document[1]["name"] = "updated";
     document.insert_column(1, "status", "pending");
     document.insert_row(0, {"00", "active", "added"});
-    // [Indexed DataFrame Example]
+    // [Document Example]
     CHECK(document[2]["name"].get_sv() == "updated");
     CHECK(document[0][1].get_sv() == "active");
     CHECK(document.at(1)["status"].get_sv() == "pending");
@@ -952,7 +959,7 @@ TEST_CASE("Indexed column edits honor the original header boundary") {
     REQUIRE(format.try_delimiter(',', error));
     SECTION("Generated suffix names leave explicit trailing blanks alone") {
         write_fixture(input, "item,\na,1\nb,2,c\n");
-        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format);
+        auto frame = csv::Document::try_create(input.filename, error, format);
         REQUIRE(frame);
         REQUIRE(frame->try_insert_column(0, "status", "pending", error));
         REQUIRE(frame->try_write(output.filename, error));
@@ -960,7 +967,7 @@ TEST_CASE("Indexed column edits honor the original header boundary") {
     }
     SECTION("Appending a column discovers all source fields first") {
         write_fixture(input, "item,id\na,1\nb,2,c\n");
-        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format);
+        auto frame = csv::Document::try_create(input.filename, error, format);
         REQUIRE(frame);
         REQUIRE(frame->try_append_column("status", "pending", error));
         REQUIRE(frame->try_write(output.filename, error));
@@ -968,7 +975,7 @@ TEST_CASE("Indexed column edits honor the original header boundary") {
     }
     SECTION("A headerless document saves no synthetic names") {
         write_fixture(input, "a,1\nb,2\n");
-        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format.no_header());
+        auto frame = csv::Document::try_create(input.filename, error, format.no_header());
         REQUIRE(frame);
         REQUIRE(frame->try_insert_column(1, "status", "pending", error));
         auto clean = frame->try_write_and_open(output.filename, error);
@@ -978,7 +985,7 @@ TEST_CASE("Indexed column edits honor the original header boundary") {
     }
     SECTION("Reject transformations which would silently remove a preamble") {
         write_fixture(input, "metadata\nitem,id\na,1\nb,2\n");
-        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format.header_row(1));
+        auto frame = csv::Document::try_create(input.filename, error, format.header_row(1));
         REQUIRE(frame);
         REQUIRE(frame->try_insert_column(1, "status", "pending", error));
         CHECK_FALSE(frame->try_write(output.filename, error));

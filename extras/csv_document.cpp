@@ -1,4 +1,4 @@
-#include "indexed_data_frame.hpp"
+#include "csv_document.hpp"
 
 #include <internal/data_frame/row_storage.hpp>
 #include <limits>

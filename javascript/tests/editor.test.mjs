@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openDataFrame } from 'quail-csv/editor';
+import { openDocument, openDataFrame } from 'quail-csv/editor';
+
+test('the original factory is an alias of openDocument', () => {
+    assert.equal(openDataFrame, openDocument);
+});
 
 const decode = bytes => new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes);
 
 test('reads the requested prefix and preserves clean source bytes', async () => {
     const source = '\ufeffid,note\r\n' + '0007,"line 1\nline 2,字"\r\n'.repeat(5000) + '9,tail,more';
-    const frame = await openDataFrame(new TextEncoder().encode(source));
+    const frame = await openDocument(new TextEncoder().encode(source));
     try {
         assert.deepEqual(frame.readRows(0, 1), [['0007', 'line 1\nline 2,字']]);
         assert.equal(frame.availableRows, 1);
@@ -23,7 +27,7 @@ test('reads the requested prefix and preserves clean source bytes', async () => 
 });
 
 test('a prepared save cannot erase intervening edits or acknowledge a different snapshot', async () => {
-    const frame = await openDataFrame('name,age\nAlice,30\nBob,25\n');
+    const frame = await openDocument('name,age\nAlice,30\nBob,25\n');
     try {
         frame.insertColumn(1, 'status', 'Pending');
         frame.setCell(1, 1, 'Approved');
@@ -56,8 +60,8 @@ test('a prepared save cannot erase intervening edits or acknowledge a different 
 
 test('headerless TSV, isolated documents, error recovery and retained page bytes', async () => {
     const input = new TextEncoder().encode('007\t東京\n001\ttext\n').buffer;
-    const frame = await openDataFrame(input, {header: false, delimiter: '\t'});
-    const second = await openDataFrame('other\n123\n');
+    const frame = await openDocument(input, {header: false, delimiter: '\t'});
+    const second = await openDocument('other\n123\n');
     try {
         const first = frame.readRows(0, 1);
         assert.throws(() => frame.readRows(-1, 1), RangeError);

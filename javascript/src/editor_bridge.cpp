@@ -1,11 +1,11 @@
-#include <indexed_data_frame.hpp>
+#include <csv_document.hpp>
 #include <emscripten/bind.h>
 #include <emscripten/em_js.h>
 #include <cstdint>
 #include <cstdio>
 
 namespace {
-    using Frame = csv::IndexedDataFrame<>;
+    using Frame = csv::Document;
     using emscripten::val;
     using csv::CSVError;
 

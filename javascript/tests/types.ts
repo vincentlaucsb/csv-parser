@@ -1,7 +1,9 @@
 import { createCSV, type Value, type ParseOptions } from 'quail-csv';
 import { createCSV as single } from 'quail-csv/single';
-import { openDataFrame, type IndexedDataFrame } from 'quail-csv/editor';
-const frame: IndexedDataFrame = await openDataFrame('code\n007');
+import { openDocument, openDataFrame, type Document, type IndexedDataFrame } from 'quail-csv/editor';
+const openLegacy: typeof openDocument = openDataFrame;
+const doc: Document = await openLegacy('code\n007');
+const frame: IndexedDataFrame = doc;
 const page: string[][] = frame.readRows(0, 500);
 // @ts-expect-error Editing preserves lexical values
 frame.setCell(0, 0, 7);

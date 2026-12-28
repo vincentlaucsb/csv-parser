@@ -52,18 +52,20 @@ Import `quail-csv/editor` to read pages and edit text without creating
 JavaScript arrays for the entire document. This optional entry point
 includes its own WebAssembly module. For a browser without a bundler,
 serve `dist/editor.js` and `dist/editor_wasm.mjs` together.
+The earlier names `openDataFrame` and `IndexedDataFrame` remain aliases
+for `openDocument` and its `Document` return type.
 
 ```js
-import { openDataFrame } from 'quail-csv/editor';
+import { openDocument } from 'quail-csv/editor';
 
-const frame = await openDataFrame('id,city\n007,Phoenix\n008,Tucson\n');
+const doc = await openDocument('id,city\n007,Phoenix\n008,Tucson\n');
 try {
-    const first = frame.readRows(0, 1); // [['007', 'Phoenix']]
-    frame.insertColumn(1, 'status', 'Pending');
-    frame.setCell(0, 1, 'Reviewed');
-    const bytes = frame.toUint8Array();
+    const first = doc.readRows(0, 1); // [['007', 'Phoenix']]
+    doc.insertColumn(1, 'status', 'Pending');
+    doc.setCell(0, 1, 'Reviewed');
+    const bytes = doc.toUint8Array();
 } finally {
-    frame.dispose();
+    doc.dispose();
 }
 ```
 
@@ -75,9 +77,9 @@ Values stay strings. Call `advance(count)` to index more records or
 `availableRows`, `complete` and `columns` describe the current index.
 `nRows()` requests the exact count and may scan to the end. Column
 insertion and deletion also finish the scan. To append, use
-`frame.insertRow(frame.nRows(), cells)`.
+`doc.insertRow(doc.nRows(), cells)`.
 
-For a host that writes asynchronously, call `const save = frame.prepareSave()`,
+For a host that writes asynchronously, call `const save = doc.prepareSave()`,
 persist `save.bytes`, then call `save.finish(true)` on success or
 `save.finish(false)` on failure. Only a successful acknowledgment of the
 latest unmodified snapshot returns true and adopts the new index. A later

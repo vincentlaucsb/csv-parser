@@ -54,10 +54,10 @@ await inChromium(async page => {
 
     const edited = await page.evaluate(async () => {
         const code = `
-            import { openDataFrame } from ${JSON.stringify(location.origin + '/editor.js')};
+            import { openDocument } from ${JSON.stringify(location.origin + '/editor.js')};
             onmessage = async event => {
                 try {
-                    const frame = await openDataFrame(event.data);
+                    const frame = await openDocument(event.data);
                     frame.readRows(0, 1);
                     const count = frame.availableRows;
                     frame.insertColumn(1, 'city', '東京');

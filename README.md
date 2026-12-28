@@ -839,13 +839,13 @@ has a header. For keyed lookups, duplicate-key policies, and grouping, see the
 
 Enable `CSV_BUILD_INDEXED_EDITOR` in a source build and link `csv_indexed`
 to edit a seekable CSV without retaining every decoded cell. Use
-`<indexed_data_frame.hpp>` for positional DataFrame access and
+`<csv_document.hpp>` for positional DataFrame access and
 `<csv_indexed.hpp>` for the lower-level record index.
 
 ```cpp
-#include <indexed_data_frame.hpp>
+#include <csv_document.hpp>
 
-csv::IndexedDataFrame<> doc("orders.csv");
+csv::Document doc("orders.csv");
 auto page = doc.read_rows(0, 500);
 if (!page.empty()) doc[0]["status"] = "reviewed";
 doc.write("orders-edited.csv");  // Destination must be new
