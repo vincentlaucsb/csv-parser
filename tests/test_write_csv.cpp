@@ -727,6 +727,24 @@ TEST_CASE("Explicit writers report write flush and file-opening failures", "[exp
         REQUIRE_FALSE(writer.try_write_row(error, "left", 23));
         REQUIRE(error.code == CSVErrorCode::WriteFailed);
     }
+#ifdef CSV_HAS_CXX20
+    SECTION("A failed batch drain leaves the next input row unread") {
+        // The first row exceeds the writer's 64 KiB batch threshold.
+        std::istringstream input(std::string(70000, 'x') + " next");
+        auto rows = std::ranges::istream_view<std::string>(input)
+            | std::views::transform([](const std::string& value) {
+                return std::array<csv::string_view, 1>{value};
+            });
+        FailingWriteBuffer buffer;
+        std::ostream output(&buffer);
+        CSVWriter<std::ostream> writer(output);
+        REQUIRE_FALSE(writer.try_write_rows(rows, error));
+        REQUIRE(error.code == CSVErrorCode::WriteFailed);
+        std::string remaining;
+        input >> remaining;
+        REQUIRE(remaining == "next");
+    }
+#endif
     SECTION("Flush failure") {
         FailingFlushBuffer buffer;
         std::ostream output(&buffer);
@@ -973,7 +991,7 @@ TEST_CASE("Checked empty-field quoting preserves row width", "[explicit_errors][
     REQUIRE_FALSE(error);
 }
 
-TEST_CASE("Checked field ranges stop on failure and roll back only their row", "[explicit_errors][writer][checked_range]") {
+TEST_CASE("Checked writes stop on failure and roll back only their row", "[explicit_errors][writer][checked_range]") {
     struct TestRow {
         struct Field {
             std::string text;
@@ -1003,13 +1021,22 @@ TEST_CASE("Checked field ranges stop on failure and roll back only their row", "
     };
     // Each position catches a different tentative prefix/delimiter rollback.
     const size_t failure = GENERATE(size_t{0}, size_t{1}, size_t{2});
-    TestRow row(failure);
+    TestRow rows[] = {TestRow(failure), TestRow(3)};
+    auto& row = rows[0];
     CSVError error;
     std::ostringstream output;
     CSVWriter<std::ostringstream> writer(output);
     writer.set_auto_flush(false);
     REQUIRE(writer.try_write_row(error, std::array<std::string, 1>{{"prefix"}}));
-    REQUIRE_FALSE(writer.try_write_row(error, row));
+    SECTION("Single row") {
+        REQUIRE_FALSE(writer.try_write_row(error, row));
+    }
+#ifdef CSV_HAS_CXX20
+    SECTION("Batch stops before the next row") {
+        REQUIRE_FALSE(writer.try_write_rows(rows, error));
+        REQUIRE(rows[1].accesses == 0);
+    }
+#endif
     REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
     REQUIRE(error.message() == "first field failure");
     REQUIRE(row.accesses == failure + 1);
@@ -1020,12 +1047,23 @@ TEST_CASE("Checked field ranges stop on failure and roll back only their row", "
     REQUIRE(output.str() == "prefix\nsuffix\n");
 }
 
-TEST_CASE("Checked field ranges reject unbound zero-width proxies", "[explicit_errors][writer][checked_range]") {
+TEST_CASE("Checked writes reject unbound zero-width proxies", "[explicit_errors][writer][checked_range]") {
     CSVError error;
     std::ostringstream output;
     CSVWriter<std::ostringstream> writer(output);
     writer.set_auto_flush(false);
     REQUIRE(writer.try_write_row(error, std::array<std::string, 1>{{"prefix"}}));
+    SECTION("Validation precedes size access") {
+        struct InvalidRow {
+            bool is_valid() const { return false; }
+            size_t size() const { ++size_calls; return 0; }
+            struct Field { csv::string_view get_sv() const { return {}; } };
+            Field try_field(size_t, CSVError&) const { return {}; }
+            mutable size_t size_calls = 0;
+        } row;
+        REQUIRE_FALSE(writer.try_write_row(error, row));
+        REQUIRE(row.size_calls == 0);
+    }
     SECTION("Unbound DataFrame row") {
         const DataFrameRow<std::string> row;
         REQUIRE_FALSE(writer.try_write_row(error, row));
@@ -1039,7 +1077,7 @@ TEST_CASE("Checked field ranges reject unbound zero-width proxies", "[explicit_e
     REQUIRE(output.str() == "prefix\n");
 }
 
-TEST_CASE("Checked field ranges preserve owning access results", "[explicit_errors][writer][checked_range]") {
+TEST_CASE("Checked writes preserve owning access results", "[explicit_errors][writer][checked_range]") {
     struct TestRow {
         struct Field {
             // Keep a temporary owning string alive until the writer consumes it.
@@ -1061,7 +1099,7 @@ TEST_CASE("Checked field ranges preserve owning access results", "[explicit_erro
 }
 
 #ifdef CSV_HAS_CXX17
-TEST_CASE("Checked field ranges accept immovable field results", "[explicit_errors][writer][checked_range]") {
+TEST_CASE("Checked writes accept immovable field results", "[explicit_errors][writer][checked_range]") {
     struct TestRow {
         struct Field {
             Field() = default;
@@ -1084,7 +1122,7 @@ TEST_CASE("Checked field ranges accept immovable field results", "[explicit_erro
 }
 #endif
 
-TEST_CASE("Checked field ranges retain edited cell storage while writing", "[explicit_errors][writer][checked_range]") {
+TEST_CASE("Checked writes retain edited cell storage while writing", "[explicit_errors][writer][checked_range]") {
     CSVError storage_error;
     auto source = internals::data_frame::RowStorageBuilder::make_row({"", ""},
         std::make_shared<internals::ColNames>(std::vector<std::string>{"left", "right"}), storage_error);

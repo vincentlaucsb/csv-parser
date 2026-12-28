@@ -168,8 +168,8 @@ int main() {
     csv::CSVWriter<std::ostringstream> writer(output);
     if (!writer.try_write_row(error, std::vector<std::string>{"A", "B"})) return 7;
     if (!writer.try_flush(error) || error || output.str() != "A,B\n") return 8;
-    // Keep checked row adapters covered in the real consumer standard, including
-    // C++11, rather than relying only on Catch2's C++14-or-later consumers.
+    // Exercise checked row and frame writes in the consumer's standard,
+    // including C++11. Catch2 requires C++14 or later.
     if (!writer.try_write_row(error, row)) return 27;
     if (!writer.try_write_frame(*frame, error)) return 28;
     if (!writer.try_flush(error) || error
