@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "../common.hpp"
 #include "data_frame_cell.hpp"
 #include "fwd.hpp"
 #include "indexed_proxy_iterator.hpp"
@@ -114,20 +115,14 @@ namespace csv {
             return this->size() == 0;
         }
 
-        /** Access a visible cell value by row index, allowing edits on mutable frames. */
 #if CSV_EXCEPTIONS_ENABLED
-        DataFrameCell operator[](size_t row_index) {
+        CSV_CONST_OVERLOAD(
+        /** Access a cell by row index. Editing requires a mutable column and frame. */
+        DataFrameCell operator[](size_t row_index), {
             return internals::checked_dataframe([&](CSVError& error) {
                 return this->try_field(row_index, error);
             });
-        }
-
-        /** Access a visible cell value by row index without allowing edits. */
-        DataFrameCell operator[](size_t row_index) const {
-            return internals::checked_dataframe([&](CSVError& error) {
-                return this->try_field(row_index, error);
-            });
-        }
+        })
 
         /** Access a visible cell value as a string_view without materializing a DataFrameCell.
          *

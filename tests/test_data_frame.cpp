@@ -1100,6 +1100,21 @@ TEST_CASE("Explicit keyed DataFrames retain key and conversion failure categorie
         auto row = frame->try_find("2", error);
         REQUIRE_FALSE(error);
         REQUIRE(row.try_field("value", error).get_sv() == "20");
+        REQUIRE(row.try_field("value", error).try_assign("23", error));
+
+        // A proxy from a const frame stays read-only even when stored in a
+        // mutable variable. Both lookup paths must still see the latest edit.
+        const auto& view = *frame;
+        auto read_only_row = view.try_find("2", error);
+        REQUIRE(read_only_row.try_field("value", error).get_sv() == "23");
+        REQUIRE_FALSE(read_only_row.try_field("value", error).try_assign("blocked", error));
+        REQUIRE(error.code == CSVErrorCode::ReadOnlyProxy);
+        REQUIRE(frame->try_column_view(1, error).try_field(1, error).try_assign("27", error));
+        auto read_only_column = view.try_column_view(1, error);
+        REQUIRE(read_only_column.try_field(1, error).get_sv() == "27");
+        REQUIRE_FALSE(read_only_column.try_field(1, error).try_assign("blocked", error));
+        REQUIRE(error.code == CSVErrorCode::ReadOnlyProxy);
+
         auto key_column = frame->try_column_view("id", error);
         REQUIRE_FALSE(key_column.try_erase(error));
         REQUIRE(error.code == CSVErrorCode::KeyColumnProtected);

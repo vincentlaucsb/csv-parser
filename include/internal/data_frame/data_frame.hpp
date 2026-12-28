@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "../common.hpp"
 #include "../csv_exceptions.hpp"
 #include "../csv_reader.hpp"
 #include "../csv_writer.hpp"
@@ -43,7 +44,7 @@ namespace csv {
 
         struct const_row_accessor {
             DataFrameRow<KeyType> operator()(const DataFrame<KeyType>* owner, size_t row_index) const {
-                return owner->make_const_row_proxy(row_index);
+                return owner->make_row_proxy(row_index);
             }
         };
 
@@ -359,34 +360,22 @@ namespace csv {
             return result;
         }
 
-        /** Access a column view by position. */
 #if CSV_EXCEPTIONS_ENABLED
-        DataFrameColumn<KeyType> column_view(size_t col_index) {
-            return internals::checked_dataframe([&](CSVError& error) {
-                return this->try_column_view(col_index, error);
-            });
-        }
-
+        CSV_CONST_OVERLOAD(
         /** Access a column view by position. */
-        DataFrameColumn<KeyType> column_view(size_t col_index) const {
+        DataFrameColumn<KeyType> column_view(size_t col_index), {
             return internals::checked_dataframe([&](CSVError& error) {
                 return this->try_column_view(col_index, error);
             });
-        }
+        })
 
+        CSV_CONST_OVERLOAD(
         /** Access a column view by name. */
-        DataFrameColumn<KeyType> column_view(const std::string& name) {
+        DataFrameColumn<KeyType> column_view(const std::string& name), {
             return internals::checked_dataframe([&](CSVError& error) {
                 return this->try_column_view(name, error);
             });
-        }
-
-        /** Access a column view by name. */
-        DataFrameColumn<KeyType> column_view(const std::string& name) const {
-            return internals::checked_dataframe([&](CSVError& error) {
-                return this->try_column_view(name, error);
-            });
-        }
+        })
 
         /**
          * Access a row by position with bounds checking.
@@ -415,35 +404,23 @@ namespace csv {
             return this->at(i);
         }
 
-        /**
-         * Access a row by position with bounds checking.
-         *
-         * @throws std::out_of_range if index is out of bounds
-         */
-        DataFrameRow<KeyType> at(size_t i) {
+        CSV_CONST_OVERLOAD(
+        /** Access a row by position with bounds checking.
+            @throws std::out_of_range if the index is out of bounds
+        */
+        DataFrameRow<KeyType> at(size_t i), {
             return internals::checked_dataframe([&](CSVError& error) { return this->try_at(i, error); });
-        }
+        })
 
-        /** Access a row by position with bounds checking (const version). */
-        DataFrameRow<KeyType> at(size_t i) const {
-            return internals::checked_dataframe([&](CSVError& error) { return this->try_at(i, error); });
-        }
-
-        /**
-         * Access a row by its key.
-         * Stored keys identify rows independently of subsequent key-column cell edits.
-         *
-         * @throws std::runtime_error if the DataFrame was not created with a key column
-         * @throws std::out_of_range if the key is not found
-         */
-        DataFrameRow<KeyType> operator[](const KeyType& key) {
+        CSV_CONST_OVERLOAD(
+        /** Access a row by its key.
+            Stored keys still identify rows after edits to the key column.
+            @throws std::runtime_error if the frame is unkeyed
+            @throws std::out_of_range if the key is not found
+        */
+        DataFrameRow<KeyType> operator[](const KeyType& key), {
             return internals::checked_dataframe([&](CSVError& error) { return this->try_find(key, error); });
-        }
-
-        /** Access a row by its key (const version). */
-        DataFrameRow<KeyType> operator[](const KeyType& key) const {
-            return internals::checked_dataframe([&](CSVError& error) { return this->try_find(key, error); });
-        }
+        })
 
         /**
          * Check if a key exists in the DataFrame.
@@ -469,45 +446,41 @@ namespace csv {
         }
 #endif
 
+        CSV_CONST_OVERLOAD(
         /** Checked positional row access. Failed lookups return an unbound proxy. */
-        row_type try_at(size_t index, CSVError& error) {
+        row_type try_at(size_t index, CSVError& error), {
             if (!this->validate_row_index(index, error)) return {};
             return this->make_row_proxy(index);
-        }
-        row_type try_at(size_t index, CSVError& error) const {
-            if (!this->validate_row_index(index, error)) return {};
-            return this->make_const_row_proxy(index);
-        }
-        row_type try_find(const KeyType& key, CSVError& error) {
+        })
+
+        CSV_CONST_OVERLOAD(
+        /** Look up a row by its stored key. Failure returns an unbound proxy. */
+        row_type try_find(const KeyType& key, CSVError& error), {
             const size_t index = this->try_position_of(key, error);
             return error ? row_type() : this->make_row_proxy(index);
-        }
-        row_type try_find(const KeyType& key, CSVError& error) const {
-            const size_t index = this->try_position_of(key, error);
-            return error ? row_type() : this->make_const_row_proxy(index);
-        }
+        })
+
         bool try_contains(const KeyType& key, CSVError& error) const {
             error.clear();
             if (!this->require_keyed_frame(error)) return false;
             this->ensure_key_index();
             return this->key_index_->find(key) != this->key_index_->end();
         }
-        column_type try_column_view(size_t index, CSVError& error) {
+
+        CSV_CONST_OVERLOAD(
+        /** Look up a column by position. Failure returns an unbound view. */
+        column_type try_column_view(size_t index, CSVError& error), {
             if (!this->validate_column_index(index, error)) return {};
             return column_type(this, index);
-        }
-        column_type try_column_view(size_t index, CSVError& error) const {
-            if (!this->validate_column_index(index, error)) return {};
-            return column_type(this, index);
-        }
-        column_type try_column_view(const std::string& name, CSVError& error) {
+        })
+
+        CSV_CONST_OVERLOAD(
+        /** Look up a column by name. Failure returns an unbound view. */
+        column_type try_column_view(const std::string& name, CSVError& error), {
             const size_t index = this->try_find_column(name, error);
             return error ? column_type() : column_type(this, index);
-        }
-        column_type try_column_view(const std::string& name, CSVError& error) const {
-            const size_t index = this->try_find_column(name, error);
-            return error ? column_type() : column_type(this, index);
-        }
+        })
+
         template<typename T = std::string>
         std::vector<T> try_column(const std::string& name, CSVError& error) const {
             const auto view = this->try_column_view(name, error);
@@ -687,7 +660,7 @@ namespace csv {
             std::unordered_map<GroupKey, std::vector<size_t>> grouped;
 
             for (size_t i = 0; i < storage_.rows().size(); i++) {
-                GroupKey group_key = group_func(this->make_const_row_proxy(i));
+                GroupKey group_key = group_func(this->make_row_proxy(i));
                 grouped[group_key].push_back(i);
             }
 
@@ -932,15 +905,10 @@ namespace csv {
             return this->storage_.view(row_index, column_index);
         }
 
-        DataFrameRow<KeyType> make_row_proxy(size_t row_index) {
+        CSV_CONST_OVERLOAD(row_type make_row_proxy(size_t row_index), {
             const auto& row = storage_.rows()[row_index];
-            return DataFrameRow<KeyType>(&row, this, row_index, static_cast<RowOverlay*>(nullptr), this->key_ptr_at(row_index));
-        }
-
-        DataFrameRow<KeyType> make_const_row_proxy(size_t row_index) const {
-            const auto& row = storage_.rows()[row_index];
-            return DataFrameRow<KeyType>(&row, this, row_index, static_cast<const RowOverlay*>(nullptr), this->key_ptr_at(row_index));
-        }
+            return row_type(&row, this, row_index, nullptr, this->key_ptr_at(row_index));
+        })
 
         bool erase_column_at_index(size_t column_index, CSVError& error) {
             if (!this->storage_.erase_column(column_index, this->key_column_index_, error)) return false;

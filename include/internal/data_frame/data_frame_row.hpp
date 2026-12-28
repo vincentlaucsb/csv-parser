@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "../common.hpp"
 #include "../csv_exceptions.hpp"
 #include "../csv_row.hpp"
 #include "../json_converter.hpp"
@@ -37,12 +38,6 @@ namespace csv {
             const KeyType* _key
         ) : row(_row), frame(_frame), row_index(_row_index), row_overlay(_edits), key_ptr(_key) {}
 
-        // Keep the documentation in the signature so Doxygen expands it for
-        // both overloads. Each body uses the corresponding constness of *this.
-#define CSV_CONST_OVERLOAD(signature, ...) \
-        signature __VA_ARGS__ \
-        signature const __VA_ARGS__
-
 #if CSV_EXCEPTIONS_ENABLED
         CSV_CONST_OVERLOAD(
         /** Access a field by name, including edits. Const access is read-only. */
@@ -73,8 +68,6 @@ namespace csv {
             const size_t index = this->try_find_column(name, error);
             return error ? DataFrameCell() : this->try_field(index, error);
         })
-
-#undef CSV_CONST_OVERLOAD
 
         bool try_erase(CSVError& error) {
             error.clear();
