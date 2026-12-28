@@ -76,6 +76,16 @@ flowchart LR
   D -->|lazy| A[Complete record in RawCSVData]
   S --> A
   R[CSVRow with width] -->|shared ownership| A
+  R -->|capture once| T[Field iterator]
+  T -->|shared ownership| A
+  T -->|index in captured span| F[CSVField value]
+  R -->|indexed access| F
+  R --> M[DataFrame column]
+  M -->|bind on each dereference| K[Cached read-only cell]
+  O[Editing overlay] -->|copy edited text under lock| K
+  click T "../../include/internal/iterator.hpp"
+  click F "../../include/internal/csv_row.cpp"
+  click K "../../include/internal/data_frame/data_frame_cell.hpp"
   V[Parallel CSVRowView] -->|large budget fallback| R
   V -->|borrows descriptors| B[CallbackBatch]
   B --> I[Shared input slice or repaired seam]
@@ -359,6 +369,8 @@ flowchart LR
 |---|---|---|---|
 | Synchronous CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Caller, local FIFO |
 | Background CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Shared queue, local for one slice or ordered prefix for multiple slices |
+| Forward and reverse field iteration | Field value borrowing the iterator's retained block | Already scanned | Caller |
+| DataFrame column iteration | One refreshed cell snapshot per dereference | Already scanned | Caller, overlay lock for edited rows |
 | Buffered rows before callback dispatch | Borrow existing packed rows | Already scanned | Caller |
 | Serial void callback | Direct views | Unbounded scans | Caller |
 | Serial bool or CSVError callback | Direct views | Bounded DFA only | Caller |

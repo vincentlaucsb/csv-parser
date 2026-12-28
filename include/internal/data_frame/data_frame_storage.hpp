@@ -44,10 +44,6 @@ namespace csv {
                     const auto* dirty = active_dirty();
                     return dirty ? dirty->bind(row, column) : clean_.bind(row, column);
                 }
-                CSV_FORCE_INLINE csv::string_view view(size_t row, size_t column) const {
-                    const auto* dirty = active_dirty();
-                    return dirty ? dirty->view(row, column) : clean_.view(row, column);
-                }
                 inline CellBinding try_bind(size_t row, size_t column, CSVError& error) const {
                     error.clear();
                     const auto* dirty = active_dirty();
@@ -61,6 +57,15 @@ namespace csv {
                         return CellBinding{nullptr, 0};
                     }
                     return binding;
+                }
+
+                // Use the same physical column and overlay that passed validation.
+                CSV_FORCE_INLINE csv::string_view try_view(size_t row, size_t column, CSVError& error) const {
+                    const CellBinding cell = try_bind(row, column, error);
+                    if (error) return {};
+                    csv::string_view value;
+                    if (cell.overlay && cell.overlay->try_get_view(cell.physical_column, value)) return value;
+                    return RowViewAccessor::view(rows()[row], cell.physical_column);
                 }
 
                 CSV_FORCE_INLINE const RowOverlay* find_edits(const CSVRow* row) const {

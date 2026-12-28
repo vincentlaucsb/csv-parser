@@ -53,6 +53,9 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - CSVRow
   - Owns a decoded record through a shared arena block.
   - Resolves field slices and supports index/name access.
+  - Forward and reverse field iterators share value-returning navigation
+    in `iterator.hpp`. Each concrete type defines its own direction and
+    keeps the original row span alive.
 
 - CSVField
   - Field-level typed conversion facade.
@@ -71,6 +74,13 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     the current proxy and expose reference/pointer-like `operator*` and
     `operator->`, as `CSVReader` does. `CSVRow` field iteration instead returns
     temporary field values, as described below.
+  - The indexed proxy iterator in `iterator.hpp` assigns the row proxy
+    by value. A column rebinds the cached cell in place on each read,
+    even at the same position. Edited text is copied under the overlay
+    lock once per dereference and can reuse the cell's string capacity.
+    Postfix movement copies only the position and accessor state.
+    Indexed text reads reuse the physical column and overlay from the
+    checked binding. Neither path caches a binding across edits.
   - DataFrame is deliberately row-backed. Structural edits use the simplest
     reliable strategy for each operation instead of forcing a uniform storage
     abstraction: row insert/erase mutate row vectors directly, column insert
@@ -544,8 +554,10 @@ same decoding, trimming and optional eager-scalar path as indexed access.
 Each iterator owns its original `RawCSVDataPtr` and captures `data_start`,
 `fields_start`, row length and column position. There is no parent-row pointer:
 reader reuse, assignment or destruction of the original row cannot redirect the
-iterator. The returned field itself does not own the bytes; a row or iterator
-for its chunk must outlive use of the field or its string views.
+iterator. Dereference and subscripting decode the packed field and optional
+scalar directly from that span. Neither creates another shared owner.
+The returned field borrows the bytes. A row or iterator for its chunk
+must outlive use of the field or its string views.
 
 An iterator-owned reference is unsafe when a standard adaptor dereferences a
 temporary iterator, and a chunk-owned field cache would retain one wrapper per
@@ -595,7 +607,7 @@ This invariant is canonical here and summarized in the root `AGENTS.md` guidance
 
 - Reader worker/iteration behavior, worker-owned EOF, and concurrent diagnostics
   publication:
-  - csv_reader.hpp, csv_reader.cpp, csv_reader_iterator.cpp, parser/scheduler.hpp,
+  - csv_reader.hpp, csv_reader.cpp, iterator.hpp, parser/scheduler.hpp,
     parser/driver.hpp, parser/orchestrator.hpp
 
 - Field extraction, backing storage, and trimming/unescaping:

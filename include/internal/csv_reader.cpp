@@ -302,6 +302,14 @@ namespace csv {
         return !error && !out.empty();
     }
 #if CSV_EXCEPTIONS_ENABLED
+    CSVReader::iterator CSVReader::begin() {
+        return rows().begin();
+    }
+
+    CSV_CONST CSVReader::iterator CSVReader::end() const noexcept {
+        return {};
+    }
+
     bool CSVReader::has_next_row() {
         return internals::checked_call([&](CSVError& error) { return try_has_next_row(error); });
     }

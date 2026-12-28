@@ -108,20 +108,19 @@ namespace csv {
 #endif
 
             row_iterator() = default;
-            row_iterator(CSVReader* reader) : reader_(reader) {}
+            row_iterator(CSVReader* reader) : daddy(reader) {}
             row_iterator(CSVReader* reader, T&& row)
-                : reader_(reader), row_(std::move_if_noexcept(row)) {}
+                : daddy(reader), row_(std::move_if_noexcept(row)) {}
 
+            CSV_CONST_OVERLOAD(
             /** Access the cached row. Advancing the iterator invalidates the reference. */
-            CONSTEXPR_14 reference operator*() { return row_; }
-            CONSTEXPR_14 reference operator*() const { return row_; }
-            CSV_FORCE_INLINE pointer operator->() { return std::addressof(row_); }
-            CSV_FORCE_INLINE pointer operator->() const { return std::addressof(row_); }
+            CONSTEXPR_14 reference operator*(), { return row_; })
+            CSV_CONST_OVERLOAD(CSV_FORCE_INLINE pointer operator->(), { return std::addressof(row_); })
 
             /** Advance to the next row, fetching it from the reader as needed. */
             CSV_FORCE_INLINE row_iterator& operator++() {
-                if (!reader_->read_row(row_))
-                    reader_ = nullptr;
+                if (!daddy->read_row(row_))
+                    daddy = nullptr;
                 return *this;
             }
 
@@ -130,8 +129,8 @@ namespace csv {
              */
             row_iterator operator++(int) {
                 auto previous = *this;
-                if (internals::supports_record_read<T>() && reader_->record_views_) {
-                    auto& retain = reader_->record_views_->retain_previous;
+                if (internals::supports_record_read<T>() && daddy->record_views_) {
+                    auto& retain = daddy->record_views_->retain_previous;
                     struct ResetRetention {
                         bool& retain;
                         ~ResetRetention() { retain = false; }
@@ -145,12 +144,12 @@ namespace csv {
             }
 
             CONSTEXPR bool operator==(const row_iterator& other) const noexcept {
-                return reader_ == other.reader_;
+                return daddy == other.daddy;
             }
 
             CONSTEXPR bool operator!=(const row_iterator& other) const noexcept { return !operator==(other); }
         private:
-            CSVReader* reader_ = nullptr;
+            CSVReader* daddy = nullptr;
             mutable T row_{};
         };
 
