@@ -149,9 +149,13 @@ flowchart LR
   V -->|wrong initial state| R[Repair slice]
   R --> J[Join fragments]
   V --> J
-  J --> O[Publish batches]
-  L --> O
-  O --> C[Caller drains]
+  J --> O[Publish through shared deque]
+  L -->|background| O
+  L -->|synchronous rows| F[Local FIFO]
+  O -->|packed or bound chunks| T[Detach vector or gather singletons]
+  T --> F
+  F --> C[Caller drains]
+  O -->|single pop or compact callback| C
   C -->|on demand| Q
   O -->|eligible callback prefetch| D
   click H "../../include/internal/parser/driver.cpp"
@@ -160,6 +164,8 @@ flowchart LR
   click S "../../include/internal/speculative/scanner.hpp"
   click W "../../include/internal/speculative/parallel_parser.hpp"
   click V "../../include/internal/speculative/validator.hpp"
+  click O "../../include/internal/thread_safe_deque.hpp"
+  click T "../../include/internal/reader_queue.hpp"
 ```
 
 The driver resolves background handoff independently of splitting. A
@@ -369,7 +375,7 @@ flowchart LR
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|
 | Synchronous CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Caller, local FIFO |
-| Background CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Shared queue, local for one slice or ordered prefix for multiple slices |
+| Background CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | One slice stays local and appends singletons to the shared queue. Multiple slices release ordered batches. Chunk reads detach vectors or gather leading singletons into the local FIFO. |
 | Forward and reverse field iteration | Field value borrowing the iterator's retained block | Already scanned | Caller |
 | DataFrame column iteration | One refreshed cell snapshot per dereference | Already scanned | Caller, overlay lock for edited rows |
 | Buffered rows before callback dispatch | Borrow existing packed rows | Already scanned | Caller |

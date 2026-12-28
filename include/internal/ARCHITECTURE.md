@@ -154,6 +154,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - ReaderQueue<CSVRow>
   - Owns a SingleThreadDeque for local rows and detached batches. Only a
     background coordinator needs a ThreadSafeDeque for producer handoff.
+  - [ThreadSafeDeque](thread_safe_deque.hpp) publishes singleton and
+    vector batches through the same locked append. A chunk read detaches
+    a vector with its cursor or gathers a bounded run of singletons using
+    the same locked drain as `RowCollection::drain_front`.
   - The driver chooses background handoff once when it resolves the
     format. A complete preview with one worker uses synchronous ordinary
     and bound reads. The queue preserves that choice across reader moves.
