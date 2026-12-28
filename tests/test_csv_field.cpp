@@ -466,6 +466,8 @@ TEST_CASE("CSVField Equality Operator", "[test_csv_field_operator==]") {
 #endif
 
 #include "shared/explicit_error_helpers.hpp"
+#include "shared/reader_sources.hpp"
+#include <limits>
 
 using namespace csv;
 
@@ -504,6 +506,79 @@ TEST_CASE("Explicit conversion errors share the expected error model", "[explici
 #if CSV_EXCEPTIONS_ENABLED
     REQUIRE_THROWS_AS(CSVField("text").get<int>(), std::runtime_error);
 #endif
+}
+
+TEST_CASE("CSVField rejects bigint to long double without changing the output", "[test_csv_field_try_get_long_double]") {
+    const auto text = GENERATE("9223372036854775808", "-9223372036854775809");
+    CAPTURE(text);
+    const auto check = [&](CSVField field) {
+        long double value = 9.5L;
+        CSVConversionError reason = CSVConversionError::None;
+        CHECK_FALSE(field.try_get(value, reason));
+        CHECK(reason == CSVConversionError::Overflow);
+        CHECK(value == 9.5L);
+        CHECK_FALSE(field.try_parse_decimal(value));
+        CHECK(value == 9.5L);
+        CHECK_FALSE(field.try_parse_decimal(value, ','));
+        CHECK(value == 9.5L);
+        CHECK(field.type() == DataType::CSV_BIGINT);
+        CHECK(field.get_sv() == text);
+#if CSV_EXCEPTIONS_ENABLED
+        CHECK_THROWS_MATCHES(field.get<long double>(), std::runtime_error,
+            Catch::Matchers::Message(csv_conversion_error_message(CSVConversionError::Overflow)));
+#endif
+#ifdef CSV_HAS_CXX17
+        const std::optional<long double> optional = field;
+        CHECK_FALSE(optional);
+#endif
+#ifdef CSV_HAS_STD_EXPECTED
+        const auto result = field.as<long double>();
+        REQUIRE_FALSE(result);
+        CHECK(result.error() == CSVConversionError::Overflow);
+#endif
+    };
+
+    SECTION("Fresh field") {
+        check(CSVField(text));
+    }
+    SECTION("Decimal parsing first caches the bigint classification") {
+        CSVField field(text);
+        long double value = -3.25L;
+        CHECK_FALSE(field.try_parse_decimal(value));
+        CHECK(value == -3.25L);
+        REQUIRE(field.type() == DataType::CSV_BIGINT);
+        check(field);
+    }
+    SECTION("Reader fields with eager or lazy classification") {
+        const bool eager = GENERATE(false, true);
+        CAPTURE(eager);
+        CSVFormat format;
+        format.eager_field_classification(eager);
+        csv_test::for_reader_sources(std::string("value\n") + text + '\n', format,
+            [&](CSVReader& reader, CSVError& error) {
+                CSVRow row;
+                REQUIRE(reader.try_read_row(row, error));
+                auto field = row.try_field(0, error);
+                REQUIRE_FALSE(error);
+                check(field);
+            });
+    }
+}
+
+TEST_CASE("CSVField converts signed 64-bit endpoints to long double", "[test_csv_field_try_get_long_double]") {
+    const bool negative = GENERATE(false, true);
+    CSVField field(negative ? "-9223372036854775808" : "9223372036854775807");
+    const auto endpoint = negative ? (std::numeric_limits<std::int64_t>::min)()
+                                   : (std::numeric_limits<std::int64_t>::max)();
+    CSVConversionError reason = CSVConversionError::Overflow;
+    long double value = 0;
+    REQUIRE(field.try_get(value, reason));
+    CHECK(reason == CSVConversionError::None);
+    CHECK(value == static_cast<long double>(endpoint));
+    value = 0;
+    REQUIRE(field.try_parse_decimal(value, ','));
+    CHECK(value == static_cast<long double>(endpoint));
+    CHECK(field.type() == DataType::CSV_INT64);
 }
 
 TEST_CASE("Const CSVField reads preserve lazy conversion semantics", "[const_csv_field]") {

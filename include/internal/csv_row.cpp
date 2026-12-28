@@ -143,21 +143,12 @@ namespace csv {
     }
 
     bool CSVField::try_parse_decimal(long double& dVal, const char decimalSymbol) {
-        // If field has already been parsed to empty, no need to do it aagin:
-        if (this->value_.type == DataType::CSV_NULL)
-                    return false;
-
-        if (this->value_.type == DataType::UNKNOWN)
-            this->get_value();
-
-        if (this->value_.type == DataType::CSV_NULL)
-            return false;
+        this->get_value();
 
         if (this->value_.type == DataType::CSV_STRING || this->value_.type == DataType::CSV_DOUBLE) {
             double parsed_value = 0;
             if (!classify_scalar::parse_float(this->sv.data(), this->sv.data() + this->sv.size(), parsed_value, decimalSymbol)) {
-                if (this->value_.type == DataType::CSV_DOUBLE)
-                    this->value_.type = DataType::CSV_STRING;
+                this->value_.type = DataType::CSV_STRING;
                 return false;
             }
 
@@ -165,16 +156,8 @@ namespace csv {
             this->value_.type = DataType::CSV_DOUBLE;
         }
 
-        // Integral types are not affected by decimalSymbol and need not be parsed again
-
-        // Either we already had an integral type before, or we we just got any numeric type now.
-        if (this->value_.type >= DataType::CSV_INT8 && this->value_.type <= DataType::CSV_DOUBLE) {
-            dVal = this->numeric_value_as_long_double();
-            return true;
-        }
-
-        // CSV_NULL or CSV_STRING, not numeric
-        return false;
+        // Integral fields keep their original classification for any separator.
+        return internals::convert_scalar(this->value_, dVal) == CSVConversionError::None;
     }
 
     bool CSVField::try_parse_timestamp(std::uint64_t& out) const noexcept {

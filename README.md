@@ -673,6 +673,12 @@ Use `get<T>()` when the field must convert and `try_get(out)` when your code
 handles empty or malformed values. Integer conversions check the target's
 range and reject negative values for unsigned types.
 
+Decimal integers outside the signed 64-bit range are classified as
+`CSV_BIGINT`. Numeric conversions report `CSVConversionError::Overflow`
+even for `long double`. Both `try_get` and `try_parse_decimal` return
+`false` and leave the destination unchanged. Use `get_sv()` to read the
+original digits.
+
 ```cpp
 csv::CSVReader reader("trades.csv");
 for (const auto& row : reader) {

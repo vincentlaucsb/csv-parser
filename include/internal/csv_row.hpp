@@ -120,16 +120,6 @@ namespace csv {
             return CSVConversionError::None;
         }
 
-        // A classified bigint has no parsed payload. The long double overload preserves its cached zero.
-        template<typename T>
-        CSVConversionError assign_bigint(double, T&) noexcept {
-            return CSVConversionError::Overflow;
-        }
-
-        inline CSVConversionError assign_bigint(double parsed, long double& out) noexcept {
-            return assign_scalar(parsed, out);
-        }
-
         template<typename T>
         CSVConversionError convert_scalar(const CSVFieldScalar& value, T& out) noexcept {
             if (scalar_is_integer(value.type))
@@ -137,7 +127,7 @@ namespace csv {
             if (value.type == DataType::CSV_DOUBLE)
                 return assign_scalar(value.floating, out);
             if (value.type == DataType::CSV_BIGINT)
-                return assign_bigint(value.floating, out);
+                return CSVConversionError::Overflow;
             return CSVConversionError::NotANumber;
         }
 
@@ -173,11 +163,11 @@ namespace csv {
 
         template<class Policy, typename T>
         CSVConversionError convert_field_span_with_policy(csv::string_view text, T& out) noexcept {
-            // The classifier supplies a value only when it recognizes a scalar.
+            // The classifier reports CSV_BIGINT without supplying a numeric value.
             CSVConversionError error = CSVConversionError::NotANumber;
             const auto type = classify_field_span(text, CSVTypedOutput<T>{ out, error },
                 classify_scalar::policy_pack<Policy>{});
-            return type == DataType::CSV_BIGINT ? assign_bigint(0, out) : error;
+            return type == DataType::CSV_BIGINT ? CSVConversionError::Overflow : error;
         }
 
         template<typename T>
@@ -230,7 +220,7 @@ namespace csv {
             return std::string(this->sv);
         }
 
-        /** Returns the value casted to the requested type, performing type checking before.
+        /** Return the field as the requested type after checking the conversion.
         *
         *  \par Valid options for T
         *   - std::string or csv::string_view
@@ -242,6 +232,9 @@ namespace csv {
         *   - Converting non-numeric values to any numeric type
         *   - Converting floating point values to integers
         *   - Converting a large integer to a smaller type that will not hold it
+        *   - Converting a `CSV_BIGINT` to a numeric type, including `long double`.
+        *     Decimal integers outside the signed 64-bit range report overflow.
+        *     Use get_sv() to access their original digits.
         *
         *  @note    This method is capable of parsing scientific E-notation.
         *           See @ref scalar_conversions for more details.
@@ -346,11 +339,13 @@ namespace csv {
             return classify_scalar::parse_hex(this->sv.data(), this->sv.data() + this->sv.size(), parsedValue);
         }
 
-        /** Attempts to parse a decimal (or integer) value using the given symbol,
-         *  returning `true` if the value is numeric.
+        /** Parse a number into @p dVal using @p decimalSymbol as the decimal
+         *  separator. Return false and leave @p dVal unchanged on failure,
+         *  including when the field is classified as `CSV_BIGINT`.
          *
-         *  @note This method also updates this field's type
-         *
+         *  @note Reinterpreting a string or floating point field updates its
+         *        type to `CSV_DOUBLE` on success or `CSV_STRING` on failure.
+         *        The original text is preserved.
          */
         bool try_parse_decimal(long double& dVal, const char decimalSymbol = '.');
 
@@ -779,16 +774,6 @@ namespace csv {
     CONSTEXPR_14 csv::string_view CSVField::get<csv::string_view>() const {
         return this->sv;
     }
-
-    /** Retrieve this field's value as a long double */
-    template<>
-    inline long double CSVField::get<long double>() const {
-        if (!is_num())
-            internals::throw_conversion_error(CSVConversionError::NotANumber);
-
-        return this->numeric_value_as_long_double();
-    }
-
 #endif
 
     // Preserve the existing constexpr view-retrieval API.

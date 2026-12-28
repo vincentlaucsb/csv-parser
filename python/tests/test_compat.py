@@ -281,6 +281,16 @@ class CompatReaderTests(unittest.TestCase):
 
         self.assertEqual([row.as_list(["id"]) for row in source], [["2"], ["3"]])
 
+    def test_numeric_filter_does_not_treat_oversized_integers_as_zero(self):
+        for value in (2**63, -(2**63) - 1):
+            with self.subTest(value=value):
+                with self.assertRaises(OverflowError):
+                    fastpycsv.greater("value", value)
+
+        data = "value\n-1\n0\n9223372036854775808\n"
+        source = fastpycsv.reader(io.StringIO(data)).filter(fastpycsv.less("value", 1))
+        self.assertEqual([row.as_list() for row in source], [["-1"], ["0"]])
+
     def test_reader_filter_materialized_rows(self):
         data = (
             "region,id,price,year\n"
