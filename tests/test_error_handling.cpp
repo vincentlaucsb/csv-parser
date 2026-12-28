@@ -538,33 +538,6 @@ TEST_CASE("Exception propagation through all entry points", "[error_handling][ap
     }
 }
 
-TEST_CASE("System error contains diagnostic information", "[error_handling][diagnostics]") {
-    SECTION("Mmap error message includes file information") {
-        std::string error_msg;
-        
-        try {
-            CSVReader reader("/tmp/definitely_does_not_exist_xyz.csv");
-            for (auto& row : reader) { (void)row; }
-            REQUIRE(false); // Should not reach here
-        }
-        catch (const std::system_error& e) {
-            error_msg = e.what();
-        }
-        catch (const std::exception& e) {
-            // May throw runtime_error before mmap if file doesn't exist
-            error_msg = e.what();
-        }
-        
-        // Error message should be informative
-        REQUIRE(!error_msg.empty());
-        
-        // If it's a system_error from mmap (not file open error), 
-        // it should contain diagnostic info
-        if (error_msg.find("Memory mapping failed") != std::string::npos) {
-            REQUIRE(error_msg.find("file=") != std::string::npos);
-        }
-    }
-}
 #endif
 
 #include "shared/explicit_error_helpers.hpp"
@@ -625,6 +598,63 @@ TEST_CASE("Explicit reads report late row errors and remain failed", "[explicit_
         validate(*reader);
     }
 }
+
+#if !defined(__EMSCRIPTEN__)
+TEST_CASE("Losing a file after opening reports the first failed mapping",
+    "[explicit_errors][error_handling][mmap]") {
+    const std::string path = "tests/data/fake_data/disappearing_mmap.csv";
+    const std::string header = "id,note\n";
+    const std::string suffix = ",awaiting-remap\n";
+    const size_t row_bytes = 7 + suffix.size();
+    const size_t preview_rows = (internals::CSV_HEAD_PREVIEW_SIZE - header.size()) / row_bytes;
+    const size_t offset = header.size() + preview_rows * row_bytes;
+    const size_t budget = internals::CSV_CHUNK_SIZE_DEFAULT;
+
+    CSVError error;
+    CSVFormat format;
+    format.header_row(0).threading(false);
+    REQUIRE(format.try_delimiter(',', error));
+    REQUIRE(format.try_chunk_size(budget, error));
+    std::unique_ptr<CSVReader> reader;
+    {
+        FileGuard file(path);
+        std::ofstream output(path, std::ios::binary);
+        output << header;
+        for (size_t i = 0; i < large_row_count; ++i) output << 1000000 + i << suffix;
+        output.close();
+        REQUIRE(output.good());
+        reader = CSVReader::try_open(path, error, format);
+        REQUIRE(reader);
+        REQUIRE_FALSE(error);
+    }
+
+    // The preview owns its bytes. Only a request beyond its last complete
+    // row should need the file again and fail to map the next window.
+    CSVRow row;
+    size_t count = 0;
+    while (reader->try_read_row(row, error)) ++count;
+    REQUIRE(count == preview_rows);
+    REQUIRE(error.code == CSVErrorCode::MappingFailed);
+    REQUIRE(error.system);
+    const auto system = error.system;
+    const std::string context = "Memory mapping failed during CSV parsing: file='" + path
+        + "' offset=" + std::to_string(offset) + " length=" + std::to_string(budget);
+    CHECK(std::string(error.context) == context);
+    REQUIRE_FALSE(reader->try_has_next_row(error));
+    CHECK(error.code == CSVErrorCode::MappingFailed);
+    CHECK(error.system == system);
+    CHECK(std::string(error.context) == context);
+#if CSV_EXCEPTIONS_ENABLED
+    try {
+        reader->read_row(row);
+        FAIL("Expected a mapping failure");
+    } catch (const std::system_error& caught) {
+        CHECK(caught.code() == system);
+        CHECK(std::string(caught.what()) == std::system_error(system, context).what());
+    }
+#endif
+}
+#endif
 
 TEST_CASE("A worker read failure is returned after the initial window", "[explicit_errors][chunk_boundary]") {
     const bool threaded = GENERATE(false, true);

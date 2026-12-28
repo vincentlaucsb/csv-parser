@@ -107,13 +107,16 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp
   - Speculative scanner, row-fragment validation/repair, and optional threaded chunk parser.
   - Speculative-only helpers live under `csv::internals::speculative`.
-  - Compiled out when `CSV_ENABLE_THREADS=0`.
+  - Parallel parsing needs threads, a pool with multiple workers and
+    at least two slices. The WebAssembly bridge enables the scanner
+    and validator alone with `CSV_ENABLE_SPECULATIVE_SCAN`.
 
 - parser/orchestrator.hpp
   - Chooses serial or speculative execution from the same format and window
-    criteria for ordinary and bound records. Speculative workers fill their
-    existing chunk vectors with the requested record type. Validation and
-    repair precede transfer of each vector into the shared queue implementation.
+    criteria for ordinary rows, bound records and compact callbacks.
+    This is the sole window dispatch point. One-worker and short windows
+    stay local. Workers fill each speculative slice with the requested
+    record type. Validation and repair precede transfer to the shared queue.
     Only the caller commits a validated record to its destination variables.
   - Owns Unicode BOM handling: scans the first source window once, rejects UTF-16/UTF-32,
     and hands parsers a BOM-free view while reporting completed prefixes in source bytes.

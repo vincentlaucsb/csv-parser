@@ -7,7 +7,9 @@
 #include "internal/speculative/validator.hpp"
 #include "shared/file_guard.hpp"
 
+#include <cfenv>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <mutex>
 #include <fstream>
@@ -139,8 +141,117 @@ TEST_CASE("Speculative scanner preserves escaped quote pairs in quoted interpret
     REQUIRE(speculation.inside_scan.records_seen == 1);
     REQUIRE_FALSE(speculation.inside_scan.ending_state.quote_escape);
 }
+
+TEST_CASE("Quoted start odds have known roots for balanced scans", "[speculative][probability]") {
+    PrefixScanResult outside, inside;
+    outside.total_states = inside.total_states = 2;
+    outside.unquoted_states = inside.unquoted_states = 1;
+
+    // For equal unquoted fractions of 1/2, the two roots are -1 and
+    // the likelihood ratio. Swapping the evidence inverts the odds.
+    const long double log_half = std::log(0.5L);
+    CHECK(quoted_odds_from_probability_model(outside, inside) == 1);
+    inside.log_other_start_valid_probability = log_half;
+    CHECK(std::fabs(quoted_odds_from_probability_model(outside, inside) - 0.5L) < 1e-12L);
+    CHECK(std::fabs(quoted_odds_from_probability_model(inside, outside) - 2) < 1e-12L);
+}
+
+TEST_CASE("The odds model handles a missing quadratic or constant term", "[speculative][probability]") {
+    // Supply independent fractions directly. The scanner ordinarily
+    // samples complementary fractions from a single quote-parity pass.
+    PrefixScanResult outside, inside;
+    outside.total_states = inside.total_states = 4;
+    outside.unquoted_states = 3;
+    inside.log_other_start_valid_probability = std::log(0.5L);
+    // The equation reduces to x / 4 - 1 / 8 = 0.
+    CHECK(std::fabs(quoted_odds_from_probability_model(outside, inside) - 0.5L) < 1e-12L);
+
+    outside.unquoted_states = inside.unquoted_states = 4;
+    // The roots are now -1 and 0.
+    CHECK(quoted_odds_from_probability_model(outside, inside) == 0);
+}
+
+TEST_CASE("The log likelihood cutoffs are strict", "[speculative][probability]") {
+    // At opposite extremes of the unquoted fraction, the positive root
+    // is the square root of the likelihood ratio, even at the cutoffs.
+    PrefixScanResult outside, inside;
+    outside.total_states = inside.total_states = inside.unquoted_states = 1;
+    const auto odds = [&](long double log_ratio) {
+        outside.log_other_start_valid_probability = log_ratio > 0 ? -log_ratio : 0;
+        inside.log_other_start_valid_probability = log_ratio < 0 ? log_ratio : 0;
+        return quoted_odds_from_probability_model(outside, inside);
+    };
+    CHECK(odds(-65) == 0);
+    CHECK(std::fabs(odds(-64) / std::exp(-32.L) - 1) < 1e-12L);
+    CHECK(std::fabs(odds(64) / std::exp(32.L) - 1) < 1e-12L);
+    CHECK(odds(65) == std::numeric_limits<long double>::infinity());
+}
+
+TEST_CASE("Speculative prefix boundaries preserve the quote state", "[speculative][scanner]") {
+    const auto flags = make_parse_flags(',', '"');
+
+    SECTION("Zero split size produces no slices") {
+        CHECK(make_speculative_parse_chunks("a,b\n", {}, 0, SpeculativeScanner(flags)).empty());
+    }
+    SECTION("The closing quote is the last sampled byte") {
+        const auto result = SpeculativeScanner(flags, 4).speculate(1, 3, "end\"x");
+        CHECK(result.inside_scan.first_quote_close == 3);
+        CHECK(result.assumed_start_state.quote_escape);
+        CHECK_FALSE(result.ambiguous);
+        CHECK_FALSE(result.used_probability_model);
+    }
+    SECTION("Empty and separator-only samples leave both coefficients zero") {
+        const auto input = GENERATE(as<std::string>{}, "", ",");
+        const auto result = SpeculativeScanner(flags).speculate(1, 3, input);
+        CHECK(unquoted_ratio(result.outside_scan) == 1);
+        CHECK(unquoted_ratio(result.inside_scan) == 0);
+        CHECK(result.used_probability_model);
+        CHECK(result.quoted_start_odds == 0);
+        CHECK_FALSE(result.assumed_start_state.quote_escape);
+    }
+    SECTION("A nonempty unquoted sample gives a linear equation") {
+        const auto result = SpeculativeScanner(flags).speculate(1, 3, "a,b");
+        CHECK(result.used_probability_model);
+        CHECK(result.quoted_start_odds == 0);
+        CHECK_FALSE(result.assumed_start_state.quote_escape);
+    }
+    SECTION("Neither interpretation has a possible separator") {
+#if defined(FE_INVALID)
+        std::fenv_t environment;
+        REQUIRE(std::feholdexcept(&environment) == 0);
+#endif
+        const auto result = SpeculativeScanner(flags).speculate(1, 3, "a\"b");
+#if defined(FE_INVALID)
+        const int invalid = std::fetestexcept(FE_INVALID);
+        REQUIRE(std::fesetenv(&environment) == 0);
+        CHECK(invalid == 0);
+#endif
+        CHECK(result.used_probability_model);
+        CHECK_FALSE(result.used_record_size_heuristic);
+        CHECK(result.quoted_start_odds == 0);
+        CHECK_FALSE(result.assumed_start_state.quote_escape);
+    }
+}
+
+TEST_CASE("Near ties use record size on both sides of even odds", "[speculative][probability]") {
+    // These samples differ by about 1 / count from even odds. Bracket
+    // the one-in-a-million tolerance without depending on exact rounding.
+    const size_t count = GENERATE(990000u, 1010000u);
+    const bool favors_quoted = GENERATE(false, true);
+    const std::string separators(count, ',');
+    const auto sample = favors_quoted ? "\"" + separators : ",\"" + separators + "\",,";
+    const SpeculativeScanner scanner(make_parse_flags(',', '"'), sample.size());
+    const auto result = scanner.speculate(1, 3, sample);
+    const bool tie = count > 1000000;
+    REQUIRE(result.ambiguous);
+    CHECK((result.quoted_start_odds > 1) == favors_quoted);
+    CHECK(result.used_probability_model == !tie);
+    CHECK(result.used_record_size_heuristic == tie);
+    CHECK(result.assumed_start_state.quote_escape == (favors_quoted && !tie));
+}
 #endif
 
+#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("Parsed chunk rows split edge fragments from complete rows", "[raw_csv_parse][fragments]") {
     CSVParserCore<std::vector<CSVRow>> parser(
         internals::make_parse_flags(',', '"'),
@@ -409,6 +520,10 @@ TEST_CASE("Speculative validator carries split rows across chunks without record
 }
 
 namespace {
+    std::shared_ptr<parallel::IndexedTaskPool> worker_pool(size_t workers) {
+        return std::make_shared<parallel::IndexedTaskPool>(workers);
+    }
+
     struct PrefixSink {
         std::vector<CSVRow> rows;
         std::mutex mutex;
@@ -448,7 +563,7 @@ TEST_CASE("Parallel parser releases the validated prefix before a later slice fi
     const auto chunks = make_speculative_parse_chunks(*bytes, bytes, 7, SpeculativeScanner(flags));
     PrefixSink sink;
     ParallelChunkParser<PausingParser, std::vector<CSVRow>, PrefixSink*> parser(
-        flags, WhitespaceMap(), 2, &sink);
+        flags, WhitespaceMap(), worker_pool(2), &sink);
     const auto result = parser.parse_chunks(chunks, sink);
 
     REQUIRE(result.chunks_processed == 2);
@@ -488,7 +603,7 @@ TEST_CASE("ParallelCSVParser repairs speculative worker output in order", "[raw_
     chunks.push_back(second);
 
     std::vector<CSVRow> output;
-    ParallelCSVParser<> parser(parse_flags, ws_flags, 2);
+    ParallelCSVParser<> parser(parse_flags, ws_flags, worker_pool(2), nullptr);
     const auto result = parser.parse_chunks(chunks, output);
 
     REQUIRE(result.chunks_processed == 2);
@@ -519,7 +634,7 @@ TEST_CASE("ParallelCSVParser parses caller-owned chunks from the speculative sca
     REQUIRE(chunks.size() > 3);
 
     std::vector<CSVRow> output;
-    ParallelCSVParser<> parser(parse_flags, ws_flags, 3);
+    ParallelCSVParser<> parser(parse_flags, ws_flags, worker_pool(3), nullptr);
     const auto result = parser.parse_chunks(chunks, output);
 
     REQUIRE(result.chunks_processed == chunks.size());
@@ -552,7 +667,7 @@ TEST_CASE("ParallelCSVParser preserves column names for emitted rows", "[raw_csv
     REQUIRE(chunks.size() > 1);
 
     std::vector<CSVRow> output;
-    ParallelCSVParser<> parser(parse_flags, ws_flags, 2, col_names);
+    ParallelCSVParser<> parser(parse_flags, ws_flags, worker_pool(2), col_names);
     const auto result = parser.parse_chunks(chunks, output);
 
     REQUIRE(result.chunks_processed == chunks.size());
@@ -594,7 +709,7 @@ TEST_CASE("ParallelCSVParser can leave the final split row pending", "[raw_csv_p
     chunks.push_back(second);
 
     std::vector<CSVRow> output;
-    ParallelCSVParser<> parser(parse_flags, ws_flags, 2);
+    ParallelCSVParser<> parser(parse_flags, ws_flags, worker_pool(2), nullptr);
     const auto result = parser.parse_chunks(chunks, output, false);
 
     REQUIRE(result.chunks_processed == 2);
@@ -616,7 +731,7 @@ TEST_CASE("ParallelCSVParser repairs chunks split between CR and LF", "[raw_csv_
     REQUIRE(chunks.size() == 3);
 
     std::vector<CSVRow> output;
-    ParallelCSVParser<> parser(parse_flags, ws_flags, 2);
+    ParallelCSVParser<> parser(parse_flags, ws_flags, worker_pool(2), nullptr);
     const auto result = parser.parse_chunks(chunks, output);
 
     REQUIRE(result.chunks_processed == chunks.size());
@@ -854,7 +969,7 @@ TEST_CASE("Typed speculative repair preserves serial values and record boundarie
     // The second chunk starts inside the selected multiline field.
     chunks[1].speculation.assumed_start_state = ParserDFAState();
 
-    TypedTestParallelParser parallel(flags, ws, 2, &plan);
+    TypedTestParallelParser parallel(flags, ws, worker_pool(2), &plan);
     ThreadSafeDeque<TypedTestRecord> released;
     const auto result = parallel.parse_chunks(chunks, released);
     REQUIRE(result.repair_count > 0);
@@ -899,7 +1014,7 @@ TEST_CASE("Speculative fragment repair retains a blank record at a window bounda
     const auto chunks = make_speculative_parse_chunks(*bytes, bytes, 2, SpeculativeScanner(flags));
 
     SECTION("Ordinary rows") {
-        ParallelCSVParser<> parallel(flags, WhitespaceMap{}, 2);
+        ParallelCSVParser<> parallel(flags, WhitespaceMap{}, worker_pool(2), nullptr);
         std::vector<CSVRow> rows;
         parallel.parse_chunks(chunks, rows);
         REQUIRE(rows.size() == 3);
@@ -910,7 +1025,7 @@ TEST_CASE("Speculative fragment repair retains a blank record at a window bounda
 
     SECTION("Typed records") {
         const TypedTestPlan plan{{0}, {}};
-        TypedTestParallelParser parallel(flags, WhitespaceMap{}, 2, &plan);
+        TypedTestParallelParser parallel(flags, WhitespaceMap{}, worker_pool(2), &plan);
         ThreadSafeDeque<TypedTestRecord> rows;
         parallel.parse_chunks(chunks, rows);
         REQUIRE(rows.size() == 3);
@@ -999,4 +1114,5 @@ TEST_CASE("StreamParser stays serial in no-thread builds", "[raw_csv_parse][stre
     REQUIRE(parser.speculative_diagnostics().chunks == 0);
     REQUIRE(output.size() == 3);
 }
+#endif
 #endif

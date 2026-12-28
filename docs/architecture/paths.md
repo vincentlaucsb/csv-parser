@@ -129,8 +129,9 @@ flowchart LR
   Q[Caller needs rows] --> H{Background handoff}
   H -->|no coordinator| L[Local scanner]
   H -->|shared queue| D[Coordinator requests one window]
-  D -->|large enough| S[Split and speculate]
-  D -->|one worker or short window| L
+  D --> E{Eligible for splitting}
+  E -->|multiple workers and slices| S[Split and speculate]
+  E -->|otherwise| L
   S --> W[Indexed workers]
   W -->|bound or compact| B[Finish generation]
   W -->|packed rows ready prefix| V
@@ -145,7 +146,8 @@ flowchart LR
   O -->|eligible callback prefetch| D
   click H "../../include/internal/parser/driver.cpp"
   click D "../../include/internal/parser/scheduler.hpp"
-  click S "../../include/internal/parser/orchestrator.hpp"
+  click E "../../include/internal/parser/orchestrator.hpp"
+  click S "../../include/internal/speculative/scanner.hpp"
   click W "../../include/internal/speculative/parallel_parser.hpp"
   click V "../../include/internal/speculative/validator.hpp"
 ```
@@ -158,8 +160,15 @@ Readers ask the queue whether to wait. After publication ends they join
 the task and drain remaining rows before reporting a worker failure.
 
 Multiple workers require a threaded build, enabled threading and eligible
-source size. Stream extent may become known incrementally. Small windows can
-take the local scanner even with multiple workers configured.
+source size. Stream extent may become known incrementally. The orchestrator
+keeps windows that fit in one slice local, including a short final window.
+Only windows with multiple slices reach the parallel parser. The output
+type selects ordered prefix release or a single barrier per window.
+
+For each slice, the scanner checks quote boundaries and record counts
+before estimating the odds of starting inside a quote. Near ties use the
+shorter maximum record length. The first slice always begins at a known
+record boundary. The validator repairs any incorrect guess before release.
 
 Packed workers signal readiness under the pool mutex. The coordinator
 validates the contiguous prefix in order, releasing the lock for seam
@@ -255,11 +264,13 @@ seek nor a saved scanner. Each invocation creates a fresh visitor.
 flowchart LR
   Q[Reader queue] -->|pending rows first| D[Caller drains validated batches]
   Q -->|needs input| S[Existing coordinator]
-  S --> W[Workers or local scanner]
-  W --> V[Validate and repair seams]
-  V --> B[CallbackBatch with input owner and decoded bytes]
+  S --> W{Split window}
+  W -->|yes| V[Workers then validate and repair seams]
+  W -->|no| L[Local compact scan]
+  L --> B[CallbackBatch with input owner and decoded bytes]
+  V --> B
   B --> D
-  V -->|eligible void callback| P[Prefetch at most one more window]
+  B -->|eligible void callback| P[Prefetch at most one more window]
   P --> W
   D -->|false| J[Join producer and retain unread suffix]
   J -->|another callback| Q
@@ -347,16 +358,16 @@ flowchart LR
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|
 | Synchronous CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Caller, local FIFO |
-| Background CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Shared queue, ordered prefix for parallel slices |
+| Background CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Shared queue, local for one slice or ordered prefix for multiple slices |
 | Buffered rows before callback dispatch | Borrow existing packed rows | Already scanned | Caller |
 | Serial void callback | Direct views | Unbounded scans | Caller |
 | Serial bool or CSVError callback | Direct views | Bounded DFA only | Caller |
-| Parallel void callback below 2 GiB | Compact spans | Unbounded scans | Window barrier, eligible file prefetch |
-| Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Window barrier, on demand |
+| Parallel void callback below 2 GiB | Compact spans | Unbounded scans | Local or window barrier, eligible file prefetch |
+| Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Local or window barrier, on demand |
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
-| Dense native record | Typed fields | Bypassed on success | Caller or background staging |
-| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging |
+| Dense native record | Typed fields | Bypassed on success | Caller or background staging, barrier for multiple slices |
+| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, barrier for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |
