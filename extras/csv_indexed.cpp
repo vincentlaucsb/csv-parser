@@ -1,4 +1,5 @@
 #include "csv_indexed.hpp"
+#include "indexed_data_frame.hpp"
 
 #include <internal/data_frame/row_storage.hpp>
 #include <internal/parser/core.hpp>
@@ -751,6 +752,54 @@ namespace csv {
             if (quote_field) bytes.push_back(quote);
         }
         return true;
+    }
+
+    // The projected writer shares the indexed dialect encoder and exclusive
+    // destination creation. Read a bounded page at a time, with no per-record
+    // edits stored for columns that have a default.
+    bool internals::indexed::IndexedStorage::write_projected(
+        const std::string& path, CSVError& error) const {
+        const auto& state = *editor_->state_;
+        if (state.format.get_header() > 0 || !format_.get_col_names().empty()) {
+            return fail_static(error, CSVErrorCode::UnsupportedOperation,
+                "Structural saves require a first-record header or no header");
+        }
+        auto output = create_output(path);
+        if (!output) return fail_static(error, CSVErrorCode::OpenFailed,
+            "Cannot exclusively create the indexed DataFrame destination");
+        const auto put = [&](const char* data, size_t size) {
+            return !size || std::fwrite(data, 1, size, output.get()) == size || write_failed(error);
+        };
+        bool first = true;
+        std::string encoded;
+        if (state.bom && !put("\xEF\xBB\xBF", 3)) return false;
+        const auto write_row = [&](const CSVRow& row) {
+            if (!state.encode(row, nullptr, encoded, first && !state.bom, error)) return false;
+            if (!first && !put(state.newline.data(), state.newline.size())) return false;
+            first = false;
+            return put(encoded.data(), encoded.size());
+        };
+        if (state.format.get_header() >= 0) {
+            // Late wide records create placeholder names, not header cells.
+            // Preserve explicitly supplied trailing empty fields.
+            auto labels = columns();
+            while (!labels.empty() && layout_[labels.size() - 1].generated) labels.pop_back();
+            const auto header = data_frame::RowStorageBuilder::make_row(labels, names_, error);
+            if (error || !write_row(header)) return false;
+        }
+        for (size_t offset = 0; offset < available_rows();) {
+            const auto count = (std::min)(page_records, available_rows() - offset);
+            const auto page = try_read_rows(offset, count, error);
+            if (error) return false;
+            for (const auto& row : page) {
+                if (!write_row(row)) return false;
+            }
+            offset += count;
+        }
+        const bool terminal = state.records.empty() || state.records.back().end() != state.source_size;
+        if (!first && (terminal || encoded.empty()) && !put(state.newline.data(), state.newline.size()))
+            return false;
+        return std::fclose(output.release()) == 0 || write_failed(error);
     }
 
     bool IndexedCSV::State::emit(const std::string& destination, State* rebased, CSVError& error) const {

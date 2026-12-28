@@ -268,8 +268,8 @@ namespace internals {
     template<typename T>
     struct is_data_frame : std::false_type {};
 
-    template<typename KeyType>
-    struct is_data_frame<DataFrame<KeyType>> : std::true_type {};
+    template<typename KeyType, typename Storage>
+    struct is_data_frame<DataFrame<KeyType, Storage>> : std::true_type {};
 
     template<typename T>
     struct is_data_frame_row : std::false_type {};
@@ -436,6 +436,12 @@ namespace internals {
          *  apply, and auto-flush flushes the stream once at the end of the document.
          */
 #if CSV_EXCEPTIONS_ENABLED
+        template<typename KeyType, typename Storage>
+        DelimWriter& operator<<(const DataFrame<KeyType, Storage>& frame) {
+            internals::checked_call([&](CSVError& error) { return this->try_write_frame(frame, error); });
+            return *this;
+        }
+
         template<typename KeyType>
         DelimWriter& operator<<(const DataFrame<KeyType>& frame) {
             append_range_fields(frame.columns());
@@ -651,8 +657,8 @@ namespace internals {
          *  Visible edits and structural column changes are preserved. A frame with
          *  no data rows still writes its header.
          */
-        template<typename KeyType>
-        bool try_write_frame(const DataFrame<KeyType>& frame, CSVError& error) {
+        template<typename KeyType, typename Storage>
+        bool try_write_frame(const DataFrame<KeyType, Storage>& frame, CSVError& error) {
             return this->checked_write(error, frame);
         }
 
@@ -799,6 +805,23 @@ namespace internals {
         template<typename T, typename U, typename... Rest>
         bool checked_write_call(CSVError&, T&& first, U&& second, Rest&&... rest) {
             this->write_row(std::forward<T>(first), std::forward<U>(second), std::forward<Rest>(rest)...);
+            return true;
+        }
+
+        template<typename KeyType, typename Storage>
+        bool checked_write_record(const DataFrame<KeyType, Storage>& frame, CSVError& error, int) {
+            // Resolve the full schema before emitting a header for a lazy source.
+            const size_t count = frame.try_n_rows(error);
+            if (error) return false;
+            append_range_fields(frame.columns());
+            end_record();
+            for (size_t i = 0; i < count; ++i) {
+                const auto row = frame.try_at(i, error);
+                if (error || !this->append_checked_row(row, error, 0)) return false;
+                flush_batch_if_needed();
+                if (!this->check_write_status(error)) return false;
+            }
+            finish_write_call();
             return true;
         }
 

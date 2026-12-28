@@ -1,5 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include "csv_indexed.hpp"
+#include "indexed_data_frame.hpp"
+#include <sstream>
 #include "shared/file_guard.hpp"
 
 #include <cstdio>
@@ -795,3 +797,192 @@ TEST_CASE("Throwing indexed reads preview current and original rows after reorde
         {"1", "first"}, {"2", "edited"}, {"5", "added"}, {"3", "third"}, {"4", "last"}});
 }
 #endif
+
+namespace {
+    template<typename Frame>
+    void exercise_dataframe(Frame& frame) {
+        csv::CSVError error;
+        auto row = frame.try_at(0, error);
+        REQUIRE_FALSE(error);
+        auto cell = row.try_field("name", error);
+        REQUIRE_FALSE(error);
+        REQUIRE(cell.try_assign("alpha", error));
+        CHECK(cell.get_sv() == "alpha");
+        CHECK(row.try_field("name", error).get_sv() == "alpha");
+        REQUIRE(frame.try_insert_column(1, "status", "pending", error));
+        REQUIRE(frame.try_insert_row(1, {"Bob", "active", "2"}, error));
+        CHECK(frame.try_n_rows(error) == 3);
+        CHECK_FALSE(error);
+        CHECK(frame.try_at(2, error).try_field(1, error).get_sv() == "pending");
+        REQUIRE_FALSE(error);
+        std::ostringstream out;
+        auto writer = csv::make_csv_writer(out);
+        REQUIRE(writer.try_write_frame(frame, error));
+        REQUIRE(writer.try_flush(error));
+        CHECK(out.str() == "name,status,id\nalpha,pending,1\nBob,active,2\nSue,pending,3\n");
+        const Frame& read_only = frame;
+        auto borrowed = read_only.try_at(1, error).try_field(0, error);
+        REQUIRE_FALSE(error);
+        CHECK_FALSE(borrowed.try_assign("no change", error));
+        CHECK(error.code == csv::CSVErrorCode::ReadOnlyProxy);
+    }
+}
+
+TEST_CASE("Eager and indexed frames share checked positional operations and CSVWriter") {
+    FileGuard input("tests/data/frame-conformance.csv");
+    write_fixture(input, "name,id\nAnn,1\nSue,3\n");
+    csv::CSVError error;
+    SECTION("Memory") {
+        auto frame = csv::DataFrame<>::try_create(input.filename, error);
+        REQUIRE(frame);
+        exercise_dataframe(*frame);
+    }
+    SECTION("File") {
+        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error);
+        REQUIRE(frame);
+        exercise_dataframe(*frame);
+    }
+}
+
+TEST_CASE("Indexed frame reads only requested rows and retains evicted fields independently") {
+    FileGuard input("tests/data/frame-pages.csv");
+    {
+        std::ofstream out(input.filename, std::ios::binary);
+        out << "id,label\n";
+        for (size_t i = 0; i < 500000; ++i)
+            out << i << ",distinct value " << i << '\n';
+        REQUIRE(out.good());
+    }
+    csv::CSVError error;
+    auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error);
+    REQUIRE(frame);
+    CHECK(frame->available_rows() == 0);
+    CHECK_FALSE(frame->try_empty(error));
+    CHECK(frame->available_rows() == 1);
+    auto row = frame->try_at(12, error);
+    auto cell = frame->try_at(42, error).try_field("label", error);
+    REQUIRE_FALSE(error);
+    CHECK(frame->available_rows() == 43);
+    REQUIRE(frame->try_read_rows(5000, 10, error).size() == 10);
+    CHECK(frame->available_rows() == 5010);
+    CHECK_FALSE(frame->complete());
+    CHECK(frame->try_n_rows(error) == 500000);
+    CHECK(frame->complete());
+    REQUIRE(frame->try_read_rows(499999, 10, error).size() == 1);
+    CHECK(cell.get_sv() == "distinct value 42");
+    CHECK(row.try_field(1, error).get_sv() == "distinct value 12");
+    REQUIRE(cell.try_assign("late edit", error));
+    CHECK(frame->try_at(42, error).try_field(1, error).get_sv() == "late edit");
+    CHECK_FALSE(error);
+    CHECK_FALSE(frame->try_at(500000, error).is_valid());
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+}
+
+TEST_CASE("Indexed frame saves projected columns and ragged rows without materializing defaults") {
+    FileGuard input("tests/data/frame-source.csv");
+    FileGuard saved("tests/data/frame-output.csv");
+    write_fixture(input, "\xEF\xBB\xBFname;id\r\nAnn;001\r\nSue\r\nEve;003;extra");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.header_row(0).try_delimiter(';', error));
+    auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format);
+    REQUIRE(frame);
+    CHECK(frame->try_advance(1, error) == 1);
+    CHECK(frame->n_cols() == 2);
+    REQUIRE(frame->try_insert_column(1, "state", "A;B", error));
+    CHECK(frame->complete());
+    CHECK(frame->n_cols() == 4);
+    REQUIRE(frame->try_rename_column(3, "note", error));
+    REQUIRE(frame->try_set_cell(1, 1, "quoted \"text\"", error));
+    REQUIRE(frame->try_insert_row(1, {"New", "manually set", "002", ""}, error));
+    REQUIRE(frame->try_move_row(1, 3, error));
+    REQUIRE(frame->try_swap_rows(2, 3, error));
+    REQUIRE(frame->try_erase_row(2, error));
+    REQUIRE(frame->try_insert_column(0, "drop", "x", error));
+    REQUIRE(frame->try_erase_column(0, error));
+    const Values expected{{"Ann", "A;B", "001"}, {"Sue", "quoted \"text\""}, {"Eve", "A;B", "003", "extra"}};
+    CHECK(values(frame->try_read_rows(0, 10, error)) == expected);
+    auto rebased = frame->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    CHECK(rebased->complete());
+    CHECK(values(rebased->try_read_rows(0, 10, error)) == expected);
+    CHECK(saved_bytes(saved) == "\xEF\xBB\xBFname;state;id;note\r\nAnn;\"A;B\";001\r\nSue;\"quoted \"\"text\"\"\"\r\nEve;\"A;B\";003;extra");
+    CHECK_FALSE(frame->try_write(saved.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::OpenFailed);
+    format.variable_columns(csv::VariableColumnPolicy::KEEP);
+    check_saved_rows(saved, format, expected);
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Shared DataFrame operators keep indexing incremental and preserve clean source bytes") {
+    FileGuard input("tests/data/frame-sparse.csv");
+    FileGuard saved("tests/data/frame-sparse-output.csv");
+    write_fixture(input, "id,name\n01,\"Ann\"\n02,Bob\n03,Cam");
+    csv::IndexedDataFrame<> frame(input.filename);
+    CHECK_FALSE(frame.empty());
+    frame[1]["name"] = "B, B";
+    CHECK_FALSE(frame.complete());
+    CHECK(frame.available_rows() == 2);
+    CHECK(frame.n_rows() == 3);
+    CHECK(frame.complete());
+    frame.write(saved.filename);
+    CHECK(saved_bytes(saved) == "id,name\n01,\"Ann\"\n02,\"B, B\"\n03,Cam");
+    // [Indexed DataFrame Example]
+    csv::IndexedDataFrame<> document(input.filename);
+    document[1]["name"] = "updated";
+    document.insert_column(1, "status", "pending");
+    document.insert_row(0, {"00", "active", "added"});
+    // [Indexed DataFrame Example]
+    CHECK(document[2]["name"].get_sv() == "updated");
+    CHECK(document[0][1].get_sv() == "active");
+    CHECK(document.at(1)["status"].get_sv() == "pending");
+    std::ostringstream out;
+    auto writer = csv::make_csv_writer(out);
+    writer << document;
+    writer.flush();
+    CHECK(out.str() == "id,status,name\n00,active,added\n01,pending,Ann\n02,pending,updated\n03,pending,Cam\n");
+}
+#endif
+
+TEST_CASE("Indexed column edits honor the original header boundary") {
+    FileGuard input("tests/data/frame-header.csv");
+    FileGuard output("tests/data/frame-header-out.csv");
+    csv::CSVError error;
+    csv::CSVFormat format;
+    REQUIRE(format.try_delimiter(',', error));
+    SECTION("Generated suffix names leave explicit trailing blanks alone") {
+        write_fixture(input, "item,\na,1\nb,2,c\n");
+        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format);
+        REQUIRE(frame);
+        REQUIRE(frame->try_insert_column(0, "status", "pending", error));
+        REQUIRE(frame->try_write(output.filename, error));
+        CHECK(saved_bytes(output) == "status,item,\npending,a,1\npending,b,2,c\n");
+    }
+    SECTION("Appending a column discovers all source fields first") {
+        write_fixture(input, "item,id\na,1\nb,2,c\n");
+        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format);
+        REQUIRE(frame);
+        REQUIRE(frame->try_append_column("status", "pending", error));
+        REQUIRE(frame->try_write(output.filename, error));
+        CHECK(saved_bytes(output) == "item,id,,status\na,1,,pending\nb,2,c,pending\n");
+    }
+    SECTION("A headerless document saves no synthetic names") {
+        write_fixture(input, "a,1\nb,2\n");
+        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format.no_header());
+        REQUIRE(frame);
+        REQUIRE(frame->try_insert_column(1, "status", "pending", error));
+        auto clean = frame->try_write_and_open(output.filename, error);
+        REQUIRE(clean);
+        CHECK(clean->available_rows() == 2);
+        CHECK(saved_bytes(output) == "a,pending,1\nb,pending,2\n");
+    }
+    SECTION("Reject transformations which would silently remove a preamble") {
+        write_fixture(input, "metadata\nitem,id\na,1\nb,2\n");
+        auto frame = csv::IndexedDataFrame<>::try_create(input.filename, error, format.header_row(1));
+        REQUIRE(frame);
+        REQUIRE(frame->try_insert_column(1, "status", "pending", error));
+        CHECK_FALSE(frame->try_write(output.filename, error));
+        CHECK(error.code == csv::CSVErrorCode::UnsupportedOperation);
+        CHECK_FALSE(std::ifstream(output.filename).good());
+    }
+}

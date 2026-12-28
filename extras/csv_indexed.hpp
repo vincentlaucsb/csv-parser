@@ -6,6 +6,8 @@
 #include <vector>
 
 namespace csv {
+    namespace internals { namespace indexed { class IndexedStorage; } }
+
     /** An incrementally indexed editor for a seekable CSV file.
      *
      * The source bytes must remain unchanged for the lifetime of the editor.
@@ -96,6 +98,7 @@ namespace csv {
 #endif
 
     private:
+        friend class internals::indexed::IndexedStorage;
         IndexedCSV();
         struct State;
         std::unique_ptr<State> state_;

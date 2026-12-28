@@ -160,7 +160,7 @@ namespace csv {
         }
 
     private:
-        template<typename KeyType> friend class DataFrame;
+        template<typename, typename> friend class DataFrame;
 
         // Frame-bound cells can defer overlay allocation until assignment. Cell
         // reads retain the existing snapshot semantics; row proxies resolve afresh.
