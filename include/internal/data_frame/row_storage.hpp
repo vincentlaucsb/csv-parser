@@ -66,7 +66,7 @@ namespace csv {
             public:
                 explicit inline RowStorageBuilder(ConstColNamesPtr names, size_t source_start = 0)
                 {
-                    arena_.reset(names, source_start, false, 4096);
+                    arena_.reset(names, source_start, 4096);
                 }
 
                 inline void begin_row(size_t fields) {

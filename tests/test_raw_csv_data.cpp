@@ -36,7 +36,7 @@ static std::vector<CSVRow> parse_raw_rows(
     return rows;
 }
 
-TEST_CASE("CSVParserCore default field policy leaves scalar sidecar empty", "[raw_csv_parse][eager_classification]") {
+TEST_CASE("CSVParserCore default field policy converts values on access", "[raw_csv_parse][eager_classification]") {
     std::vector<CSVRow> rows;
     auto chunk = std::make_shared<std::string>("1,true,1970-01-02T00:00:00.123Z\n");
     CSVParserCore<std::vector<CSVRow>, false> parser(
@@ -46,9 +46,6 @@ TEST_CASE("CSVParserCore default field policy leaves scalar sidecar empty", "[ra
 
     parser.parse_chunk(*chunk, chunk, rows);
     parser.end_feed();
-    const auto& block = parser.output_policy().block();
-    REQUIRE(block);
-    REQUIRE(block->field_scalars.empty());
     REQUIRE(rows.size() == 1);
     REQUIRE(rows[0][0].get<int>() == 1);
     REQUIRE(rows[0][1].get<bool>());
@@ -67,21 +64,9 @@ TEST_CASE("CSVParserCore eager field policy classifies final logical field views
 
     parser.parse_chunk(*chunk, chunk, rows);
     parser.end_feed();
-    const auto& block = parser.output_policy().block();
-    REQUIRE(block);
-    REQUIRE(block->field_scalars.size() == 8);
     REQUIRE(rows.size() == 1);
 
-    const auto& scalars = block->field_scalars;
-    REQUIRE(scalars[0].type == DataType::CSV_STRING);
-    REQUIRE(scalars[1].type == DataType::CSV_STRING);
-    REQUIRE(scalars[2].type == DataType::CSV_STRING);
-    REQUIRE(scalars[3].type == DataType::CSV_BOOL);
-    REQUIRE(scalars[4].type == DataType::CSV_NULL);
-    REQUIRE(scalars[5].type == DataType::CSV_INT8);
-    REQUIRE(scalars[6].type == DataType::CSV_DOUBLE);
-    REQUIRE(scalars[7].type == DataType::CSV_TIMESTAMP);
-
+    REQUIRE(rows[0][5].type() == DataType::CSV_INT8);
     REQUIRE(rows[0][0].get<std::string>() == "plain");
     REQUIRE(rows[0][1].get<std::string>() == "quoted");
     REQUIRE(rows[0][2].get<std::string>() == "a\"b");

@@ -386,29 +386,6 @@ namespace csv {
         #endif
         #endif
 
-        // PAGE_SIZE macro could be already defined by the host system.
-#if defined(PAGE_SIZE)
-#undef PAGE_SIZE
-#endif
-
-// Get operating system specific details
-#if defined(_WIN32)
-        inline int getpagesize() {
-            _SYSTEM_INFO sys_info = {};
-            GetSystemInfo(&sys_info);
-            return std::max(sys_info.dwPageSize, sys_info.dwAllocationGranularity);
-        }
-
-        CSV_INLINE_VARIABLE const int PAGE_SIZE = getpagesize();
-#elif defined(__linux__) 
-        CSV_INLINE_VARIABLE const int PAGE_SIZE = getpagesize();
-#else
-        /** Size of a memory page in bytes. Used by
-         *  csv::internals::CSVFieldArray when allocating blocks.
-         */
-        CSV_INLINE_VARIABLE const int PAGE_SIZE = 4096;
-#endif
-
         /** Default source-input budget per parser worker (10MB).
          * 
          * CRITICAL INVARIANT: Field boundaries at chunk transitions must be preserved.

@@ -404,14 +404,61 @@ TEST_CASE("Packed records survive relocation, source reuse and reader destructio
     CHECK(saved.byte_offset() == sizeof("id|text\r\n0|first\r\n") - 1);
     CHECK(saved.raw_length() == wide.size());
     REQUIRE(saved.size() == 14);
+    int retained = -1;
+    REQUIRE(early[0].try_get(retained));
+    CHECK(retained == 0);
+    REQUIRE(saved.try_field(9, error).try_get(retained));
+    CHECK(retained == 9);
     CHECK(saved.try_field("text", error).get_sv() == big);
     CHECK(saved.try_field(10, error).get_sv() == "a|b~c\nx");
     CHECK(saved.try_field(13, error).get_sv() == "end");
 }
 
+TEST_CASE("Packed scalar bytes survive a block change at record completion", "[csv_row][packed]") {
+    using namespace csv::internals;
+    PackedWriter writer;
+    writer.reset({}, 0, 4096);
+    writer.expect(2);
+    auto append = [&](size_t i, csv::string_view text) {
+        auto* at = writer.prepare(i, text.size());
+        REQUIRE(at);
+        std::memcpy(at, text.data(), text.size());
+        writer.commit(i, text.size());
+    };
+
+    append(0, "7");
+    append(1, "true");
+    const auto* first = writer.finish<true>(2);
+    REQUIRE(first);
+    auto owner = writer.owner();
+    REQUIRE(Packed::load(first) == Packed::header(2) + 5);
+    // Leave one byte after the second row's text. Its scalars require a
+    // new block, but the first record and its cached values must stay put.
+    const size_t used = Packed::load(first) + 2 * sizeof(CSVFieldScalar);
+    const std::string padding(4096 - used - Packed::header(2) - 5, 'x');
+    append(0, padding);
+    append(1, "-4.5");
+    REQUIRE(writer.owner() == owner);
+    const auto* second = writer.finish<true>(2);
+    REQUIRE(second);
+    CHECK(writer.owner() != owner);
+    CHECK(Packed::field(second, 2, 0) == padding);
+    CHECK(Packed::scalar(second, 1).floating == -4.5);
+    CHECK(Packed::scalar(first, 0).integer == 7);
+    CHECK(Packed::scalar(first, 1).boolean);
+
+    append(0, "8");
+    append(1, "false");
+    const auto* lazy = writer.finish(2);
+    REQUIRE(lazy);
+    CHECK(Packed::load(lazy) == 0);
+    CHECK(Packed::scalar(lazy, 1).type == DataType::UNKNOWN);
+    CHECK(Packed::field(lazy, 2, 0) == "8");
+}
+
 TEST_CASE("Packed writer checks sizes before allocation or narrowing", "[csv_row][packed]") {
     internals::PackedWriter writer;
-    writer.reset({}, 0, true, 4096);
+    writer.reset({}, 0, 4096);
     const auto huge = (std::numeric_limits<size_t>::max)();
     CHECK_FALSE(writer.prepare(0, huge));
     CHECK_FALSE(writer.prepare(1, 2));

@@ -9,12 +9,11 @@
 #include "col_names.hpp"
 #include "common.hpp"
 #include "csv_exceptions.hpp"
-#include "memory/field_scalar_list.hpp"
+#include "data_type.hpp"
 
 namespace csv {
     namespace internals {
         class JsonConverter;
-        using memory::CSVFieldScalarList;
 
         inline bool packed_row_too_large(CSVError& error) {
             return fail_static(error, CSVErrorCode::RowTooLarge, "CSV record exceeds packed storage capacity.");
@@ -22,15 +21,12 @@ namespace csv {
 
         // One stable output block. CSVRow pins this block, never the source.
         struct RawCSVData {
-            RawCSVData(size_t n, size_t source, const ConstColNamesPtr& names, bool eager)
-                : bytes(new char[n]), source_start(source), col_names(names),
-                  field_scalars(PAGE_SIZE / sizeof(CSVFieldScalar), eager ? n / 4 : 0) {}
+            RawCSVData(size_t n, size_t source, const ConstColNamesPtr& names)
+                : bytes(new char[n]), source_start(source), col_names(names) {}
             std::unique_ptr<char[]> bytes;
             size_t source_start;
             ConstColNamesPtr col_names;
             mutable lazy_shared_ptr<JsonConverter> json_converter;
-            CSVFieldScalarList field_scalars;
-            bool has_field_scalars() const noexcept { return !field_scalars.empty(); }
         };
         using RawCSVDataPtr = std::shared_ptr<RawCSVData>;
 
@@ -53,23 +49,32 @@ namespace csv {
                 const auto first = load(entry);
                 return csv::string_view(record + header(width) + first, load(entry + 4) - first);
             }
+            static CSV_FORCE_INLINE CSVFieldScalar scalar(const char* record, size_t i) noexcept {
+                static_assert(std::is_trivially_copyable<CSVFieldScalar>::value,
+                    "Packed scalars must support byte copies");
+                CSVFieldScalar value;
+                const auto offset = load(record);
+                if (offset) std::memcpy(&value, record + offset + i * sizeof(value), sizeof(value));
+                return value;
+            }
         };
 
         // A monotonic arena per producer. Only the in-flight record may move.
-        // Records are [u32 width][u32 offsets[width+1]][decoded payload].
+        // Each record holds a u32 scalar offset (zero for lazy rows), width + 1
+        // u32 field offsets, decoded text and optional unaligned scalar values.
+        // CSVRow carries the width. All offsets are local to this record.
         class PackedWriter {
-            // Cap a block so pointer differences and all offsets (including the
-            // eager scalar index) are representable even on 32-bit targets.
+            // The header and text must fit a 32-bit offset. Pointer differences
+            // within the block must also be representable on 32-bit targets.
             static CSV_FORCE_INLINE size_t limit() noexcept {
                 return (std::min)(size_t(CSV_CHUNK_INDEX_MAX),
                     static_cast<size_t>((std::numeric_limits<std::ptrdiff_t>::max)()));
             }
         public:
-            void reset(const ConstColNamesPtr& names, size_t source, bool eager, size_t hint) {
+            void reset(const ConstColNamesPtr& names, size_t source, size_t hint) {
                 release();
                 names_ = names;
                 source_ = source;
-                eager_ = eager;
                 expected_ = names && !names->empty() ? names->size() : 8;
                 normal_ = (std::min)(size_t(256 * 1024), (std::max)(size_t(4096), hint));
             }
@@ -94,6 +99,7 @@ namespace csv {
                 const size_t used = static_cast<size_t>(next_ - payload_);
                 Packed::store(record_ + 4 * (i + 2), static_cast<std::uint32_t>(used));
             }
+            template<bool EagerClassify = false>
             CSV_FORCE_INLINE char* finish(size_t width) {
                 if (!width) start(0);
                 if (!record_) return nullptr;
@@ -104,8 +110,12 @@ namespace csv {
                     next_ = exact + n;
                     if (width) expected_ = width;
                 }
-                Packed::store(record_, static_cast<std::uint32_t>(width));
                 Packed::store(record_ + 4, 0);
+                IF_CONSTEXPR (EagerClassify) {
+                    if (!append_scalars(width)) return overflow();
+                } else {
+                    Packed::store(record_, 0);
+                }
                 const auto result = record_;
                 record_ = next_;
                 return result;
@@ -118,26 +128,46 @@ namespace csv {
                 reserved_ = 0;
                 return nullptr;
             }
-            CSV_FORCE_INLINE size_t prefix() const { return eager_ ? 4 : 0; }
+            // Classify the final logical text once, after compaction. Earlier
+            // records can already be visible to a consumer of the same block.
+            bool append_scalars(size_t width) {
+                const size_t offset = static_cast<size_t>(next_ - record_);
+                const auto max_span = static_cast<size_t>((std::numeric_limits<std::ptrdiff_t>::max)());
+                if (width > (max_span - offset) / sizeof(CSVFieldScalar)) return false;
+                const size_t bytes = width * sizeof(CSVFieldScalar);
+                Packed::store(record_, static_cast<std::uint32_t>(offset));
+                if (room(next_) < bytes) {
+                    auto previous = std::move(block_);
+                    const auto* from = record_;
+                    allocate(offset + bytes);
+                    std::memcpy(record_, from, offset);
+                    next_ = record_ + offset;
+                }
+                for (size_t i = 0; i < width; ++i) {
+                    const auto value = classify_field_scalar(Packed::field(record_, width, i));
+                    std::memcpy(next_, &value, sizeof(value));
+                    next_ += sizeof(value);
+                }
+                return true;
+            }
             void allocate(size_t needed) {
                 const size_t n = (std::max)(normal_, needed);
-                block_ = std::make_shared<RawCSVData>(n, source_, names_, eager_);
+                block_ = std::make_shared<RawCSVData>(n, source_, names_);
                 record_ = block_->bytes.get();
                 end_ = record_ + n;
             }
             CSV_FORCE_INLINE char* start(size_t length) {
                 reserved_ = expected_;
                 if (reserved_ > max_width()) return overflow();
-                const size_t header = prefix() + Packed::header(reserved_);
+                const size_t header = Packed::header(reserved_);
                 if (length > limit() - header) return overflow();
                 if (!record_ || static_cast<size_t>(end_ - record_) < header + length)
                     allocate(header + length);
-                record_ += prefix();
-                payload_ = next_ = record_ + Packed::header(reserved_);
+                payload_ = next_ = record_ + header;
                 return next_;
             }
 
-            size_t max_width() const noexcept { return (limit() - prefix()) / 4 - 2; }
+            static size_t max_width() noexcept { return limit() / 4 - 2; }
 
             // Only the unfinished record can move. Preserve completed offsets
             // separately from the payload when growing the reserved header.
@@ -145,15 +175,14 @@ namespace csv {
                 if (!record_ || i >= max_width()) return overflow();
                 const size_t width = i >= reserved_ ? (std::min)(max_width(), reserved_ * 2) : reserved_;
                 const size_t used = static_cast<size_t>(next_ - payload_);
-                const size_t available = limit() - prefix() - Packed::header(width);
+                const size_t available = limit() - Packed::header(width);
                 if (used > available || length > available - used) return overflow();
                 const size_t needed = Packed::header(width) + used + length;
                 if (needed > static_cast<size_t>(end_ - record_)) {
                     auto previous = std::move(block_);
                     auto from = record_;
-                    const size_t growth = used + (std::min)(used, limit() - prefix() - used);
-                    allocate(prefix() + (std::max)(needed, growth));
-                    record_ += prefix();
+                    const size_t growth = used + (std::min)(used, limit() - used);
+                    allocate((std::max)(needed, growth));
                     if (i) std::memcpy(record_ + 8, from + 8, i * 4);
                     if (used) std::memcpy(record_ + Packed::header(width), payload_, used);
                 } else if (used) {
@@ -167,7 +196,6 @@ namespace csv {
             RawCSVDataPtr block_;
             ConstColNamesPtr names_;
             size_t source_ = 0, normal_ = 0, expected_ = 0, reserved_ = 0;
-            bool eager_ = false;
             char *record_ = nullptr, *end_ = nullptr, *payload_ = nullptr, *next_ = nullptr;
         };
     }

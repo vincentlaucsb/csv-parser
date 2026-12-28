@@ -132,13 +132,7 @@ namespace csv {
 
     CSVField CSVRow::make_field(size_t index) const
     {
-        const csv::string_view field = get_field(index);
-        if (data->has_field_scalars()) {
-            const size_t field_index = internals::Packed::load(this->fields_start - 4) + index;
-            return CSVField(field, data->field_scalars[field_index]);
-        }
-
-        return CSVField(field);
+        return CSVField(get_field(index), internals::Packed::scalar(fields_start, index));
     }
 
     bool CSVField::try_parse_decimal(long double& dVal, const char decimalSymbol) {
