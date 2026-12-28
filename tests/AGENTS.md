@@ -291,12 +291,11 @@ TEST_CASE("Multithreaded parsing", "[threading]") {
   
 - **test_csv_row_json.cpp**: JSON export functionality
 
-- **test_data_frame.cpp**: General DataFrame API and structural operations
-
-- **test_data_frame_dirty.cpp**: Clean/dirty transitions, edit preservation,
-  proxy visibility, and structural composition regressions
-
-- **test_data_frame_etl.cpp**: DataFrame batch processing and parallel editing
+- **[data_frame/](data_frame/)** groups the DataFrame suite.
+  `test_data_frame.cpp` covers the API and structural operations.
+  `test_data_frame_dirty.cpp` covers clean/dirty transitions, edit
+  preservation, proxy visibility and structural composition.
+  `test_data_frame_etl.cpp` covers batch processing and parallel editing.
 
 ### Key Patterns
 

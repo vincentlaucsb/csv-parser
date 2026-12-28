@@ -11,8 +11,8 @@
 
 #include <catch2/catch_all.hpp>
 #include "csv.hpp"
-#include "shared/generated_file.hpp"
-#include "shared/timeout_helper.hpp"
+#include "../shared/generated_file.hpp"
+#include "../shared/timeout_helper.hpp"
 
 using namespace csv;
 
@@ -652,7 +652,7 @@ TEST_CASE("DataFrame: const row access preserves read-only cells for both select
 }
 #endif
 
-#include "shared/explicit_error_helpers.hpp"
+#include "../shared/explicit_error_helpers.hpp"
 
 using namespace csv;
 

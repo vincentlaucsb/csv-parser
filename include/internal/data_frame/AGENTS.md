@@ -77,12 +77,11 @@ compaction/materialization API over adding hot-path indirection for all access.
 
 ## Test Expectations
 
-Put general DataFrame behavior tests in `tests/test_data_frame.cpp`; put
-clean/dirty transitions and edit-preservation regressions in
-`tests/test_data_frame_dirty.cpp`. Both belong to the `data_frame_test` target.
-For writer
-compatibility, also check `tests/test_write_csv.cpp` when row-like output or
-`to_sv_range()` behavior changes.
+Keep the `data_frame_test` suite in [tests/data_frame/](../../../tests/data_frame/).
+Use `test_data_frame.cpp` for general behavior, `test_data_frame_dirty.cpp`
+for storage transitions and edit preservation, and `test_data_frame_etl.cpp`
+for batch and parallel operations. Also check `tests/test_write_csv.cpp`
+when row-like output or `to_sv_range()` behavior changes.
 
 Structural edit tests should cover:
 

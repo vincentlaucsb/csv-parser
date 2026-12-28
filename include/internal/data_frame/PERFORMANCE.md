@@ -34,7 +34,7 @@ The indexed improvements were consistently larger than their within-build disper
 ## Correctness and size
 
 - Full DataFrame and ETL copied-header regressions: 109016 assertions across 69 cases pass.
-- Supplemental view-equivalence test (subsequently integrated into `tests/test_data_frame_dirty.cpp`): 54 assertions on mmap and stream paths, 500001 rows, quote realization, configured trimming, eager scalar classification, empty fields, first/sparse edit visibility, hidden-column mapping, lossless materialization, row bounds, and invalidated proxies pass.
+- Supplemental view-equivalence test (subsequently integrated into `tests/data_frame/test_data_frame_dirty.cpp`): 54 assertions on mmap and stream paths, 500001 rows, quote realization, configured trimming, eager scalar classification, empty fields, first/sparse edit visibility, hidden-column mapping, lossless materialization, row bounds, and invalidated proxies pass.
 - Same supplemental regressions against generated candidate header with MSVC C++14: 54 assertions pass. The change uses only C++11 constructs; true C++11 compiler execution is not available locally.
 - Multiheader executable 228864 → 229376 bytes (+512 B); header-only executable 207360 bytes unchanged. Executable file size is a coarse size check, not exact text-section size.
 
