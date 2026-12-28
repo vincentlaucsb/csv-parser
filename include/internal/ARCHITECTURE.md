@@ -99,6 +99,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     output policy stages typed values for selected fields as the scanner
     completes them.
   - Receives source windows after leading BOM handling by the orchestrator.
+  - Seed a partial chunk through `ParserChunkOptions`. The returned
+    `ParserChunkResult` reports the ending state and complete prefix
+    before EOF handling. Both source adapters use the format-based
+    driver, which still resets the scanner for replay and split CRLF.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
 - CSVParserDriverBase

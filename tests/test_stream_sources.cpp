@@ -862,7 +862,10 @@ TEST_CASE("Reopening a reader resolves automatic input budgets again", "[source_
         const size_t workers = format.is_threading_enabled() ? 2 : 1;
         CHECK(automatic.get_chunk_size() == workers * worker_budget);
 
-        automatic.speculative_parallel_threads(3);
+        // Both the file and the exhausted stream preview have a known size.
+        automatic.speculative_parallel_threads(3).speculative_parallel_min_bytes(content.size() + 1);
+        CHECK(resolve(automatic).get_chunk_size() == worker_budget);
+        automatic.speculative_parallel_min_bytes(content.size());
         CHECK(resolve(automatic).get_chunk_size() == (format.is_threading_enabled() ? 3 : 1) * worker_budget);
         automatic.threading(false);
         CHECK(resolve(automatic).get_chunk_size() == worker_budget);
@@ -924,6 +927,7 @@ TEST_CASE("An unknown stream reads a serial window before it reaches the specula
     std::istream input(&buffer);
     auto reader = CSVReader::try_open(input, error, format);
     REQUIRE(reader);
+    CHECK(reader->parse_worker_count() == 4);
     REQUIRE(buffer.bytes_read() == internals::CSV_HEAD_PREVIEW_SIZE);
 
     // Reading a row must not wait for the full prospective parallel budget
@@ -960,6 +964,9 @@ TEST_CASE("Automatic input budgets can hold a record larger than a serial window
         CHECK(std::equal(field.begin(), field.end(), note.begin()));
         CHECK_FALSE(reader.try_read_row(row, error));
         REQUIRE_FALSE(error);
+        // The retry reached the threshold even for the seekless source.
+        CHECK(reader.parse_worker_count() == 2);
+        CHECK(reader.speculative_diagnostics().chunks > 0);
     };
 
 #if !defined(__EMSCRIPTEN__)

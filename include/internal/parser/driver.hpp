@@ -181,7 +181,6 @@ namespace csv {
             virtual SpeculativeParseDiagnostics diagnostics() const noexcept = 0;
             virtual bool utf8_bom() const noexcept = 0;
             virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
-            virtual ParserDFAState ending_state() const noexcept = 0;
 
             virtual void set_output(RowCollection&) = 0;
 #if CSV_ENABLE_THREADS
@@ -210,7 +209,6 @@ namespace csv {
             const CSVFormat& format,
             size_t source_size,
             const ColNamesPtr& col_names = nullptr,
-            bool enable_speculative_parallel = true,
             bool source_size_known = true
         );
 
@@ -223,10 +221,6 @@ namespace csv {
         public:
             CSVParserDriverBase() = default;
             CSVParserDriverBase(const CSVFormat&, const ColNamesPtr&);
-            CSVParserDriverBase(
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags
-            ) : CSVParserCore<>(parse_flags, ws_flags) {}
 
             virtual ~CSVParserDriverBase() {}
 

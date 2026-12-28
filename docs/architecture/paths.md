@@ -169,10 +169,11 @@ reader allocates one coordinator and starts its thread on first demand.
 Readers ask the queue whether to wait. After publication ends they join
 the task and drain remaining rows before reporting a worker failure.
 
-Multiple workers require a threaded build, enabled threading and eligible
-source size. Stream extent may become known incrementally. The orchestrator
-keeps windows that fit in one slice local, including a short final window.
-Only windows with multiple slices reach the parallel parser. The output
+The orchestrator resolves the worker count once. Disabled threading and
+known sources below the size threshold use one worker. For streams of
+unknown length, the bytes seen so far must reach the threshold before a
+window can split. One-worker reads and windows that fit in one slice
+stay local, including a short final window. For split windows the output
 type selects ordered prefix release or a single barrier per window.
 
 For each slice, the scanner checks quote boundaries and record counts
