@@ -33,33 +33,17 @@ namespace internals {
         /** Compute 10 to the power of an integral exponent. */
         // CSV_CONST permits caching results by argument value. A reference
         // would key on the address of a changing digit counter under GCC.
-        template<typename T>
         CSV_CONST CONSTEXPR_14
-        long double pow10(T n) noexcept {
-            static_assert(std::is_integral<T>::value, "pow10 only supports integral exponents");
+        long double pow10(int n) noexcept {
+            const long double multiplicand = n > 0 ? 10 : 0.1;
+            const int iterations = n > 0 ? n : -n;
+            long double result = 1;
 
-            long double multiplicand = n > 0 ? 10 : 0.1,
-                ret = 1;
-            T iterations = n > 0 ? n : -n;
-
-            for (T i = 0; i < iterations; i++) {
-                ret *= multiplicand;
+            for (int i = 0; i < iterations; i++) {
+                result *= multiplicand;
             }
 
-            return ret;
-        }
-
-        template<>
-        CSV_CONST CONSTEXPR_14
-        long double pow10(unsigned n) noexcept {
-            long double multiplicand = n > 0 ? 10 : 0.1,
-                ret = 1;
-
-            for (unsigned i = 0; i < n; i++) {
-                ret *= multiplicand;
-            }
-
-            return ret;
+            return result;
         }
 
         /** Calculate the absolute value of a number. */
