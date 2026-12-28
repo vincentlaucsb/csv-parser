@@ -36,6 +36,9 @@ When adding, removing, or renaming a utility in `tests/shared/`, update this tab
 | File | Purpose |
 |------|---------|
 | `shared/file_guard.hpp` | RAII temp-file cleanup — **use this for every temp file** |
+| `shared/binary_fixture.hpp` | Write exact fixture bytes and check opening, writing and closing |
+| `shared/reader_sources.hpp` | Run the same checks on a mapped file, a seekable stream and a non-seekable stream |
+| `shared/reader_checks.hpp` | Check the worker count independently of whether any windows split |
 | `shared/float_test_cases.hpp` | Shared floating-point edge-case data |
 | `shared/generated_file.hpp` | Memoized generated-file fixture for expensive Catch2 `SECTION` matrices |
 | `shared/explicit_error_helpers.hpp` | Compiler-mode assertion and shared 500K-row fixtures for checked API cases |
@@ -113,6 +116,13 @@ exercises the underlying behavior.
 Keep a one-off callable beside its assertions. Move it to a header only
 when multiple test files need the same behavior. Use a feature fixture
 for one suite and `tests/shared/` for reuse across features.
+
+For small inputs with identical expectations, use `for_reader_sources`
+and keep the expected values in the test. A large matrix can select
+`ReaderSources::FileAndNonSeekable`. Keep source-specific setup local
+when a test needs to control a stream or move a file. For split-window
+tests, `check_reader_path` distinguishes worker availability from actual
+speculation. Check exact chunk or repair counts directly when relevant.
 
 #### Tests Should Expose Bugs, Not Assert Them
 

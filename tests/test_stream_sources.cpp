@@ -1,5 +1,6 @@
 #include "csv.hpp"
 #include "shared/non_seekable_stream.hpp"
+#include "shared/reader_checks.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -938,7 +939,7 @@ TEST_CASE("An unknown stream reads a serial window before it reaches the specula
     CHECK(row.try_field(1, error).get_sv() == "abcdefghijklmnopqrstuvwxyz0123456789");
     REQUIRE(buffer.reads().size() == 2);
     CHECK(buffer.bytes_read() == header.size() + serial_budget);
-    CHECK(reader->speculative_diagnostics().chunks == 0);
+    csv_test::check_reader_path(*reader, 4, csv_test::ParsePath::Local);
 }
 
 TEST_CASE("Automatic input budgets can hold a record larger than a serial window",
@@ -965,8 +966,7 @@ TEST_CASE("Automatic input budgets can hold a record larger than a serial window
         CHECK_FALSE(reader.try_read_row(row, error));
         REQUIRE_FALSE(error);
         // The retry reached the threshold even for the seekless source.
-        CHECK(reader.parse_worker_count() == 2);
-        CHECK(reader.speculative_diagnostics().chunks > 0);
+        csv_test::check_reader_path(reader, 2, csv_test::ParsePath::Speculative);
     };
 
 #if !defined(__EMSCRIPTEN__)

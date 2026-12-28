@@ -1,4 +1,5 @@
-#include "bound_reads/fixtures.hpp"
+#include "shared/explicit_error_helpers.hpp"
+#include "shared/reader_sources.hpp"
 #include <thread>
 
 namespace {
@@ -202,7 +203,7 @@ TEST_CASE("Stopping at a matching row is successful", "[callback]") {
         return error;
     };
     SECTION("mmap") {
-        std::ofstream(file.filename, std::ios::binary) << text;
+        csv_test::write_fixture(file, text);
         REQUIRE_FALSE(check(file.filename));
     }
     SECTION("stream") {
@@ -230,7 +231,7 @@ TEST_CASE("Borrowed callbacks support format inference and report open errors", 
         CSVError error;
         REQUIRE_FALSE(CSVReader::try_open(file.filename, error));
         REQUIRE(error.code == CSVErrorCode::OpenFailed);
-        std::ofstream(file.filename, std::ios::binary) << "key|value\na|19\nb|23\n";
+        csv_test::write_fixture(file, "key|value\na|19\nb|23\n");
         check(file.filename);
     }
     SECTION("stream") {
@@ -355,7 +356,7 @@ TEST_CASE("Callbacks share the cursor with lookahead and typed reads", "[callbac
     format.variable_columns(VariableColumnPolicy::IGNORE_ROW);
     const std::string input = "id,note\r\n1,one\r\nskipped\r\n2,\"t\"\"wo\"\n"
         "3,three\n4,\"line\nfour\"\r\n5,five\n6,six\n7,seven\ninvalid,last";
-    csv_test::bound_reads::for_bound_sources(input, format, [](CSVReader& reader, CSVError& error) {
+    csv_test::for_reader_sources(input, format, [](CSVReader& reader, CSVError& error) {
         REQUIRE(reader.empty());
         REQUIRE(reader.try_has_next_row(error));
         CHECK(reader.empty());
@@ -399,7 +400,7 @@ TEST_CASE("Callbacks share the cursor with lookahead and typed reads", "[callbac
 TEST_CASE("A stopped callback can switch consumers in the final window", "[callback][resume]") {
     const auto format = callback_format(GENERATE(false, true));
     const std::string input = "id,note\n1,\"a\"\"b\"\r\n2,two\n3,\"three\nlines\"\n4,last";
-    csv_test::bound_reads::for_bound_sources(input, format, [](CSVReader& reader, CSVError& error) {
+    csv_test::for_reader_sources(input, format, [](CSVReader& reader, CSVError& error) {
         auto first = [](CSVRowView row) {
             REQUIRE(row[1] == "a\"b");
             return false;
@@ -429,7 +430,7 @@ TEST_CASE("A stopped callback can switch consumers in the final window", "[callb
 TEST_CASE("Empty callback input stays exhausted", "[callback][resume]") {
     auto format = callback_format(GENERATE(false, true));
     const std::string input = GENERATE(std::string(), std::string("id,note\n"));
-    csv_test::bound_reads::for_bound_sources(input, format, [](CSVReader& reader, CSVError& error) {
+    csv_test::for_reader_sources(input, format, [](CSVReader& reader, CSVError& error) {
         REQUIRE_FALSE(reader.for_each_row([](CSVRowView) { FAIL("Unexpected data row"); }));
         REQUIRE_FALSE(reader.try_has_next_row(error));
         REQUIRE_FALSE(error);
@@ -439,7 +440,7 @@ TEST_CASE("Empty callback input stays exhausted", "[callback][resume]") {
 
 TEST_CASE("Callback failures remain observable by later reads", "[callback][resume]") {
     auto format = callback_format(GENERATE(false, true));
-    csv_test::bound_reads::for_bound_sources("id\n1\n2\n", format, [](CSVReader& reader, CSVError& error) {
+    csv_test::for_reader_sources("id\n1\n2\n", format, [](CSVReader& reader, CSVError& error) {
         SECTION("application error") {
             auto result = reader.for_each_row([](CSVRowView) {
                 return CSVError(CSVErrorCode::InvalidArgument, "stopped");
@@ -467,7 +468,7 @@ TEST_CASE("A stop preserves the unread packed fallback batch", "[callback][resum
     // An exhausted preview exercises the large-budget dispatch without
     // asking a stream to allocate a two-gigabyte input window.
     REQUIRE(format.try_chunk_size(size_t(1) << 31, setup));
-    csv_test::bound_reads::for_bound_sources("id\n1\n2\n3\n4\n", format,
+    csv_test::for_reader_sources("id\n1\n2\n3\n4\n", format,
         [](CSVReader& reader, CSVError& error) {
             REQUIRE(reader.parse_worker_count() > 1);
             REQUIRE_FALSE(reader.for_each_row([](CSVRowView row) { return row[0] != "2"; }));

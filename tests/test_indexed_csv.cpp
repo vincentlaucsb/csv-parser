@@ -1,6 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include "csv_indexed.hpp"
-#include "shared/file_guard.hpp"
+#include "shared/binary_fixture.hpp"
 
 #include <cstdio>
 #include <fstream>
@@ -18,6 +18,7 @@
 #endif
 
 namespace {
+    using csv_test::write_fixture;
     using Fields = std::vector<std::string>;
     using Values = std::vector<Fields>;
 
@@ -51,13 +52,6 @@ namespace {
             CHECK(values(*reader, error) == expected);
             REQUIRE_FALSE(error);
         }
-    }
-
-    void write_fixture(const FileGuard& file, const std::string& bytes) {
-        std::ofstream out(file.filename, std::ios::binary);
-        out << bytes;
-        out.close();
-        REQUIRE(out.good());
     }
 
     std::string saved_bytes(const FileGuard& file) {

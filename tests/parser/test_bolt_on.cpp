@@ -1,4 +1,5 @@
-#include "../bound_reads/fixtures.hpp"
+#include "../shared/generated_file.hpp"
+#include "../shared/reader_sources.hpp"
 #include "internal/parser/core.hpp"
 
 #include <array>
@@ -202,7 +203,7 @@ TEST_CASE("BoltOnSIMDParser and the DFA agree on decoded rows and width errors",
     bytes += "x,\"literal\"suffix\",z\r\nshort,row\r\n,,\"unterminated";
     std::replace(bytes.begin(), bytes.end(), ',', delimiter);
     std::replace(bytes.begin(), bytes.end(), '"', marker);
-    csv_test::bound_reads::for_bound_sources(bytes, format, [&](CSVReader& reader, CSVError& error) {
+    csv_test::for_reader_sources(bytes, format, [&](CSVReader& reader, CSVError& error) {
         std::istringstream stream(bytes);
         CSVError other;
         auto control = CSVReader::try_open(stream, other, reference);
