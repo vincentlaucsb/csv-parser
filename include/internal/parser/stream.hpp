@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "driver.hpp"
+#include "orchestrator.hpp"
 
 namespace csv {
     namespace internals {
