@@ -260,6 +260,34 @@ TEST_CASE("Row collection inspect peeks queued rows from synchronized snapshot",
 
     REQUIRE(rows.size() == 2);
 }
+
+TEST_CASE("Detaching singletons respects the limit and stops before a whole batch", "[raw_csv_parse][row_deque]") {
+    RowCollection rows;
+    auto singles = parse_raw_rows("1,a\n2,b\n3,c\n4,d\n");
+    for (auto& row : singles) rows.push_back(std::move(row));
+    rows.append_rows(parse_raw_rows("5,e\n6,f\n"));
+
+    std::vector<CSVRow> batch;
+    size_t index = 0;
+    REQUIRE_FALSE(rows.detach_front_batch(batch, index, 2));
+    REQUIRE(index == 0);
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0][0] == "1");
+    CHECK(batch[1][1] == "b");
+    CHECK(rows.size() == 4);
+
+    REQUIRE_FALSE(rows.detach_front_batch(batch, index, 4));
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0][0] == "3");
+    CHECK(batch[1][1] == "d");
+    CHECK(rows.size() == 2);
+
+    REQUIRE(rows.detach_front_batch(batch, index, 4));
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0][0] == "5");
+    CHECK(batch[1][1] == "f");
+    CHECK(rows.empty());
+}
 #endif
 
 TEST_CASE("Row collection try_copy_front does not consume the front row", "[raw_csv_parse][row_deque]") {

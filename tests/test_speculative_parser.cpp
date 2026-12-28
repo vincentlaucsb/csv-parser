@@ -186,10 +186,13 @@ TEST_CASE("The log likelihood cutoffs are strict", "[speculative][probability]")
         inside.log_other_start_valid_probability = log_ratio < 0 ? log_ratio : 0;
         return quoted_odds_from_probability_model(outside, inside);
     };
+    const auto infinity = std::numeric_limits<long double>::infinity();
+    CHECK(odds(-infinity) == 0);
     CHECK(odds(-65) == 0);
     CHECK(std::fabs(odds(-64) / std::exp(-32.L) - 1) < 1e-12L);
     CHECK(std::fabs(odds(64) / std::exp(32.L) - 1) < 1e-12L);
-    CHECK(odds(65) == std::numeric_limits<long double>::infinity());
+    CHECK(odds(65) == infinity);
+    CHECK(odds(infinity) == infinity);
 }
 
 TEST_CASE("Speculative prefix boundaries preserve the quote state", "[speculative][scanner]") {
@@ -204,6 +207,15 @@ TEST_CASE("Speculative prefix boundaries preserve the quote state", "[speculativ
         CHECK(result.assumed_start_state.quote_escape);
         CHECK_FALSE(result.ambiguous);
         CHECK_FALSE(result.used_probability_model);
+    }
+    SECTION("A closing quote precedes a lone CR and a second row ends in CRLF") {
+        const auto result = SpeculativeScanner(flags).speculate(1, 3, "x\"\ry\r\n");
+        CHECK(result.inside_scan.first_quote_close == 1);
+        CHECK(result.inside_scan.first_record_end == 3);
+        CHECK(result.inside_scan.records_seen == 2);
+        CHECK(result.inside_scan.max_record_length == 3);
+        CHECK(result.assumed_start_state.quote_escape);
+        CHECK_FALSE(result.ambiguous);
     }
     SECTION("Empty and separator-only samples leave both coefficients zero") {
         const auto input = GENERATE(as<std::string>{}, "", ",");
