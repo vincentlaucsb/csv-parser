@@ -46,6 +46,48 @@ and otherwise loads the scalar binary. String and byte inputs return synchronous
 A File, Blob or Node.js path read returns a Promise. Await file operations before using the
 same instance again.
 
+## Indexed editing
+
+Import `quail-csv/editor` to read pages and edit text without creating
+JavaScript arrays for the entire document. This optional entry point
+includes its own WebAssembly module. For a browser without a bundler,
+serve `dist/editor.js` and `dist/editor_wasm.mjs` together.
+
+```js
+import { openDataFrame } from 'quail-csv/editor';
+
+const frame = await openDataFrame('id,city\n007,Phoenix\n008,Tucson\n');
+try {
+    const first = frame.readRows(0, 1); // [['007', 'Phoenix']]
+    frame.insertColumn(1, 'status', 'Pending');
+    frame.setCell(0, 1, 'Reviewed');
+    const bytes = frame.toUint8Array();
+} finally {
+    frame.dispose();
+}
+```
+
+Pass UTF-8 text, a Uint8Array or an ArrayBuffer. Defaults are a comma,
+double quote and a header row. For headerless TSV use
+`{ delimiter: '\t', header: false }`. Row and column positions are zero-based.
+Values stay strings. Call `advance(count)` to index more records or
+`readRows(offset, count)` to index through a page and return it.
+`availableRows`, `complete` and `columns` describe the current index.
+`nRows()` requests the exact count and may scan to the end. Column
+insertion and deletion also finish the scan. To append, use
+`frame.insertRow(frame.nRows(), cells)`.
+
+For a host that writes asynchronously, call `const save = frame.prepareSave()`,
+persist `save.bytes`, then call `save.finish(true)` on success or
+`save.finish(false)` on failure. Only a successful acknowledgment of the
+latest unmodified snapshot returns true and adopts the new index. A later
+edit or save supersedes an earlier snapshot.
+
+Run the editor in a worker for interactive use. Once opened, operations are
+synchronous. The private virtual filesystem retains the source bytes and
+needs space for output during saves. WASM32 and device memory limits apply.
+Call `dispose()` when the document closes.
+
 ## Reading files
 
 ```js

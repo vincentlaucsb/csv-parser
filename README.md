@@ -837,12 +837,27 @@ has a header. For keyed lookups, duplicate-key policies, and grouping, see the
 
 ### File-backed indexing and editing
 
-Use the optional [indexed editor](docs/source/indexed_editor.md) to browse and
-edit a seekable CSV without retaining every decoded cell in memory. The editor
-can return the first page while the rest of the file remains unindexed. Saving
-copies unchanged record ranges and encodes only affected records.
-Enable `CSV_BUILD_INDEXED_EDITOR` in a source build, link `csv_indexed`, and
-include `<csv_indexed.hpp>`.
+Enable `CSV_BUILD_INDEXED_EDITOR` in a source build and link `csv_indexed`
+to edit a seekable CSV without retaining every decoded cell. Use
+`<indexed_data_frame.hpp>` for positional DataFrame access and
+`<csv_indexed.hpp>` for the lower-level record index.
+
+```cpp
+#include <indexed_data_frame.hpp>
+
+csv::IndexedDataFrame<> doc("orders.csv");
+auto page = doc.read_rows(0, 500);
+if (!page.empty()) doc[0]["status"] = "reviewed";
+doc.write("orders-edited.csv");  // Destination must be new
+```
+
+Page reads index only as far as requested. `available_rows()` reports
+progress. An exact `n_rows()`, column insertion or save may scan to EOF.
+Sparse saves copy unchanged source ranges. Column changes apply lazily
+to pages and are written as ordinary CSV on save. See the
+[indexed editor guide](docs/source/indexed_editor.md) for proxy lifetimes
+and format restrictions, or [Quail's editor](javascript/README.md#indexed-editing)
+for JavaScript.
 
 ### Batch ETL
 

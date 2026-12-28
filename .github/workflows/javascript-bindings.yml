@@ -5,6 +5,7 @@ on:
     paths: &inputs
       - 'javascript/**'
       - 'include/**'
+      - 'extras/**'
       - 'third_party/fast_float/**'
       - 'LICENSE'
       - '.github/workflows/javascript-bindings.yml'

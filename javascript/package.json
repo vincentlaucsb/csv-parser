@@ -36,6 +36,10 @@
     "./single": {
       "types": "./dist/index.d.ts",
       "import": "./dist/single.js"
+    },
+    "./editor": {
+      "types": "./dist/editor.d.ts",
+      "import": "./dist/editor.js"
     }
   },
   "types": "./dist/index.d.ts",

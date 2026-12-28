@@ -9,6 +9,7 @@ export const assets = ['index.js', 'engine.js', 'pool.js', 'worker.js', 'scalar.
 // Serve a fixed allowlist so the browser must load the actual ESM and WASM resources.
 export async function inChromium(run, dist = 'dist', files = {}) {
     const routes = new Map(Object.entries(files));
+    for (const name of ['editor.js', 'editor_wasm.mjs']) routes.set('/' + name, join(dist, name));
     for (const name of assets)
         routes.set('/' + name, join(dist, name));
     const server = createServer((request, response) => {

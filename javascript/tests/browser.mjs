@@ -51,4 +51,34 @@ await inChromium(async page => {
     assert.deepEqual(await read(), [6000, ['x😀"z', 42]]);
     assert.ok((await scalarRequest).ok());
     console.log('Worker asset failure and scalar worker passed');
+
+    const edited = await page.evaluate(async () => {
+        const code = `
+            import { openDataFrame } from ${JSON.stringify(location.origin + '/editor.js')};
+            onmessage = async event => {
+                try {
+                    const frame = await openDataFrame(event.data);
+                    frame.readRows(0, 1);
+                    const count = frame.availableRows;
+                    frame.insertColumn(1, 'city', '東京');
+                    frame.setCell(0, 1, 'Paris, TX');
+                    const bytes = frame.toUint8Array();
+                    frame.dispose();
+                    postMessage({ count, bytes }, [bytes.buffer]);
+                } catch (error) { postMessage({ error: String(error) }); }
+            };`;
+        const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
+        const worker = new Worker(url, {type: 'module'});
+        try {
+            return await new Promise((resolve, reject) => {
+                worker.onerror = e => reject(new Error(e.message));
+                worker.onmessage = ({data}) => data.error ? reject(new Error(data.error))
+                    : resolve([data.count, new TextDecoder().decode(data.bytes)]);
+                const input = new TextEncoder().encode('id\n007\n008\n');
+                worker.postMessage(input.buffer, [input.buffer]);
+            });
+        } finally { worker.terminate(); URL.revokeObjectURL(url); }
+    });
+    assert.deepEqual(edited, [1, 'id,city\n007,"Paris, TX"\n008,東京\n']);
+    console.log('Indexed editor in a module worker passed');
 }, process.argv[2]);
