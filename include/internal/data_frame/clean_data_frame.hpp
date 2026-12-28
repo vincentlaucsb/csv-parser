@@ -28,11 +28,6 @@ namespace csv {
                     return CellBinding{nullptr, column};
                 }
 
-                inline csv::string_view view(size_t row, size_t column) const {
-                    validate_column(column, n_cols());
-                    return RowViewAccessor::view(rows_[row], column);
-                }
-
                 inline CSVRow make_inserted_row(const std::vector<std::string>& row, CSVError& error) const {
                     if (!validate_row(row, n_cols(), error)) return {};
                     return RowStorageBuilder::make_row(row, names_, error);

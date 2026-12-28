@@ -36,6 +36,7 @@
 #endif
 #include "data_type.hpp"
 #include "../external/classify_scalar.hpp"
+#include "iterator.hpp"
 #include "json_converter.hpp"
 #include "raw_csv_data.hpp"
 
@@ -635,7 +636,8 @@ namespace csv {
          *  require references. C++20 iterator_concept supports random access, including
          *  standard reverse adaptors. Navigation never materializes a field wrapper.
          */
-        class iterator {
+        class iterator : public internals::value_iterator<iterator, CSVField> {
+            friend class internals::value_iterator<iterator, CSVField>;
         public:
             /** Temporary arrow proxy owning a field value, without a heap allocation.
              *  Its field borrows the same chunk storage as a dereferenced field.
@@ -650,41 +652,22 @@ namespace csv {
                 CSVField field_;
             };
 
-#ifndef DOXYGEN_SHOULD_SKIP_THIS
-            using value_type = CSVField;
-            using difference_type = std::ptrdiff_t;
-            using reference = CSVField;
-            using iterator_category = std::input_iterator_tag;
-#ifdef CSV_HAS_CXX20
-            using iterator_concept = std::random_access_iterator_tag;
-#endif
-#endif
             iterator() = default;
             iterator(const CSVRow* row, difference_type index) noexcept;
 
-            reference operator*() const;
             pointer operator->() const;
             reference operator[](difference_type n) const;
+            iterator& operator+=(difference_type n) noexcept { index_ += n; return *this; }
+            iterator& operator-=(difference_type n) noexcept { index_ -= n; return *this; }
 
-            iterator operator++(int) noexcept;
-            iterator& operator++() noexcept;
-            iterator operator--(int) noexcept;
-            iterator& operator--() noexcept;
-            iterator operator+(difference_type n) const noexcept;
-            iterator operator-(difference_type n) const noexcept;
-            iterator& operator+=(difference_type n) noexcept;
-            iterator& operator-=(difference_type n) noexcept;
-            difference_type operator-(const iterator& other) const noexcept;
-            friend iterator operator+(difference_type n, const iterator& it) noexcept;
-
-            bool operator==(const iterator& other) const noexcept;
-            bool operator!=(const iterator& other) const noexcept;
-            bool operator<(const iterator& other) const noexcept;
-            bool operator>(const iterator& other) const noexcept;
-            bool operator<=(const iterator& other) const noexcept;
-            bool operator>=(const iterator& other) const noexcept;
+            bool operator==(const iterator& other) const noexcept {
+                return index_ == other.index_ && data_ == other.data_ && data_start_ == other.data_start_
+                    && fields_start_ == other.fields_start_ && row_length_ == other.row_length_;
+            }
 
         private:
+            difference_type distance_from(const iterator& other) const noexcept { return index_ - other.index_; }
+
             internals::RawCSVDataPtr data_;
             size_t data_start_ = 0;
             const char* fields_start_ = nullptr;
@@ -696,47 +679,28 @@ namespace csv {
          *  temporary-field semantics as iterator, without a persistent field cache.
          *  Use this type in C++11-17: legacy std::reverse_iterator requires references.
          */
-        class reverse_iterator {
+        class reverse_iterator : public internals::value_iterator<reverse_iterator, CSVField> {
+            friend class internals::value_iterator<reverse_iterator, CSVField>;
         public:
-#ifndef DOXYGEN_SHOULD_SKIP_THIS
-            using value_type = iterator::value_type;
-            using difference_type = iterator::difference_type;
             using pointer = iterator::pointer;
-            using reference = iterator::reference;
-            using iterator_category = std::input_iterator_tag;
-#ifdef CSV_HAS_CXX20
-            using iterator_concept = std::random_access_iterator_tag;
-#endif
-#endif
+
             reverse_iterator() = default;
             explicit reverse_iterator(iterator base) noexcept;
 
-            reference operator*() const;
             pointer operator->() const;
-            reference operator[](difference_type n) const;
-
-            reverse_iterator operator++(int) noexcept;
-            reverse_iterator& operator++() noexcept;
-            reverse_iterator operator--(int) noexcept;
-            reverse_iterator& operator--() noexcept;
-            reverse_iterator operator+(difference_type n) const noexcept;
-            reverse_iterator operator-(difference_type n) const noexcept;
-            reverse_iterator& operator+=(difference_type n) noexcept;
-            reverse_iterator& operator-=(difference_type n) noexcept;
-            difference_type operator-(const reverse_iterator& other) const noexcept;
-            friend reverse_iterator operator+(difference_type n, const reverse_iterator& it) noexcept;
-
-            bool operator==(const reverse_iterator& other) const noexcept;
-            bool operator!=(const reverse_iterator& other) const noexcept;
-            bool operator<(const reverse_iterator& other) const noexcept;
-            bool operator>(const reverse_iterator& other) const noexcept;
-            bool operator<=(const reverse_iterator& other) const noexcept;
-            bool operator>=(const reverse_iterator& other) const noexcept;
+            reference operator[](difference_type n) const { return base_[-1 - n]; }
+            reverse_iterator& operator+=(difference_type n) noexcept { base_ -= n; return *this; }
+            reverse_iterator& operator-=(difference_type n) noexcept { base_ += n; return *this; }
+            bool operator==(const reverse_iterator& other) const noexcept { return base_ == other.base_; }
 
             /** The forward iterator one past the field this iterator produces. */
             iterator base() const noexcept;
 
         private:
+            difference_type distance_from(const reverse_iterator& other) const noexcept {
+                return other.base_ - base_;
+            }
+
             iterator base_;
         };
 

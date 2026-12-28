@@ -43,6 +43,21 @@ cache, including a custom decimal interpretation, do not affect other wrappers.
 Assigning a returned field changes only that temporary value; it does not edit
 CSV text. Copy fields into a container if you need a mutable sequence.
 
+## Pointers to inherited members
+
+`DataFrameCell` inherits the const read functions from `CSVField`.
+Forward and reverse `CSVRow` iterators also inherit common navigation
+operators. Ordinary calls keep the same syntax. If a callback template
+expects the object and member pointer to have exactly the same class,
+pass a lambda or specify the member pointer type explicitly. For example,
+`auto` deduces a `CSVField` member pointer for `&csv::DataFrameCell::is_int`.
+
+```cpp
+bool (csv::DataFrameCell::*is_integer)() const = &csv::DataFrameCell::is_int;
+```
+
+Rebuild the compiled library and its consumers together when upgrading.
+
 ## Migrating from raw_str()
 
 `CSVRow::raw_str()` has been removed. For the size of the original record,

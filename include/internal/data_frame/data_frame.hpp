@@ -901,10 +901,6 @@ namespace csv {
             return DataFrameCell(row, binding.overlay, binding.physical_column, &this->storage_, mutable_access);
         }
 
-        csv::string_view cell_view(size_t row_index, size_t column_index) const {
-            return this->storage_.view(row_index, column_index);
-        }
-
         CSV_CONST_OVERLOAD(row_type make_row_proxy(size_t row_index), {
             const auto& row = storage_.rows()[row_index];
             return row_type(&row, this, row_index, nullptr, this->key_ptr_at(row_index));
