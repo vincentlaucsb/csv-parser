@@ -626,7 +626,7 @@ TEST_CASE("ETL stats helper: persons.csv", "[data_frame][etl][stats]") {
 #endif
 #endif
 
-#include "shared/explicit_error_helpers.hpp"
+#include "../shared/explicit_error_helpers.hpp"
 
 using namespace csv;
 using namespace csv_test::explicit_errors;
