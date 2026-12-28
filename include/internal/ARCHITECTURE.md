@@ -41,10 +41,14 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Orchestrates parser lifecycle, worker cycle, and row retrieval.
   - Holds parser, queue, format, and terminal operational-error state.
 
-- CSVReadScheduler
-  - Internal concrete scheduler selected from sync/thread-capable implementations.
-  - Owns worker-thread launch/join and optional user-exception transfer so CSVReader does not
-    intermix public facade logic with compile-time threading branches.
+- [CSVReadScheduler](parser/scheduler.hpp)
+  - Runs tasks inline by default. Only background readers allocate a
+    coordinator when the driver resolves the format. Threadless builds
+    omit the coordinator entirely.
+  - The first asynchronous request starts the thread. A reader move
+    stops the source thread and transfers coordinator ownership, including
+    any pending exception, alongside the queues. A later request can
+    restart the thread without allocating another coordinator.
 
 - CSVRow
   - Owns a decoded record through a shared arena block.
@@ -367,12 +371,12 @@ checks in `check_for_rows()` and `initial_read()` occur only after
 `CSVReadScheduler` has joined. Preserve that ownership and join ordering instead
 of exposing the flag to an unsynchronized observer.
 
-Ordinary and bound reads share the queue handoff and scheduling policy. A threaded
-reader starts one coordinator on its first asynchronous request. The coordinator
-sleeps between requests, and the reader waits for its current task before
-inspecting source state. On demand, the coordinator fills or maps a full input
-window and uses the existing speculative worker pool to parse it. Public row counts
-advance on consumption, and worker failures surface after earlier rows. See
+Ordinary and bound reads share the background handoff policy. The reader
+asks the queue directly whether to wait for more rows. When publication
+ends, it joins the current task and rechecks the queue before reporting
+a failure or inspecting source exhaustion. The coordinator sleeps between
+requests and can parse a window locally or use the speculative pool.
+Public row counts advance on consumption. See
 [ThreadSafeDeque synchronization](THREADSAFE_DEQUE_DESIGN.md).
 
 Speculative diagnostics have a stronger snapshot requirement. The worker merges

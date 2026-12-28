@@ -94,9 +94,11 @@ windows. Callback views and their field spans expire on callback return.
 
 ```mermaid
 flowchart LR
-  Q[Caller needs rows] --> D[Coordinator requests one window]
+  Q[Caller needs rows] --> H{Background handoff}
+  H -->|no coordinator| L[Local scanner]
+  H -->|shared queue| D[Coordinator requests one window]
   D -->|large enough| S[Split and speculate]
-  D -->|preview or short input| L[Local scanner]
+  D -->|one worker or short window| L
   S --> W[Indexed workers]
   W -->|bound or compact| B[Finish generation]
   W -->|packed rows ready prefix| V
@@ -109,15 +111,23 @@ flowchart LR
   O --> C[Caller drains]
   C -->|on demand| Q
   O -->|eligible callback prefetch| D
+  click H "../../include/internal/parser/driver.cpp"
+  click D "../../include/internal/parser/scheduler.hpp"
   click S "../../include/internal/parser/orchestrator.hpp"
   click W "../../include/internal/speculative/parallel_parser.hpp"
   click V "../../include/internal/speculative/validator.hpp"
 ```
 
+The driver resolves background handoff independently of splitting. A
+threadless build, runtime opt-out or complete preview with one worker
+keeps reads on the caller without allocating a coordinator. Otherwise the
+reader allocates one coordinator and starts its thread on first demand.
+Readers ask the queue whether to wait. After publication ends they join
+the task and drain remaining rows before reporting a worker failure.
+
 Multiple workers require a threaded build, enabled threading and eligible
 source size. Stream extent may become known incrementally. Small windows can
-take the local scanner even with multiple workers configured. The scheduler
-joins before inspecting source errors and exhaustion.
+take the local scanner even with multiple workers configured.
 
 Packed workers signal readiness under the pool mutex. The coordinator
 validates the contiguous prefix in order, releasing the lock for seam
@@ -304,7 +314,8 @@ flowchart LR
 
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|
-| CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Ordered prefix for parallel slices |
+| Synchronous CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Caller, local FIFO |
+| Background CSVReader | Packed rows with optional trailing scalar values | Unbounded scans | Shared queue, ordered prefix for parallel slices |
 | Buffered rows before callback dispatch | Borrow existing packed rows | Already scanned | Caller |
 | Serial void callback | Direct views | Unbounded scans | Caller |
 | Serial bool or CSVError callback | Direct views | Bounded DFA only | Caller |
@@ -312,8 +323,8 @@ flowchart LR
 | Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Window barrier, on demand |
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
-| Dense native record | Typed fields | Bypassed on success | Local or window barrier |
-| Bound scanner fallback | Field readers | Unbounded scans only | Local or window barrier |
+| Dense native record | Typed fields | Bypassed on success | Caller or background staging |
+| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |
 | Ordinary writer | Escaped bytes | None | Caller |
 

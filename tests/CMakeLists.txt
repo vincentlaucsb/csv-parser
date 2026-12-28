@@ -37,39 +37,51 @@ endif()
 # Suppress warnings originating from Catch2 headers (they are not our code)
 get_target_property(_catch2_inc Catch2::Catch2 INTERFACE_INCLUDE_DIRECTORIES)
 
+# Build a matching copy of the library when the test and csv would
+# otherwise have different class or inline function definitions.
+function(add_csv_test_sources target)
+    get_target_property(_csv_catch_sources csv SOURCES)
+    get_target_property(_csv_source_root csv SOURCE_DIR)
+    list(TRANSFORM _csv_catch_sources PREPEND "${_csv_source_root}/")
+    target_sources(${target} PRIVATE ${_csv_catch_sources})
+    target_include_directories(${target} PUBLIC "${CSV_INCLUDE_DIR}")
+    target_link_libraries(${target} PUBLIC csv_float_backend)
+    target_compile_definitions(${target} PUBLIC
+        $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_DEFINITIONS>)
+    target_compile_options(${target} PUBLIC
+        $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_OPTIONS>)
+    if(CSV_ENABLE_THREADS)
+        target_link_libraries(${target} PUBLIC Threads::Threads)
+    endif()
+endfunction()
+
 # Catch2 v3 upgrades its consumers to C++14. Do not mix standard-dependent
 # inline definitions from those TUs with a C++11 library. The separate smoke
 # consumer below still links the real C++11 target and uses no test framework.
 set(_csv_catch_library csv)
 if(CMAKE_CXX_STANDARD LESS 14)
-    get_target_property(_csv_catch_sources csv SOURCES)
-    get_target_property(_csv_source_root csv SOURCE_DIR)
-    list(TRANSFORM _csv_catch_sources PREPEND "${_csv_source_root}/")
-    add_library(csv_catch_cxx14 STATIC ${_csv_catch_sources})
+    add_library(csv_catch_cxx14 STATIC)
+    add_csv_test_sources(csv_catch_cxx14)
     set_target_properties(csv_catch_cxx14 PROPERTIES CXX_STANDARD 14)
-    target_include_directories(csv_catch_cxx14 PUBLIC "${CSV_INCLUDE_DIR}")
-    target_link_libraries(csv_catch_cxx14 PUBLIC csv_float_backend)
-    target_compile_definitions(csv_catch_cxx14 PUBLIC
-        $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_DEFINITIONS>)
-    target_compile_options(csv_catch_cxx14 PUBLIC
-        $<TARGET_PROPERTY:csv,INTERFACE_COMPILE_OPTIONS>)
-    if(CSV_ENABLE_THREADS)
-        target_link_libraries(csv_catch_cxx14 PUBLIC Threads::Threads)
-    endif()
     set(_csv_catch_library csv_catch_cxx14)
 endif()
 
 function(add_csv_parser_test_target target_name)
+    cmake_parse_arguments(TEST "STANDALONE" "" "" ${ARGN})
     add_executable(${target_name} "")
     target_sources(${target_name}
         PRIVATE
             ${CSV_INCLUDE_DIR}/csv.hpp
             main.cpp
-            ${ARGN}
+            ${TEST_UNPARSED_ARGUMENTS}
         )
 
-    target_link_libraries(${target_name} ${_csv_catch_library})
-    target_link_libraries(${target_name} Catch2::Catch2WithMain)
+    if(TEST_STANDALONE)
+        add_csv_test_sources(${target_name})
+    else()
+        target_link_libraries(${target_name} PRIVATE ${_csv_catch_library})
+    endif()
+    target_link_libraries(${target_name} PRIVATE Catch2::Catch2WithMain)
     target_compile_definitions(${target_name} PRIVATE
         CSV_TEST_EXCEPTIONS=$<BOOL:${CSV_ENABLE_EXCEPTIONS}>)
 
@@ -155,6 +167,14 @@ add_csv_parser_test_target(csv_test
     test_stream_sources.cpp
 )
 
+if(CSV_ENABLE_THREADS)
+    # Only this executable and its private library sources see the probe.
+    add_csv_parser_test_target(csv_scheduler_test STANDALONE test_scheduler.cpp)
+    target_compile_definitions(csv_scheduler_test PRIVATE CSV_TEST_SCHEDULER_ALLOCATIONS=1)
+    # Explicit error builds request csv_test and run every registered test.
+    add_dependencies(csv_test csv_scheduler_test)
+endif()
+
 if(MSVC)
     # AddressSanitizer can push the binding tests past the COFF section limit.
     target_compile_options(csv_test PRIVATE /bigobj)
@@ -192,7 +212,7 @@ add_csv_parser_test_target(csv_write_test
 # its runtime tests where Catch2 can use the same standard as the library.
 if(TARGET csv_indexed AND CMAKE_CXX_STANDARD GREATER_EQUAL 14)
     add_csv_parser_test_target(csv_indexed_test test_indexed_csv.cpp)
-    target_link_libraries(csv_indexed_test csv_indexed)
+    target_link_libraries(csv_indexed_test PRIVATE csv_indexed)
 endif()
 
 add_csv_parser_test_target(data_frame_test

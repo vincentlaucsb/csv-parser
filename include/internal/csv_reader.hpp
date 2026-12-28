@@ -1119,8 +1119,10 @@ namespace csv {
 
         template<class Queue, class Parse>
         bool request_rows(Queue& queue, Parse parse) {
-            if (read_scheduler_.wait_if_active([&queue] { return queue.is_waitable(); },
-                [&queue] { queue.wait(); })) return true;
+            if (queue.is_waitable()) {
+                queue.wait();
+                return true;
+            }
             read_scheduler_.join();
             if (queue.has_rows()) return true;
             read_scheduler_.rethrow_exception_if_any();
@@ -1180,8 +1182,7 @@ namespace csv {
             this->n_cols = other.n_cols;
             this->_n_rows = other._n_rows;
             this->_chunk_size = other._chunk_size;
-            this->read_scheduler_.set_threading_enabled(records && records->shared());
-            this->read_scheduler_.adopt_exception(other.read_scheduler_.take_exception());
+            this->read_scheduler_ = std::move(other.read_scheduler_);
             other.reset_after_move();
         }
 
