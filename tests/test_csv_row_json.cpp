@@ -197,6 +197,17 @@ TEST_CASE("JSON normalizes digits around decimal points and exponents", "[csv_ro
     CHECK_FALSE(error);
 }
 
+TEST_CASE("JSON number formatting recognizes only ASCII whitespace and digits", "[csv_row_to_json]") {
+    const std::string spaces = " \t\n\v\f\r";
+    const std::string digits = "0123456789";
+    for (int byte = 0; byte < 256; ++byte) {
+        CAPTURE(byte);
+        const char ch = static_cast<char>(byte);
+        CHECK(internals::is_ascii_space(ch) == (spaces.find(ch) != std::string::npos));
+        CHECK(internals::is_ascii_digit(ch) == (digits.find(ch) != std::string::npos));
+    }
+}
+
 TEST_CASE("JSON numeric helpers leave prior output intact when no number is appended", "[csv_row_to_json]") {
     std::string out = "prefix";
     SECTION("Empty or whitespace-only input") {
