@@ -11,6 +11,7 @@
 #include "shared/generated_file.hpp"
 #include "shared/timeout_helper.hpp"
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <sstream>
 #include <thread>
@@ -283,5 +284,54 @@ TEST_CASE("CSVReader speculative diagnostics remain coherent during background p
     }
 
     errors->check_and_fail_if_errors();
+}
+
+TEST_CASE("ThreadSafeDeque preserves unread rows across drains and detaches", "[threading][row_deque]") {
+    internals::ThreadSafeDeque<int> rows;
+    rows.append_rows({10, 11, 12});
+    rows.push_back(13);
+    rows.push_back(14);
+    rows.append_rows({15, 16, 17});
+
+    std::vector<int> batch;
+    REQUIRE(rows.drain_front(batch, 2) == 2);
+    REQUIRE(batch == std::vector<int>{10, 11});
+    int next = 0;
+    REQUIRE(rows.try_copy_front(next));
+    REQUIRE(next == 12);
+
+    // The last unread row counts as a singleton even in a larger vector.
+    size_t index = batch.size();
+    REQUIRE_FALSE(rows.detach_front_batch(batch, index, 2));
+    REQUIRE(index == 0);
+    REQUIRE(batch == std::vector<int>{12, 13});
+    REQUIRE(rows.size() == 4);
+    REQUIRE_FALSE(rows.detach_front_batch(batch, index, 2));
+    REQUIRE(batch == std::vector<int>{14});
+
+    // A drain appends to the destination. Detaching the remaining vector
+    // then transfers its cursor, even when the caller only wants one row.
+    REQUIRE(rows.drain_front(batch, 1) == 1);
+    REQUIRE(batch == std::vector<int>{14, 15});
+    REQUIRE(rows.detach_front_batch(batch, index, 1));
+    REQUIRE(index == 1);
+    REQUIRE(batch.size() == 3);
+    CHECK(batch[index] == 16);
+    CHECK(batch[index + 1] == 17);
+    CHECK(rows.empty());
+    CHECK_FALSE(rows.try_copy_front(next));
+}
+
+TEST_CASE("A singleton completes the queue notification threshold", "[threading][row_deque]") {
+    internals::ThreadSafeDeque<int> rows(3);
+    rows.notify_all();
+    rows.append_rows({21, 22});
+    auto waiter = std::async(std::launch::async, [&] { rows.wait(); });
+    rows.push_back(23);
+    const auto status = waiter.wait_for(std::chrono::seconds(10));
+    rows.kill_all();
+    waiter.get();
+    REQUIRE(status == std::future_status::ready);
+    CHECK(rows.size() == 3);
 }
 #endif

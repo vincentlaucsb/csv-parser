@@ -13,13 +13,12 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <iterator>
 #include <mutex>
 #include <utility>
 #include <vector>
-
-#include "row_queue_batch.hpp"
 
 namespace csv {
     namespace internals {
@@ -66,26 +65,20 @@ namespace csv {
             }
 
             void push_back(T&& item) {
-                std::lock_guard<std::mutex> lock{ this->_lock };
                 std::vector<T> batch;
                 batch.push_back(std::move(item));
-                this->batches_.push_back(std::move(batch));
-                this->size_++;
-                this->_is_empty.store(false, std::memory_order_release);
-
-                if (this->size_ >= _notify_size) {
-                    this->_cond.notify_all();
-                }
+                this->append_rows(std::move(batch));
             }
 
             void append_rows(std::vector<T>&& rows) {
-                if (rows.empty()) {
+                const size_t count = rows.size();
+                if (count == 0) {
                     return;
                 }
 
                 std::lock_guard<std::mutex> lock{ this->_lock };
-                this->size_ += rows.size();
                 this->batches_.push_back(std::move(rows));
+                this->size_ += count;
                 this->_is_empty.store(false, std::memory_order_release);
 
                 if (this->size_ >= _notify_size) {
@@ -124,9 +117,7 @@ namespace csv {
                 }
                 batch.clear();
                 index = 0;
-                const size_t count = this->leading_singletons_locked(limit);
-                drain_front_batches(this->batches_, this->front_index_, this->size_, batch, count);
-                this->mark_empty_if_drained();
+                this->drain_front_locked(batch, this->leading_singletons_locked(limit));
                 return false;
             }
 
@@ -146,26 +137,14 @@ namespace csv {
                 return true;
             }
 
-            /** Move up to @p max_items rows into a caller-owned batch buffer under one lock.
+            /** Append up to @p max_items rows to a caller-owned buffer under one lock.
              *
-             *  This is the preferred consumer path for chunked reads: it preserves queue
-             *  semantics while amortizing mutex traffic across many rows. Complete queued
-             *  batches are moved as contiguous spans; per-row moves only remain when the
-             *  requested limit splits a batch.
+             *  Move each contiguous range in order, leaving any unread suffix
+             *  at the front of the queue for the next consumer operation.
              */
             size_t drain_front(std::vector<T>& out, size_t max_items) {
                 std::lock_guard<std::mutex> lock{ this->_lock };
-                const size_t drain_count = drain_front_batches(
-                    this->batches_,
-                    this->front_index_,
-                    this->size_,
-                    out,
-                    max_items
-                );
-
-                this->mark_empty_if_drained();
-
-                return drain_count;
+                return this->drain_front_locked(out, max_items);
             }
 
             /** Invoke @p callback with a synchronized copy of queued rows.
@@ -239,6 +218,29 @@ namespace csv {
             std::deque<std::vector<T>> batches_;
             size_t front_index_ = 0;
             size_t size_ = 0;
+
+            size_t drain_front_locked(std::vector<T>& out, size_t max_items) {
+                using Difference = typename std::vector<T>::difference_type;
+                const size_t count = (std::min)(this->size_, max_items);
+                out.reserve(out.size() + count);
+
+                size_t remaining = count;
+                while (remaining > 0) {
+                    auto& batch = this->batches_.front();
+                    const size_t take = (std::min)(batch.size() - this->front_index_, remaining);
+                    auto first = batch.begin() + static_cast<Difference>(this->front_index_);
+                    auto last = first + static_cast<Difference>(take);
+                    out.insert(out.end(), std::make_move_iterator(first), std::make_move_iterator(last));
+
+                    this->front_index_ += take;
+                    this->size_ -= take;
+                    remaining -= take;
+                    this->discard_exhausted_front_batch();
+                }
+
+                this->mark_empty_if_drained();
+                return count;
+            }
 
             size_t leading_singletons_locked(size_t limit) const noexcept {
                 const size_t available = std::min(this->size_, limit);
