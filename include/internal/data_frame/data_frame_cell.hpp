@@ -68,12 +68,10 @@ namespace csv {
         // Reuse the iterator's string capacity while taking a fresh
         // read-only snapshot under the overlay's normal synchronization.
         void read_into(const CSVRow* source, const internals::data_frame::CellBinding& binding) {
-            row_ = source;
+            refresh_value(source, binding.overlay, binding.physical_column);
             edit_context_ = binding.overlay;
-            col_index_ = binding.physical_column;
             can_mutate_ = false;
             frame_bound_ = false;
-            refresh_value(binding.overlay);
         }
 
         // Frame-bound cells can defer overlay allocation until assignment. Cell
@@ -82,10 +80,10 @@ namespace csv {
             const CSVRow* source, const RowOverlay* overlay, size_t column,
             const internals::data_frame::DataFrameStorage* storage,
             bool mutable_access
-        ) : CSVField(csv::string_view()), row_(source),
+        ) : CSVField(csv::string_view()),
             edit_context_(mutable_access && storage ? static_cast<const void*>(storage) : overlay),
-            col_index_(column), can_mutate_(mutable_access), frame_bound_(mutable_access && storage) {
-            this->refresh_value(overlay);
+            can_mutate_(mutable_access), frame_bound_(mutable_access && storage) {
+            this->refresh_value(source, overlay, column);
         }
 
         const internals::data_frame::DataFrameStorage* storage() const {
@@ -102,28 +100,25 @@ namespace csv {
         // Refresh from the current overlay instead of copying a possibly stale
         // snapshot. Moves can reuse the source string's storage for the edit.
         void rebind(const DataFrameCell& other) {
-            row_ = other.row_;
+            this->refresh_value(other.row_, other.find_overlay(), other.col_index_);
             edit_context_ = other.edit_context_;
-            col_index_ = other.col_index_;
             can_mutate_ = other.can_mutate_;
             frame_bound_ = other.frame_bound_;
-            this->refresh_value(this->find_overlay());
         }
 
-        void refresh_value(const RowOverlay* overlay) {
-            if (!row_) {
+        // A short KEEP row can throw on lookup. Leave the previous snapshot
+        // and binding intact so copying or moving the iterator remains safe.
+        void refresh_value(const CSVRow* source, const RowOverlay* overlay, size_t column) {
+            csv::string_view text;
+            if (source && overlay && overlay->try_get_copy(column, owned_value_)) {
+                text = csv::string_view(owned_value_);
+            } else {
+                if (source) text = internals::data_frame::RowViewAccessor::view(*source, column);
                 owned_value_.clear();
-                CSVField::operator=(CSVField(csv::string_view()));
-                return;
             }
-
-            if (overlay && overlay->try_get_copy(col_index_, owned_value_)) {
-                CSVField::operator=(CSVField(csv::string_view(owned_value_)));
-                return;
-            }
-
-            owned_value_.clear();
-            CSVField::operator=(CSVField(internals::data_frame::RowViewAccessor::view(*row_, col_index_)));
+            CSVField::operator=(CSVField(text));
+            row_ = source;
+            col_index_ = column;
         }
 
         DataFrameCell& assign(std::string stored) {

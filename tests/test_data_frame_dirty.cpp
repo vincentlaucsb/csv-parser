@@ -701,6 +701,38 @@ TEST_CASE("DataFrame: const row access preserves read-only cells for both select
 
 using namespace csv;
 
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Column iterators remain copyable after a missing field", "[data_frame][iterator]") {
+    const auto& filename = csv_test::explicit_errors::large_csv(false, true);
+    CSVFormat format;
+    format.header_row(0).variable_columns(VariableColumnPolicy::KEEP);
+    const auto validate = [](CSVReader& reader) {
+        DataFrame<> frame(reader);
+        frame.at(99)["e"] = "edited";
+        const auto column = frame.column_view("e");
+        auto it = column.begin() + 99;
+        REQUIRE(it->get_sv() == "edited");
+        ++it;
+        REQUIRE_THROWS_AS(*it, std::runtime_error);
+        ++it;
+        // A failed refresh must not leave a missing field in the cache.
+        auto copy = it;
+        auto moved = std::move(it);
+        CHECK(copy->get<int>() == 509);
+        CHECK(moved->get<int>() == 509);
+    };
+    SECTION("mmap") {
+        CSVReader reader(filename, format);
+        validate(reader);
+    }
+    SECTION("stream") {
+        std::ifstream input(filename, std::ios::binary);
+        CSVReader reader(input, format);
+        validate(reader);
+    }
+}
+#endif
+
 TEST_CASE("Rebinding a cell reads the current edit and preserves access", "[explicit_errors][data_frame]") {
     CSVError error;
     DataFrame<> frame;
