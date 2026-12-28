@@ -423,7 +423,8 @@ TEST_CASE("Packed records survive relocation, source reuse and reader destructio
 }
 
 namespace {
-    void append_packed_field(internals::PackedWriter<true>& writer, size_t i, csv::string_view text) {
+    template<class Writer>
+    void append_packed_field(Writer& writer, size_t i, csv::string_view text) {
         auto* at = writer.prepare(i, text.size());
         REQUIRE(at);
         std::memcpy(at, text.data(), text.size());
@@ -447,6 +448,73 @@ TEST_CASE("Finishing a large eager field keeps its fresh block", "[csv_row][pack
     REQUIRE(writer.owner() == owner);
     CHECK(Packed::field(record, width, width - 1) == large);
     CHECK(Packed::scalar(record, width - 1).type == DataType::CSV_STRING);
+}
+
+TEST_CASE("Packed scalar reservation stops at the text offset limit", "[csv_row][packed]") {
+    using namespace csv::internals;
+    const CSVChunkIndex max_offset = 8192;
+    const size_t width = GENERATE(1, 2);
+    const bool extra_byte = GENERATE(false, true);
+    CAPTURE(width, extra_byte);
+    PackedWriter<true, max_offset> writer;
+    writer.reset({}, 0, 4096);
+    writer.expect(1);
+    // An empty first field forces header growth with no text to copy.
+    if (width == 2) append_packed_field(writer, 0, "");
+    const size_t overhead = Packed::header(width) + width * sizeof(CSVFieldScalar);
+    std::string value = "37";
+    value.resize(max_offset - overhead + extra_byte, ' ');
+    append_packed_field(writer, width - 1, value);
+    const auto owner = writer.owner();
+    const auto* record = writer.finish(width);
+    REQUIRE(record);
+    CHECK((writer.owner() != owner) == extra_byte);
+    if (width == 2) {
+        CHECK(Packed::field(record, width, 0).empty());
+        CHECK(Packed::scalar(record, 0).type == DataType::CSV_NULL);
+    }
+    CHECK(Packed::field(record, width, width - 1) == value);
+    REQUIRE(Packed::scalar(record, width - 1).type == DataType::CSV_INT8);
+    CHECK(Packed::scalar(record, width - 1).integer == 37);
+}
+
+TEST_CASE("Packed span overflow releases the block and permits another record", "[csv_row][packed]") {
+    using namespace csv::internals;
+    const std::ptrdiff_t max_span = 64;
+    PackedWriter<true, CSV_CHUNK_INDEX_MAX, max_span> writer;
+    writer.reset({}, 0, 4096);
+    writer.expect(1);
+    std::string fitting = "17";
+    fitting.resize(max_span - Packed::header(1) - sizeof(CSVFieldScalar), ' ');
+
+    SECTION("Text fits but the scalar extends one byte past the block limit") {
+        append_packed_field(writer, 0, fitting + 'x');
+        REQUIRE(writer.owner());
+        REQUIRE_FALSE(writer.finish(1));
+    }
+    SECTION("Growing the header displaces one byte of existing text") {
+        append_packed_field(writer, 0, std::string(max_span - Packed::header(2) + 1, 'x'));
+        REQUIRE_FALSE(writer.prepare(1, 0));
+    }
+    SECTION("A reserved field exceeds the remaining block space") {
+        writer.expect(2);
+        append_packed_field(writer, 0, "13");
+        REQUIRE_FALSE(writer.prepare(1, max_span - Packed::header(2) - 1));
+    }
+    SECTION("The header alone fills the block") {
+        const size_t width = (max_span - Packed::header(0)) / sizeof(CSVChunkIndex);
+        writer.expect(width);
+        for (size_t i = 0; i < width; ++i) append_packed_field(writer, i, "");
+        REQUIRE_FALSE(writer.prepare(width, 0));
+    }
+    REQUIRE_FALSE(writer.owner());
+    writer.expect(1);
+    append_packed_field(writer, 0, fitting);
+    const auto* record = writer.finish(1);
+    REQUIRE(record);
+    CHECK(Packed::field(record, 1, 0) == fitting);
+    REQUIRE(Packed::scalar(record, 0).type == DataType::CSV_INT8);
+    CHECK(Packed::scalar(record, 0).integer == 17);
 }
 
 TEST_CASE("Packed scalar bytes survive a block change at record completion", "[csv_row][packed]") {
