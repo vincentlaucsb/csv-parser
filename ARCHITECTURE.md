@@ -45,7 +45,9 @@ Notes:
 - Private member naming should prefer trailing underscores; when editing mixed-style code, normalize the touched region toward that convention.
 - Prefer LF (`\n`) line endings for tracked source, test, CMake, and Markdown files; when touching a file with mixed endings, normalize it to LF unless there is a file-specific reason not to.
 - Keep preprocessor directives flush left; `#define`, `#if`, `#ifdef`, `#else`, and `#endif` should start at column 0, and code inside multi-line macros should be indented as if the macro wrapper were not present.
-- Keep constructor initializer lists in the same order as base/member declarations so GCC/Clang `-Wreorder` remains clean and initialization dependencies stay obvious.
+- Use in-class member defaults and C++11 delegating constructors to share
+  setup. Keep constructor initializers in base and member declaration order
+  so GCC/Clang `-Wreorder` stays clean and initialization dependencies stay clear.
 - Internal folder namespaces should match folder structure when practical; for example `include/internal/parser/` maps to `csv::internals::parser`.
 - Compatibility macros defined in `common.hpp` must only be referenced after including `common.hpp`. See AGENTS.md for details.
 - Follow the [unused function rule](AGENTS.md#rules-for-coding). Check

@@ -656,6 +656,32 @@ TEST_CASE("DataFrame: const row access preserves read-only cells for both select
 
 using namespace csv;
 
+TEST_CASE("Rebinding a cell reads the current edit and preserves access", "[explicit_errors][data_frame]") {
+    CSVError error;
+    DataFrame<> frame;
+    REQUIRE(frame.try_append_column("name", error));
+    REQUIRE(frame.try_insert_row(0, {"original"}, error));
+    auto row = frame.try_at(0, error);
+    auto cell = row.try_field("name", error);
+    REQUIRE(cell.try_assign("first edit", error));
+    const auto& read_only = row;
+    auto snapshot = read_only.try_field("name", error);
+    REQUIRE(row.try_field("name", error).try_assign("a longer replacement value", error));
+
+    // A copy refreshes from the overlay even if the source still holds an
+    // earlier snapshot. The new cell must own its view and stay read-only.
+    DataFrameCell copied(snapshot);
+    cell = snapshot;
+    REQUIRE(snapshot.get_sv() == "first edit");
+    REQUIRE(copied.get_sv() == "a longer replacement value");
+    REQUIRE_FALSE(copied.try_assign("blocked", error));
+    REQUIRE_FALSE(cell.try_assign("blocked", error));
+    REQUIRE(error.code == CSVErrorCode::ReadOnlyProxy);
+    REQUIRE(row.try_field("name", error).try_assign("last edit", error));
+    REQUIRE(cell.get_sv() == "a longer replacement value");
+    REQUIRE(copied.get_sv() == "a longer replacement value");
+}
+
 TEST_CASE("Explicit DataFrame operations preserve edits and report invalid operations", "[explicit_errors][data_frame]") {
     std::istringstream input("id,name,value\n1,Alice,10\n2,Bob,20\n");
     CSVError error;

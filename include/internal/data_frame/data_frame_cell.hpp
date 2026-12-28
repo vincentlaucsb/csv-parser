@@ -25,79 +25,35 @@ namespace csv {
         using CSVField::try_get;
         using CSVField::type;
 
-        DataFrameCell() : CSVField(csv::string_view()), row_(nullptr), edit_context_(nullptr), col_index_(0), can_mutate_(false) {}
+        DataFrameCell() : CSVField(csv::string_view()) {}
 
-        DataFrameCell(const DataFrameCell& other)
-            : CSVField(csv::string_view()),
-            row_(other.row_),
-            edit_context_(other.edit_context_),
-            col_index_(other.col_index_),
-            can_mutate_(other.can_mutate_),
-            frame_bound_(other.frame_bound_),
-            owned_value_(other.owned_value_) {
-            this->refresh_value();
+        DataFrameCell(const DataFrameCell& other) : CSVField(csv::string_view()) {
+            this->rebind(other);
         }
 
         DataFrameCell(DataFrameCell&& other) noexcept
-            : CSVField(csv::string_view()),
-            row_(other.row_),
-            edit_context_(other.edit_context_),
-            col_index_(other.col_index_),
-            can_mutate_(other.can_mutate_),
-            frame_bound_(other.frame_bound_),
-            owned_value_(std::move(other.owned_value_)) {
-            this->refresh_value();
+            : CSVField(csv::string_view()), owned_value_(std::move(other.owned_value_)) {
+            this->rebind(other);
         }
 
-        DataFrameCell(
-            const CSVRow* _row,
-            RowOverlay* _row_overlay,
-            size_t _col_index
-        ) : CSVField(csv::string_view()),
-            row_(_row),
-            edit_context_(_row_overlay),
-            col_index_(_col_index),
-            can_mutate_(true) {
-            this->refresh_value(_row_overlay);
-        }
+        /** Read a row through an optional overlay and write edits to it when present. */
+        DataFrameCell(const CSVRow* row, RowOverlay* overlay, size_t column)
+            : DataFrameCell(row, overlay, column, nullptr, true) {}
 
-        DataFrameCell(
-            const CSVRow* _row,
-            const RowOverlay* _row_overlay,
-            size_t _col_index
-        ) : CSVField(csv::string_view()),
-            row_(_row),
-            edit_context_(_row_overlay),
-            col_index_(_col_index),
-            can_mutate_(false) {
-            this->refresh_value(_row_overlay);
-        }
+        /** Read a row through an optional overlay without allowing edits. */
+        DataFrameCell(const CSVRow* row, const RowOverlay* overlay, size_t column)
+            : DataFrameCell(row, overlay, column, nullptr, false) {}
 
         DataFrameCell& operator=(const DataFrameCell& other) {
-            if (this != &other) {
-                row_ = other.row_;
-                edit_context_ = other.edit_context_;
-                col_index_ = other.col_index_;
-                can_mutate_ = other.can_mutate_;
-                owned_value_ = other.owned_value_;
-                frame_bound_ = other.frame_bound_;
-                this->refresh_value();
-            }
-
+            if (this != &other) this->rebind(other);
             return *this;
         }
 
         DataFrameCell& operator=(DataFrameCell&& other) noexcept {
             if (this != &other) {
-                row_ = other.row_;
-                edit_context_ = other.edit_context_;
-                col_index_ = other.col_index_;
-                can_mutate_ = other.can_mutate_;
                 owned_value_ = std::move(other.owned_value_);
-                frame_bound_ = other.frame_bound_;
-                this->refresh_value();
+                this->rebind(other);
             }
-
             return *this;
         }
 
@@ -169,8 +125,8 @@ namespace csv {
             const internals::data_frame::DataFrameStorage* storage,
             bool mutable_access
         ) : CSVField(csv::string_view()), row_(source),
-            edit_context_(mutable_access ? static_cast<const void*>(storage) : static_cast<const void*>(overlay)),
-            col_index_(column), can_mutate_(mutable_access), frame_bound_(mutable_access) {
+            edit_context_(mutable_access && storage ? static_cast<const void*>(storage) : overlay),
+            col_index_(column), can_mutate_(mutable_access), frame_bound_(mutable_access && storage) {
             this->refresh_value(overlay);
         }
 
@@ -185,12 +141,20 @@ namespace csv {
             return static_cast<const RowOverlay*>(edit_context_);
         }
 
-        void refresh_value() {
+        // Refresh from the current overlay instead of copying a possibly stale
+        // snapshot. Moves can reuse the source string's storage for the edit.
+        void rebind(const DataFrameCell& other) {
+            row_ = other.row_;
+            edit_context_ = other.edit_context_;
+            col_index_ = other.col_index_;
+            can_mutate_ = other.can_mutate_;
+            frame_bound_ = other.frame_bound_;
             this->refresh_value(this->find_overlay());
         }
 
         void refresh_value(const RowOverlay* overlay) {
             if (!row_) {
+                owned_value_.clear();
                 CSVField::operator=(CSVField(csv::string_view()));
                 return;
             }
@@ -215,13 +179,13 @@ namespace csv {
             return *this;
         }
 
-        const CSVRow* row_;
+        const CSVRow* row_ = nullptr;
         // Tagged context: standalone/read-only cells hold an overlay; mutable
         // frame-bound cells hold the lazy handler. This uses existing padding
         // for the tag instead of adding an owner pointer and row index per cell.
-        const void* edit_context_;
-        size_t col_index_;
-        bool can_mutate_;
+        const void* edit_context_ = nullptr;
+        size_t col_index_ = 0;
+        bool can_mutate_ = false;
         bool frame_bound_ = false;
         std::string owned_value_;
     };

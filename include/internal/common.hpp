@@ -99,6 +99,12 @@
 #define CSV_CATCH(exception_declaration, ...)
 #endif
 
+// Repeat a member with a const-qualified overload. Put the Doxygen
+// comment inside the signature so both overloads inherit it. Keep
+// signatures with unparenthesized template commas outside this macro.
+#define CSV_CONST_OVERLOAD(signature, ...) \
+    signature __VA_ARGS__ \
+    signature const __VA_ARGS__
 
 // Detect C++ standard version BEFORE namespace to properly include string_view
 // MSVC: __cplusplus == 199711L unless /Zc:__cplusplus is set; use _MSVC_LANG instead.
