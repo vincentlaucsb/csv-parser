@@ -132,7 +132,7 @@ namespace csv {
 #endif
 
     namespace internals {
-        static CSV_FORCE_INLINE CSVField packed_field(const char* record, size_t width, size_t index) {
+        CSV_FORCE_INLINE CSVField packed_field(const char* record, size_t width, size_t index) {
             CSV_DEBUG_ASSERT(index < width);
             return CSVField(Packed::field(record, width, index), Packed::scalar(record, index));
         }
