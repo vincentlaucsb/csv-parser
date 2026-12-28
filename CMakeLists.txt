@@ -246,6 +246,44 @@ if(CSV_ENABLE_MODULE OR CSV_ENABLE_READER_MODULE)
 endif()
 
 ## Developer settings
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    option(CSV_ENABLE_CPPCHECK "Add a local target for unused function review" OFF)
+    if(CSV_ENABLE_CPPCHECK)
+        if(CMAKE_VERSION VERSION_LESS 3.20 OR NOT CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+            message(FATAL_ERROR "CSV_ENABLE_CPPCHECK requires CMake 3.20+ with Ninja or Makefiles")
+        endif()
+        if(CSV_USE_FAST_FLOAT)
+            message(FATAL_ERROR
+                "Configure a separate build with -DCSV_USE_FAST_FLOAT=OFF. "
+                "Cppcheck can skip files that include the fast_float adapter.")
+        endif()
+        find_program(CSV_CPPCHECK_EXECUTABLE NAMES cppcheck REQUIRED)
+
+        # The compilation database omits compiler predefined macros.
+        # Reflect the exception mode detected by the library probe.
+        set(_csv_cppcheck_exceptions -U__cpp_exceptions)
+        if(CSV_ENABLE_EXCEPTIONS)
+            set(_csv_cppcheck_exceptions -D__cpp_exceptions=199711L)
+        endif()
+
+        # Export the library even when global export is off. Filter out
+        # tests and programs if the developer exports all targets.
+        set_property(TARGET csv PROPERTY EXPORT_COMPILE_COMMANDS ON)
+        add_custom_target(csv_cppcheck
+            COMMAND "${CSV_CPPCHECK_EXECUTABLE}"
+                "--project=${CSV_BUILD_DIR}/compile_commands.json"
+                "--file-filter=include/internal/**.cpp"
+                "--std=c++${CMAKE_CXX_STANDARD}"
+                ${_csv_cppcheck_exceptions}
+                --enable=unusedFunction -j1 --relative-paths
+                "--suppress=unusedFunction:include/external/**"
+                "--template={file}:{line} [{id}] {message}"
+            WORKING_DIRECTORY "${CSV_ROOT_DIR}"
+            COMMENT "Reviewing potentially unused functions in the CSV library"
+            VERBATIM)
+    endif()
+endif()
+
 if (CSV_DEVELOPER)
     # Allow for performance profiling
     if (MSVC)

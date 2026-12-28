@@ -537,6 +537,29 @@ Use `-DCSV_DEVELOPER=OFF` for a fresh library-only build with fixtures present.
 `CSV_BUILD_TESTS` and `CSV_BUILD_PROGRAMS` can be set separately. Use a full
 checkout for [benchmark development](benchmarks/README.md).
 
+##### Reviewing unused functions locally
+
+With [Cppcheck](https://cppcheck.sourceforge.io/manual.html) on your PATH
+and CMake 3.20+ with Ninja or Makefiles, use a separate build directory.
+The analysis uses the alternate floating-point backend because Cppcheck
+can skip entire source files when it misses the fast_float adapter include.
+
+```sh
+cmake -S . -B build/check -G Ninja -DCSV_DEVELOPER=OFF -DCSV_ENABLE_CPPCHECK=ON -DCSV_USE_FAST_FLOAT=OFF
+cmake --build build/check --target csv_cppcheck
+```
+
+Only the explicit target runs Cppcheck. It analyzes library source files
+together so a test-only call cannot hide an unused helper. Treat
+`unusedFunction` findings as leads. Public APIs can have downstream callers,
+and Cppcheck may miss templates, header-only paths and compiler macros.
+Check for preprocessing errors even if the command succeeds.
+
+Repeat in a fresh directory with relevant options such as
+`-DCSV_ENABLE_THREADS=OFF` or `-DCSV_ENABLE_EXCEPTIONS=OFF`. Search the
+source for callers and macro guards, including the default fast_float path.
+Keep any function used in a supported production configuration.
+
 ### Bazel Instructions
 
 This library is available on the Bazel Central Registry. To use it:
