@@ -15,7 +15,7 @@ namespace csv {
     class DataFrameRow {
     public:
         /** Default constructor (creates an unbound proxy). */
-        DataFrameRow() : row(nullptr), frame(nullptr), row_index(0), row_overlay(nullptr), key_ptr(nullptr), can_mutate(false) {}
+        DataFrameRow() = default;
 
         /** Construct a mutable DataFrameRow wrapper. */
         DataFrameRow(
@@ -24,7 +24,9 @@ namespace csv {
             size_t _row_index,
             RowOverlay* _edits,
             const KeyType* _key
-        ) : row(_row), frame(_frame), row_index(_row_index), row_overlay(_edits), key_ptr(_key), can_mutate(true) {}
+        ) : DataFrameRow(_row, static_cast<const DataFrame<KeyType>*>(_frame), _row_index, _edits, _key) {
+            can_mutate = true;
+        }
 
         /** Construct a read-only DataFrameRow wrapper. */
         DataFrameRow(
@@ -33,28 +35,26 @@ namespace csv {
             size_t _row_index,
             const RowOverlay* _edits,
             const KeyType* _key
-        ) : row(_row), frame(_frame), row_index(_row_index), row_overlay(_edits), key_ptr(_key), can_mutate(false) {}
+        ) : row(_row), frame(_frame), row_index(_row_index), row_overlay(_edits), key_ptr(_key) {}
 
-        /** Access a field by column name, preserving edit support. */
+        // Keep the documentation in the signature so Doxygen expands it for
+        // both overloads. Each body uses the corresponding constness of *this.
+#define CSV_CONST_OVERLOAD(signature, ...) \
+        signature __VA_ARGS__ \
+        signature const __VA_ARGS__
+
 #if CSV_EXCEPTIONS_ENABLED
-        DataFrameCell operator[](const std::string& col) {
+        CSV_CONST_OVERLOAD(
+        /** Access a field by name, including edits. Const access is read-only. */
+        DataFrameCell operator[](const std::string& col), {
             return field_or_throw(*this, col);
-        }
+        })
 
-        /** Access a field by position, preserving edit support. */
-        DataFrameCell operator[](size_t n) {
+        CSV_CONST_OVERLOAD(
+        /** Access a field by position, including edits. Const access is read-only. */
+        DataFrameCell operator[](size_t n), {
             return field_or_throw(*this, n);
-        }
-
-        /** Access a field by column name, checking edits first. */
-        DataFrameCell operator[](const std::string& col) const {
-            return field_or_throw(*this, col);
-        }
-
-        /** Access a field by position, checking edits first. */
-        DataFrameCell operator[](size_t n) const {
-            return field_or_throw(*this, n);
-        }
+        })
 #endif
 
         /** Checked cell access. Failure returns an unbound, read-only cell. */
@@ -66,14 +66,15 @@ namespace csv {
             if (!this->validate_field(index, error)) return {};
             return frame ? frame->try_make_cell(row_index, index, false, error) : this->make_cell(index);
         }
-        DataFrameCell try_field(const std::string& name, CSVError& error) {
+
+        CSV_CONST_OVERLOAD(
+        /** Look up a cell by name. Failure returns an unbound, read-only cell. */
+        DataFrameCell try_field(const std::string& name, CSVError& error), {
             const size_t index = this->try_find_column(name, error);
             return error ? DataFrameCell() : this->try_field(index, error);
-        }
-        DataFrameCell try_field(const std::string& name, CSVError& error) const {
-            const size_t index = this->try_find_column(name, error);
-            return error ? DataFrameCell() : this->try_field(index, error);
-        }
+        })
+
+#undef CSV_CONST_OVERLOAD
 
         bool try_erase(CSVError& error) {
             error.clear();
@@ -260,12 +261,12 @@ namespace csv {
             return row || internals::fail_static(error, CSVErrorCode::InvalidProxy, "DataFrameRow proxy is unbound");
         }
 
-        const CSVRow* row;
-        const DataFrame<KeyType>* frame;
-        size_t row_index;
-        const RowOverlay* row_overlay;
-        const KeyType* key_ptr;
-        bool can_mutate;
+        const CSVRow* row = nullptr;
+        const DataFrame<KeyType>* frame = nullptr;
+        size_t row_index = 0;
+        const RowOverlay* row_overlay = nullptr;
+        const KeyType* key_ptr = nullptr;
+        bool can_mutate = false;
     };
 
 }

@@ -916,9 +916,7 @@ namespace csv {
             const auto binding = this->storage_.try_bind(row_index, column_index, error);
             if (error) return {};
             const auto* row = &this->storage_.rows()[row_index];
-            return mutable_access
-                ? DataFrameCell(row, binding.overlay, binding.physical_column, &this->storage_, true)
-                : DataFrameCell(row, binding.overlay, binding.physical_column);
+            return DataFrameCell(row, binding.overlay, binding.physical_column, &this->storage_, mutable_access);
         }
 
         DataFrameCell make_cell(size_t row_index, size_t column_index, bool mutable_access) const {
@@ -927,9 +925,7 @@ namespace csv {
 
         DataFrameCell make_cell(const CSVRow* row, size_t row_index, size_t column_index, bool mutable_access) const {
             const auto binding = this->storage_.bind(row_index, column_index);
-            return mutable_access
-                ? DataFrameCell(row, binding.overlay, binding.physical_column, &this->storage_, true)
-                : DataFrameCell(row, binding.overlay, binding.physical_column);
+            return DataFrameCell(row, binding.overlay, binding.physical_column, &this->storage_, mutable_access);
         }
 
         csv::string_view cell_view(size_t row_index, size_t column_index) const {

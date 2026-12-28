@@ -22,21 +22,18 @@ namespace csv {
         using iterator = internals::indexed_proxy_iterator<const DataFrameColumn<KeyType>, DataFrameCell, cell_accessor>;
         using const_iterator = iterator;
 
-        DataFrameColumn() : frame_(nullptr), mutable_frame_(nullptr), col_index_(0), generation_value_(0) {}
+        DataFrameColumn() = default;
 
         DataFrameColumn(const DataFrame<KeyType>* frame, size_t col_index)
             : frame_(frame),
-            mutable_frame_(nullptr),
             col_index_(col_index),
             generation_(frame ? frame->column_generation_ : std::shared_ptr<size_t>()),
             generation_value_(generation_ ? *generation_ : 0) {}
 
         DataFrameColumn(DataFrame<KeyType>* frame, size_t col_index)
-            : frame_(frame),
-            mutable_frame_(frame),
-            col_index_(col_index),
-            generation_(frame ? frame->column_generation_ : std::shared_ptr<size_t>()),
-            generation_value_(generation_ ? *generation_ : 0) {}
+            : DataFrameColumn(static_cast<const DataFrame<KeyType>*>(frame), col_index) {
+            mutable_frame_ = frame;
+        }
 
         /** Column name. */
 #if CSV_EXCEPTIONS_ENABLED
@@ -213,10 +210,10 @@ namespace csv {
                 error, CSVErrorCode::IndexOutOfBounds, internals::ERROR_COLUMN_INDEX_OUT_OF_RANGE);
         }
 
-        const DataFrame<KeyType>* frame_;
-        DataFrame<KeyType>* mutable_frame_;
-        size_t col_index_;
+        const DataFrame<KeyType>* frame_ = nullptr;
+        DataFrame<KeyType>* mutable_frame_ = nullptr;
+        size_t col_index_ = 0;
         std::shared_ptr<size_t> generation_;
-        size_t generation_value_;
+        size_t generation_value_ = 0;
     };
 }
