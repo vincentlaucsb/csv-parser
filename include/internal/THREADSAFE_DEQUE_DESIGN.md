@@ -34,10 +34,10 @@ The producer is intentionally not always running.
 
 ## Batch publication and consumption
 
-`push_back` builds a one-element vector before taking the lock.
-`append_rows` ignores empty vectors. Under the mutex it inserts the
-vector, adds its row count to `size_`, clears the empty flag and checks
-the notification threshold. A failed insert leaves the count unchanged.
+`push_back` builds a one-element vector under the lock. `append_rows`
+ignores empty vectors. Both paths insert the vector under the mutex,
+add its row count to `size_`, clear the empty flag and check the
+notification threshold. A failed insert leaves the count unchanged.
 
 `drain_front` and the singleton path of `detach_front_batch` hold the
 same mutex while moving contiguous ranges. Each range advances the front
@@ -211,7 +211,7 @@ The atomic store has memory ordering but does **not** prevent the lost-wakeup wi
 ```cpp
 ThreadSafeDeque(size_t notify_size = 100) : _notify_size(notify_size) {}
 
-// In append_rows():
+// In append_rows_locked():
 if (this->size_ >= _notify_size) {
     this->_cond.notify_all();
 }

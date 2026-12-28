@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include "common.hpp"
+
 namespace csv {
     namespace internals {
         /** A std::deque wrapper which allows multiple read and write threads to concurrently
@@ -65,25 +67,21 @@ namespace csv {
             }
 
             void push_back(T&& item) {
+                // Keep singleton construction under the lock. Moving it out
+                // slowed the producer handing off one row at a time.
+                std::lock_guard<std::mutex> lock{ this->_lock };
                 std::vector<T> batch;
                 batch.push_back(std::move(item));
-                this->append_rows(std::move(batch));
+                this->append_rows_locked(std::move(batch));
             }
 
             void append_rows(std::vector<T>&& rows) {
-                const size_t count = rows.size();
-                if (count == 0) {
+                if (rows.empty()) {
                     return;
                 }
 
                 std::lock_guard<std::mutex> lock{ this->_lock };
-                this->batches_.push_back(std::move(rows));
-                this->size_ += count;
-                this->_is_empty.store(false, std::memory_order_release);
-
-                if (this->size_ >= _notify_size) {
-                    this->_cond.notify_all();
-                }
+                this->append_rows_locked(std::move(rows));
             }
 
             T pop_front() noexcept {
@@ -218,6 +216,17 @@ namespace csv {
             std::deque<std::vector<T>> batches_;
             size_t front_index_ = 0;
             size_t size_ = 0;
+
+            CSV_FORCE_INLINE void append_rows_locked(std::vector<T>&& rows) {
+                const size_t count = rows.size();
+                this->batches_.push_back(std::move(rows));
+                this->size_ += count;
+                this->_is_empty.store(false, std::memory_order_release);
+
+                if (this->size_ >= _notify_size) {
+                    this->_cond.notify_all();
+                }
+            }
 
             size_t drain_front_locked(std::vector<T>& out, size_t max_items) {
                 using Difference = typename std::vector<T>::difference_type;
