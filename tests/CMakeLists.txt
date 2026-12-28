@@ -216,7 +216,7 @@ if(TARGET csv_indexed AND CMAKE_CXX_STANDARD GREATER_EQUAL 14)
 endif()
 
 add_csv_parser_test_target(data_frame_test
-    test_data_frame.cpp
-    test_data_frame_dirty.cpp
-    test_data_frame_etl.cpp
+    data_frame/test_data_frame.cpp
+    data_frame/test_data_frame_dirty.cpp
+    data_frame/test_data_frame_etl.cpp
 )

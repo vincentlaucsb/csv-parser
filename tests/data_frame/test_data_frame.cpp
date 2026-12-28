@@ -5,8 +5,8 @@
 
 #include <catch2/catch_all.hpp>
 #include "csv.hpp"
-#include "shared/file_guard.hpp"
-#include "shared/generated_file.hpp"
+#include "../shared/file_guard.hpp"
+#include "../shared/generated_file.hpp"
 
 using namespace csv;
 
@@ -1064,7 +1064,7 @@ TEST_CASE("DataFrame: document round trip across parser chunks", "[data_frame][d
 }
 #endif
 
-#include "shared/explicit_error_helpers.hpp"
+#include "../shared/explicit_error_helpers.hpp"
 
 using namespace csv;
 

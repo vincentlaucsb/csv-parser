@@ -12,9 +12,6 @@
 namespace csv {
     namespace internals {
         namespace data_frame {
-            // Concrete backend identity only: deliberately no virtual functions.
-            struct RowBackend {};
-
             struct CellBinding {
                 const RowOverlay* overlay;
                 size_t physical_column;

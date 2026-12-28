@@ -90,6 +90,38 @@ within the same record, or is zero for a lazy row. Only an unfinished
 record can move. Owning rows retain their block independently of input
 windows. Callback views and their field spans expire on callback return.
 
+## DataFrame storage
+
+The row-backed DataFrame uses the same selector for checked and throwing
+access. Each selection reads the published pointer once. Checked cell
+binding uses that selection for both bounds checks and column mapping.
+
+```mermaid
+flowchart LR
+  P[Row or column proxy] --> S{Acquire dirty pointer}
+  S -->|null| C[Clean backing]
+  S -->|published| D[Dirty schema and column map]
+  D -->|edited| E[Row overlay]
+  D -->|unedited| C
+  C --> R[Physical CSVRow fields]
+  W[First edit] --> L[Lock and recheck owner]
+  L -->|absent| A[Build schema and all row slots]
+  A -->|release publication| D
+  L -->|already published| D
+  D -->|exclusive column rebuild succeeds| M[Replace rows and publish null]
+  M --> C
+  click S "../../include/internal/data_frame/data_frame_storage.hpp"
+  click C "../../include/internal/data_frame/clean_data_frame.hpp"
+  click D "../../include/internal/data_frame/dirty_data_frame.hpp"
+  click E "../../include/internal/data_frame/row_overlay.hpp"
+```
+
+Readers that saw null can finish against the stable backing during the
+first edit. Mutable cells resolve their edit destination through storage.
+Selection snapshots edits independently. Structural changes and moves
+require exclusive access. A move rebinds the dirty backend before publishing
+it in the destination. A failed rebuild leaves the current backend in place.
+
 ## Scheduling and speculation
 
 ```mermaid
@@ -325,6 +357,8 @@ flowchart LR
 | Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging |
 | Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging |
+| DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
+| DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |
 | Ordinary writer | Escaped bytes | None | Caller |
 

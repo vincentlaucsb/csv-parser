@@ -488,16 +488,18 @@ edit strategies symmetric.
 
 Current structural edit policy:
 
-- Clean row/cell access: `data_frame::DataFrameStorage` centrally selects a
-  concrete `CleanDataFrame` or `DirtyDataFrame` through an atomic tagged pointer.
-  Calls remain direct and inlineable, with no vtable or C++17 variant dependency.
-  Clean handling owns physical rows/names; dirty handling owns visible names,
-  sparse overlays, and logical-to-physical mapping. Facade features never inspect
-  the active state themselves.
+- [Row and cell access](../../docs/architecture/paths.md#dataframe-storage)
+  uses one acquire load per backend selection inside `DataFrameStorage`.
+  Null selects `CleanDataFrame`, which owns physical rows and names. A
+  published `DirtyDataFrame` supplies visible names, sparse overlays and
+  logical-to-physical mapping. Checked binding validates and maps against
+  the same selection. Calls remain direct and inlineable in C++11.
 - First-edit promotion: construct all dirty state before release publication and
   retain the clean backing object for readers that captured the previous backend.
   Mutable cells bind to the stable selector. Structural changes and moves are
-  exclusive; read operations do not acquire a transition lock.
+  exclusive. Moves rebind the dirty backend to its new clean backing before
+  publication. Readers never inspect the owning `unique_ptr` or acquire the
+  transition lock.
 - Read-only column views: `data_frame::RowViewAccessor` reuses `CSVRow`'s decoded,
   trimmed field extraction without constructing a scalar-aware `CSVField`.
   Both backends use it for parsed values; dirty overlays retain their own lookup.
