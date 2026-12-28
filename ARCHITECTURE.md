@@ -48,6 +48,9 @@ Notes:
 - Keep constructor initializer lists in the same order as base/member declarations so GCC/Clang `-Wreorder` remains clean and initialization dependencies stay obvious.
 - Internal folder namespaces should match folder structure when practical; for example `include/internal/parser/` maps to `csv::internals::parser`.
 - Compatibility macros defined in `common.hpp` must only be referenced after including `common.hpp`. See AGENTS.md for details.
+- Follow the [unused function rule](AGENTS.md#rules-for-coding). Check
+  callers across supported configurations before removing internal helpers,
+  especially when compiler or feature macros guard the only call.
 - Ordinary definitions in implementation files use normal compiled-library linkage. The Clang-backed distribution generator owns `inline` insertion for stitched and residual functions; all emitted source declarations must be covered by frontend contexts. Definitions authored directly in headers retain their own explicit/implicit inline and template ODR rules.
 - CI generates the header once per workflow and distributes those bytes to its compiler matrix. CMake's `generate_single_header` target either invokes the generator or copies that workflow's pregenerated artifact; generation needs no Python interpreter.
 - API constraints should be user-friendly: do not over-constrain templates unless needed for correctness, safety, or a measured performance win.

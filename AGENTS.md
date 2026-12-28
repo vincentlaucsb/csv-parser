@@ -185,6 +185,17 @@ Keep `include/external/classify_scalar.hpp` identical to its pinned upstream sou
 10. **Internal folder namespaces should match folder structure.** When adding or moving files under `include/internal/`, place their contents in the matching nested namespace when practical. For example, `include/internal/speculative/` maps to `csv::internals::speculative`, and `include/internal/parser/` maps to `csv::internals::parser`. Do not churn existing files solely for this rule unless the namespace move is part of an intentional architecture cleanup.
 11. **Do not accidentally pass large objects by value.** Use `const&` for observation, `&` for mutation, and `&&` / by-value-with-an-explicit-`std::move` for ownership transfer. If passing a large object by value is intentional, make the consuming semantics obvious at the call site or add a brief comment.
 12. **Choose iterator ownership to match the exposed value.** `CSVReader`, `DataFrameRow`, and `DataFrameColumn` retain cached proxies. `CSVRow` field iterators deliberately return short-lived `CSVField` values with independent lazy conversion caches; never introduce chunk-owned field-wrapper caches to preserve references. They capture the row span and retain its chunk, without retaining a pointer to a reusable `CSVRow`. Their legacy category is input, while C++20 iterator concepts support random access and standard reverse adaptors. Keep the small value-returning reverse iterator for C++11-17 compatibility. `CSVField` queries and ordinary conversions are logically const: only derived type/value caches are mutable; reads preserve text and interpretation. Explicit custom decimal interpretation stays non-const. See `docs/source/row_iterators.md` for lifetime and migration details.
+13. **Remove unused functions.** Delete internal functions once you verify
+    that no supported configuration uses them in production. If only a
+    test calls a library helper, remove the helper and cover the relevant
+    behavior through the public API. Keep test utilities in `tests/`.
+    **Check macro guards on both definitions and callers.** A GCC build
+    can miss a compatibility call guarded by `_MSC_VER`. Check the relevant
+    compilers, platforms, C++ standards and feature flags before acting on
+    a warning. Include template instantiations, overloads, callbacks and
+    macro expansions in the search. Preserve public APIs that downstream
+    code can call. The [local Cppcheck target](README.md#reviewing-unused-functions-locally)
+    can suggest candidates. A warning alone never justifies deletion.
 
 ### Rules for Comments
 When writing or revising prose comments, aim for about 70 characters of
