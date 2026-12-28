@@ -97,11 +97,10 @@ namespace csv {
             row_iterator(CSVReader* reader, T&& row)
                 : reader_(reader), row_(std::move_if_noexcept(row)) {}
 
+            CSV_CONST_OVERLOAD(
             /** Access the cached row. Advancing the iterator invalidates the reference. */
-            CONSTEXPR_14 reference operator*() { return row_; }
-            CONSTEXPR_14 reference operator*() const { return row_; }
-            CSV_FORCE_INLINE pointer operator->() { return std::addressof(row_); }
-            CSV_FORCE_INLINE pointer operator->() const { return std::addressof(row_); }
+            CONSTEXPR_14 reference operator*(), { return row_; })
+            CSV_CONST_OVERLOAD(CSV_FORCE_INLINE pointer operator->(), { return std::addressof(row_); })
 
             /** Advance to the next row, fetching it from the reader as needed. */
             CSV_FORCE_INLINE row_iterator& operator++() {

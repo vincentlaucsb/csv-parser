@@ -13,18 +13,6 @@
 namespace csv {
     class DataFrameCell : public CSVField {
     public:
-#if CSV_EXCEPTIONS_ENABLED
-        using CSVField::get;
-#endif
-        using CSVField::get_sv;
-        using CSVField::is_float;
-        using CSVField::is_int;
-        using CSVField::is_null;
-        using CSVField::is_num;
-        using CSVField::is_str;
-        using CSVField::try_get;
-        using CSVField::type;
-
         DataFrameCell() : CSVField(csv::string_view()) {}
 
         DataFrameCell(const DataFrameCell& other) : CSVField(csv::string_view()) {
@@ -71,48 +59,6 @@ namespace csv {
                 return internals::fail_static(error, CSVErrorCode::ReadOnlyProxy, internals::ERROR_CANNOT_EDIT_CONST_DF_CELL);
             this->assign(std::string(value));
             return true;
-        }
-
-        /** Const-friendly read access for proxy use in column iteration and callbacks. */
-#if CSV_EXCEPTIONS_ENABLED
-        template<typename T = std::string>
-        T get() const {
-            return CSVField::template get<T>();
-        }
-#endif
-
-        bool is_null() const noexcept {
-            return CSVField::is_null();
-        }
-
-        bool is_str() const noexcept {
-            return CSVField::is_str();
-        }
-
-        bool is_num() const noexcept {
-            return CSVField::is_num();
-        }
-
-        bool is_int() const noexcept {
-            return CSVField::is_int();
-        }
-
-        bool is_float() const noexcept {
-            return CSVField::is_float();
-        }
-
-        DataType type() const noexcept {
-            return CSVField::type();
-        }
-
-        template<typename T>
-        bool try_get(T& out) const noexcept {
-            return CSVField::template try_get<T>(out);
-        }
-
-        template<typename T>
-        bool try_get(T& out, CSVConversionError& error) const noexcept {
-            return CSVField::template try_get<T>(out, error);
         }
 
     private:
