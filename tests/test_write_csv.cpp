@@ -16,13 +16,6 @@ using std::vector;
 using std::string;
 
 TEST_CASE("Numeric Converter Tsts", "[test_convert_number]") {
-    SECTION("num_digits") {
-        REQUIRE(csv::internals::num_digits(0) == 1);
-        REQUIRE(csv::internals::num_digits(0.0) == 1);
-        REQUIRE(csv::internals::num_digits(99.0) == 2);
-        REQUIRE(csv::internals::num_digits(100.0) == 3);
-    }
-
     SECTION("Large Numbers") {
         // Large numbers: integer larger than uint64 capacity
         REQUIRE(csv::internals::to_string(200000000000000000000.0) == "200000000000000000000.0");
@@ -702,7 +695,7 @@ TEST_CASE("Exact digits match snprintf", "[explicit_errors][writer][convert_numb
     }
 }
 
-TEST_CASE("Checked writers format large and high-precision numbers", "[explicit_errors][writer][convert_number]") {
+TEST_CASE("Checked writers format integers and floating-point numbers", "[explicit_errors][writer][convert_number]") {
     struct PrecisionGuard {
         int previous = internals::DECIMAL_PLACES;
         ~PrecisionGuard() { set_decimal_places(previous); }
@@ -711,6 +704,8 @@ TEST_CASE("Checked writers format large and high-precision numbers", "[explicit_
     CSVError error;
     std::ostringstream output;
     auto writer = make_csv_writer(output);
+    REQUIRE(writer.try_write_row(error, 0, 0.0, 99.0, 100.0));
+    REQUIRE_FALSE(error);
     REQUIRE(writer.try_write_row(error, 1e23, -200000000000000000000.0, 1.5));
     REQUIRE_FALSE(error);
 
@@ -718,6 +713,7 @@ TEST_CASE("Checked writers format large and high-precision numbers", "[explicit_
     REQUIRE(writer.try_write_row(error, 0.5, -3.25, 7));
     REQUIRE_FALSE(error);
     REQUIRE(output.str() ==
+        "0,0.0,99.0,100.0\n"
         "99999999999999991611392.0,-200000000000000000000.0,1.50000\n"
         "0.500000000000000000000000000000,-3.250000000000000000000000000000,7\n");
 }

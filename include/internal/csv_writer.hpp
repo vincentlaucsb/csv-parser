@@ -69,21 +69,6 @@ namespace internals {
             return abs(x);
         }
 
-        /** Calculate the number of digits in a number. */
-        template<
-            typename T,
-            csv::enable_if_t<std::is_arithmetic<T>::value, int> = 0
-        >
-        int num_digits(T x)
-        {
-            x = csv_abs(x);
-            int digits = 0;
-            for (; x >= 1; digits++)
-                x /= 10;
-
-            return (x == 0) ? 1 : digits;
-        }
-
         /** to_string() for unsigned integers */
         template<typename T,
             csv::enable_if_t<std::is_unsigned<T>::value, int> = 0>
