@@ -107,13 +107,84 @@ namespace internals {
                 : "-" + to_string(0ULL - static_cast<unsigned long long>(value));
         }
 
-        /** Correctly rounded digits of a non-negative number. */
+        /** Correctly rounded digits of a finite, non-negative number, computed
+         *  without the C library. Every such number is an integer divided by a
+         *  power of 2, so its decimal digits can be worked out exactly. This is
+         *  the slow fallback for fixed_digits().
+         */
+        inline std::string exact_fixed_digits(long double value, int decimal_places) {
+            std::string digits; // Least significant digit first
+            const auto multiply_add = [&digits](int factor, int carry) {
+                for (char& digit : digits) {
+                    carry += (digit - '0') * factor;
+                    digit = static_cast<char>('0' + carry % 10);
+                    carry /= 10;
+                }
+                if (carry) digits.push_back(static_cast<char>('0' + carry));
+            };
+
+            // Move the mantissa into digits, so that value == digits * 2^exponent
+            int exponent = 0;
+            long double mantissa = std::frexp(value, &exponent);
+            for (; mantissa > 0; --exponent) {
+                mantissa *= 2;
+                const int bit = mantissa >= 1 ? 1 : 0;
+                mantissa -= bit;
+                multiply_add(2, bit);
+            }
+
+            // Halving is multiplying by 5 and moving the decimal point
+            int point = 0;
+            for (; exponent > 0; --exponent) multiply_add(2, 0);
+            for (; exponent < 0; ++exponent, ++point) multiply_add(5, 0);
+
+            if (point > decimal_places) {
+                const size_t dropped = static_cast<size_t>(point - decimal_places);
+                if (digits.size() < dropped) digits.resize(dropped, '0');
+                const char first_dropped = digits[dropped - 1];
+                const bool is_tie = first_dropped == '5'
+                    && digits.find_first_not_of('0') == dropped - 1;
+                digits.erase(0, dropped);
+
+                // Ties go to the even digit, like in printf()
+                const bool is_odd = !digits.empty() && (digits[0] - '0') % 2 != 0;
+                if (is_tie ? is_odd : first_dropped >= '5') multiply_add(1, 1);
+            }
+            else {
+                digits.insert(0, static_cast<size_t>(decimal_places - point), '0');
+            }
+
+            const size_t min_size = static_cast<size_t>(decimal_places) + 1;
+            if (digits.size() < min_size) digits.resize(min_size, '0');
+            if (decimal_places > 0) digits.insert(static_cast<size_t>(decimal_places), 1, '.');
+            return std::string(digits.rbegin(), digits.rend());
+        }
+
+        /** Correctly rounded digits of a non-negative number.
+         *
+         *  @param format Called like snprintf(), first to measure the digits and
+         *                then to write them. If either result is unusable, the
+         *                digits are computed without it.
+         */
+        template<typename Format>
+        std::string fixed_digits(long double value, int decimal_places, Format format) {
+            const int length = format(nullptr, size_t{0}, decimal_places, value);
+            if (length > 0) {
+                std::string digits(static_cast<size_t>(length) + 1, '\0');
+                if (format(&digits[0], digits.size(), decimal_places, value) == length) {
+                    digits.pop_back(); // Null terminator
+                    return digits;
+                }
+            }
+
+            return exact_fixed_digits(value, decimal_places);
+        }
+
         inline std::string fixed_digits(long double value, int decimal_places) {
-            const int length = std::snprintf(nullptr, 0, "%.*Lf", decimal_places, value);
-            std::string digits(static_cast<size_t>(length) + 1, '\0');
-            std::snprintf(&digits[0], digits.size(), "%.*Lf", decimal_places, value);
-            digits.pop_back(); // Null terminator
-            return digits;
+            return fixed_digits(value, decimal_places,
+                [](char* buffer, size_t size, int precision, long double number) {
+                    return std::snprintf(buffer, size, "%.*Lf", precision, number);
+                });
         }
 
         /** Digits of a non-negative whole number of any size.
