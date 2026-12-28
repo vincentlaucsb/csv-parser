@@ -6,9 +6,10 @@ namespace `csv`; the folder split is for maintainability, not a namespace move.
 ## Storage Model
 
 `DataFrame` delegates storage operations through private
-`internals::data_frame::DataFrameStorage`. Its C++11 tagged pointer selects
-concrete `CleanDataFrame` or `DirtyDataFrame` implementations without virtual
-dispatch. State checks belong only in this selector, never in facade features.
+`internals::data_frame::DataFrameStorage`. Load its published dirty pointer
+once per selection with acquire ordering. Null selects the clean backing.
+Keep ownership in a separate `unique_ptr` and never read it on the concurrent
+read path. State checks belong only in storage, never in facade features.
 `CleanDataFrame` owns the native `std::vector<CSVRow>` and physical column names.
 `DirtyDataFrame` owns visible names, sparse overlays, and column mapping.
 Clean reads access parsed rows directly, without overlay slots or mapping.
@@ -23,7 +24,7 @@ The guiding rule is:
 Current structural edit strategy:
 
 - Cell assignment activates dirty handling lazily. Taking mutable row/cell
-  proxies does not allocate overlays or activate the flag.
+  proxies leaves clean storage untouched and allocates no overlays.
 - Row insert/erase delegates to the active concrete backend. Dirty handling
   shifts overlay slots alongside native rows; row and slot capacity is prepared
   before committing keyed insertion metadata.

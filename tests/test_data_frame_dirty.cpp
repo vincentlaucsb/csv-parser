@@ -767,6 +767,41 @@ TEST_CASE("Checked DataFrame operations validate retained short rows", "[explici
     }
 }
 
+TEST_CASE("Moving a frame replaces the destination's edits and rebinds mapped rows",
+    "[explicit_errors][data_frame][backend]") {
+    CSVError error;
+    DataFrame<> destination;
+    REQUIRE(destination.try_append_column("old", error));
+    REQUIRE(destination.try_insert_row(0, {"discard"}, error));
+    REQUIRE(destination.try_at(0, error).try_field(0, error).try_assign("stale", error));
+
+    const bool mapped = GENERATE(false, true);
+    {
+        DataFrame<> source;
+        REQUIRE(source.try_append_column("id", error));
+        REQUIRE(source.try_append_column("name", error));
+        REQUIRE(source.try_insert_row(0, {"17", "Ada"}, error));
+        REQUIRE(source.try_insert_row(1, {"23", "Grace"}, error));
+        if (mapped) {
+            REQUIRE(source.try_column_view("id", error).try_erase(error));
+            REQUIRE(source.try_at(0, error).try_field(0, error).try_assign("Alice", error));
+        }
+        DataFrame<> moved(std::move(source));
+        destination = std::move(moved);
+    }
+
+    // An unedited cell must use the destination's backing even after the
+    // source is gone. A clean source must also retire the old edit state.
+    auto names = destination.try_column_view("name", error);
+    REQUIRE_FALSE(error);
+    REQUIRE(names.try_get_sv(0, error) == (mapped ? "Alice" : "Ada"));
+    REQUIRE(names.try_get_sv(1, error) == "Grace");
+    REQUIRE(names.try_field(1, error).try_assign("Hopper", error));
+    REQUIRE(destination.try_append_column("city", "Paris", error));
+    REQUIRE(destination.try_at(1, error).try_field("name", error).get_sv() == "Hopper");
+    REQUIRE_FALSE(error);
+}
+
 TEST_CASE("DataFrame JSON cache follows the visible schema after edits and moves",
     "[explicit_errors][data_frame][json_cache]") {
     CSVError error;

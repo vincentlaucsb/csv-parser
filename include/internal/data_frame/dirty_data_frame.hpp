@@ -10,7 +10,7 @@ namespace csv {
              * Physical rows stay in the stable clean backing; promotion leaves readers
              * and proxies bound to the same objects. Structural operations are exclusive.
              */
-            class DirtyDataFrame : public RowBackend {
+            class DirtyDataFrame {
             public:
                 explicit inline DirtyDataFrame(CleanDataFrame& backing, bool allocate_edits = true)
                     : backing_(&backing), names_(backing.names()) {
