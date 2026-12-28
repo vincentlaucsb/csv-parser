@@ -160,8 +160,56 @@ TEST_CASE("CSVRow to_json() with Wrong Columns", "[csv_json_wrong_cols]") {
 #endif
 
 #include "shared/explicit_error_helpers.hpp"
+#include "shared/reader_sources.hpp"
 
 using namespace csv;
+
+TEST_CASE("JSON agrees with eager classification of timestamps and hexadecimal fields", "[csv_row_to_json]") {
+    const std::string input =
+        "at,malformed,overflow,minimum\n"
+        "2024-01-31T23:59:58Z,0x2G,0x8000000000000000,-0X8000000000000000\n";
+    CSVFormat format;
+    format.header_row(0).eager_field_classification();
+    csv_test::for_reader_sources(input, format, [](CSVReader& reader, CSVError& error) {
+        CSVRow row;
+        REQUIRE(reader.try_read_row(row, error));
+        REQUIRE(row.try_field(0, error).type() == DataType::CSV_TIMESTAMP);
+        REQUIRE(row.try_field(1, error).type() == DataType::CSV_STRING);
+        REQUIRE(row.try_field(2, error).type() == DataType::CSV_STRING);
+        REQUIRE(row.try_field(3, error).type() == DataType::CSV_INT64);
+        CHECK(row.try_to_json({}, error)
+            == R"({"at":"2024-01-31T23:59:58Z","malformed":"0x2G",)"
+               R"("overflow":"0x8000000000000000","minimum":-9223372036854775808})");
+        CHECK_FALSE(error);
+        CHECK(row.try_to_json_array({}, error)
+            == R"(["2024-01-31T23:59:58Z","0x2G","0x8000000000000000",-9223372036854775808])");
+        CHECK_FALSE(error);
+    });
+}
+
+TEST_CASE("JSON normalizes digits around decimal points and exponents", "[csv_row_to_json]") {
+    CSVError error;
+    auto reader = try_parse("fraction,exponent,padded,zero\n0.5,1.e5,01,0E-2\n", error);
+    REQUIRE(reader);
+    CSVRow row;
+    REQUIRE(reader->try_read_row(row, error));
+    CHECK(row.try_to_json_array({}, error) == "[0.5,1.0e5,1,0E-2]");
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("JSON numeric helpers leave prior output intact when no number is appended", "[csv_row_to_json]") {
+    std::string out = "prefix";
+    SECTION("Empty or whitespace-only input") {
+        const auto value = GENERATE(as<std::string>{}, "", " \t\n\v\f\r");
+        internals::append_json_number(out, value);
+        CHECK(out == "prefix");
+    }
+    SECTION("Missing, malformed or out-of-range hexadecimal digits") {
+        const auto value = GENERATE(as<std::string>{}, "0x", "0x2G", "0x8000000000000000");
+        CHECK_FALSE(internals::append_json_hex_integer(out, value));
+        CHECK(out == "prefix");
+    }
+}
 
 TEST_CASE("Checked serialization reports unknown names and mismatched widths", "[explicit_errors]") {
     CSVError error;

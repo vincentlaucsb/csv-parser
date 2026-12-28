@@ -96,6 +96,10 @@ namespace csv {
             return c == ' ' || (c >= '\t' && c <= '\r');
         }
 
+        CSV_CONST inline bool is_ascii_digit(char c) noexcept {
+            return c >= '0' && c <= '9';
+        }
+
         /** Append a numeric field as a JSON number.
          *
          *  data_type() accepts surrounding whitespace, a '+' sign, leading zeros,
@@ -119,10 +123,7 @@ namespace csv {
                 ++first;
             }
 
-            while (first + 1 < last
-                && value[first] == '0'
-                && value[first + 1] >= '0'
-                && value[first + 1] <= '9') {
+            while (first + 1 < last && value[first] == '0' && is_ascii_digit(value[first + 1])) {
                 ++first;
             }
 
@@ -132,7 +133,7 @@ namespace csv {
 
             for (size_t i = first; i < last; ++i) {
                 out += value[i];
-                if (value[i] == '.' && (i + 1 == last || value[i + 1] < '0' || value[i + 1] > '9')) {
+                if (value[i] == '.' && (i + 1 == last || !is_ascii_digit(value[i + 1]))) {
                     out += '0';
                 }
             }
