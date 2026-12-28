@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <fstream>
 #include <functional>
@@ -33,6 +34,13 @@
 
 namespace csv {
     namespace internals {
+        // Count embedded null bytes and omit only the literal's terminator.
+        template<size_t N>
+        inline bool starts_with_literal(csv::string_view data, const char (&prefix)[N]) noexcept {
+            constexpr size_t length = N - 1;
+            return length == 0 || (data.size() >= length && std::memcmp(data.data(), prefix, length) == 0);
+        }
+
         /** Return leading BOM bytes to skip, reporting unsupported Unicode encodings.
          *
          *  BOM handling happens at the source-window level (CSVParseOrchestrator and

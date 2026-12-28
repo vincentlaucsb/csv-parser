@@ -59,38 +59,20 @@ namespace csv {
             error.clear();
             utf8_bom = false;
 
-            if (data.size() >= 4) {
-                const unsigned char b0 = static_cast<unsigned char>(data[0]);
-                const unsigned char b1 = static_cast<unsigned char>(data[1]);
-                const unsigned char b2 = static_cast<unsigned char>(data[2]);
-                const unsigned char b3 = static_cast<unsigned char>(data[3]);
-
-                if ((b0 == 0xFF && b1 == 0xFE && b2 == 0x00 && b3 == 0x00)
-                    || (b0 == 0x00 && b1 == 0x00 && b2 == 0xFE && b3 == 0xFF)) {
-                    fail_static(error, CSVErrorCode::UnsupportedEncoding, ERROR_UNSUPPORTED_UTF32);
-                    return 0;
-                }
+            // Check UTF-32 first because its little-endian BOM starts with
+            // the two bytes of the UTF-16 little-endian BOM.
+            if (starts_with_literal(data, "\xFF\xFE\0\0") || starts_with_literal(data, "\0\0\xFE\xFF")) {
+                fail_static(error, CSVErrorCode::UnsupportedEncoding, ERROR_UNSUPPORTED_UTF32);
+                return 0;
             }
 
-            if (data.size() >= 3) {
-                const unsigned char b0 = static_cast<unsigned char>(data[0]);
-                const unsigned char b1 = static_cast<unsigned char>(data[1]);
-                const unsigned char b2 = static_cast<unsigned char>(data[2]);
-
-                if (b0 == 0xEF && b1 == 0xBB && b2 == 0xBF) {
-                    utf8_bom = true;
-                    return 3;
-                }
+            if (starts_with_literal(data, "\xEF\xBB\xBF")) {
+                utf8_bom = true;
+                return 3;
             }
 
-            if (data.size() >= 2) {
-                const unsigned char b0 = static_cast<unsigned char>(data[0]);
-                const unsigned char b1 = static_cast<unsigned char>(data[1]);
-
-                if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF)) {
-                    fail_static(error, CSVErrorCode::UnsupportedEncoding, ERROR_UNSUPPORTED_UTF16);
-                    return 0;
-                }
+            if (starts_with_literal(data, "\xFF\xFE") || starts_with_literal(data, "\xFE\xFF")) {
+                fail_static(error, CSVErrorCode::UnsupportedEncoding, ERROR_UNSUPPORTED_UTF16);
             }
 
             return 0;
