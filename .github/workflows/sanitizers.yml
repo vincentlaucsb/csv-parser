@@ -43,7 +43,7 @@ jobs:
             flag: "-fsanitize=thread"
             name: "ThreadSanitizer parser"
             shard: parser
-            test_filter: '^(csv_error_api_smoke|csv_test|csv_write_test)$'
+            test_filter: '^(csv_error_api_smoke|csv_test|csv_scheduler_test|csv_write_test)$'
           - sanitizer: thread
             cxx_standard: 20
             flag: "-fsanitize=thread"

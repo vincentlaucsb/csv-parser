@@ -8,17 +8,18 @@
 
 ## Signal Semantics (High-Level)
 
-Before diving into lock ordering, define the two key queue signals in parser terms:
+When a demand-driven queue runs dry, `CSVReader::request_rows()` checks
+`queue.is_waitable()` directly. A synchronous `ReaderQueue` has no shared
+deque and always returns false.
 
-- `is_waitable() == true`: A CSV parsing worker is currently active for this read cycle. More rows may still be pushed, so the consumer is allowed to wait.
-- `is_waitable() == false`: The current worker has finished pushing rows for this cycle and has published a terminal notification (`kill_all()`).
-
-Important nuance:
-
-- `is_waitable() == false` does **not** always mean global end-of-file by itself.
-- It means: no more rows will be pushed by the **current** active worker.
-- `CSVReader::read_row()` may schedule another read while the source has more input.
-- If parser EOF is true, then `is_waitable() == false` also implies no more CSV rows remain to be parsed.
+- **True** means a producer can still publish rows for this request.
+  The scheduler starts the thread before marking the queue waitable.
+  If launch fails, the consumer cannot get stuck waiting for that task.
+- **False** is the initial state and the state after `kill_all()` on
+  both success and failure. The worker may still be recording an
+  exception or releasing task captures. The reader joins the task,
+  checks for any last rows, then checks failures and source exhaustion
+  before it can schedule another window.
 
 ## Architectural Note: Consumer-Driven Pacing
 
@@ -80,7 +81,8 @@ void wait() {
 
 **Why atomic:** Cheap lockfree check to avoid lock contention when parser has already finished.
 
-**Invariant:** If `is_waitable() == false`, the producer will never push() again and a prior `notify_all()` was already called.
+**Invariant** — After `kill_all()`, the producer cannot push again
+until a new request marks the queue waitable.
 
 ---
 

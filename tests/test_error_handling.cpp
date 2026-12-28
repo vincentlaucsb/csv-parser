@@ -725,10 +725,23 @@ TEST_CASE("The final row fits only within the source window budget",
     }
 }
 
+TEST_CASE("A synchronous scheduler skips background publication", "[threading][scheduler]") {
+    internals::CSVReadScheduler scheduler(false);
+    bool ran = false;
+    bool published = false;
+    scheduler.run([&] { ran = true; }, [&] { published = true; });
+    CHECK(ran);
+    CHECK_FALSE(published);
+#if CSV_EXCEPTIONS_ENABLED
+    REQUIRE_THROWS_AS(scheduler.run([] { throw std::runtime_error("inline"); }), std::runtime_error);
+    REQUIRE_NOTHROW(scheduler.rethrow_exception_if_any());
+#endif
+}
+
 #if CSV_ENABLE_THREADS
 TEST_CASE("Read scheduler reuses its coordinator until shutdown", "[threading][scheduler]") {
     std::atomic<unsigned> completed{0};
-    internals::CSVReadScheduler scheduler;
+    internals::CSVReadScheduler scheduler(true);
     auto record_completion = [&completed] {
         // Thread-local state survives successive tasks on the same live
         // coordinator even on platforms that recycle thread IDs.
@@ -757,9 +770,75 @@ TEST_CASE("Read scheduler reuses its coordinator until shutdown", "[threading][s
 }
 
 #if CSV_EXCEPTIONS_ENABLED
+namespace {
+    struct WindowFailure {};
+
+    // Fail after the real source publishes its first window. Ordinary
+    // stream failures happen during refill, before any rows are published.
+    class FailingWindow : public internals::parser::CSVParserDriverBase {
+    public:
+        explicit FailingWindow(std::unique_ptr<CSVParserDriverBase> source)
+            : source_(std::move(source)) {}
+
+        void next(size_t) override {
+            source_->next_rows();
+            eof_ = true;
+            throw WindowFailure{};
+        }
+
+    private:
+        using Window = internals::parser::CSVSourceWindow;
+        Window load_window(Window&, size_t) override { return {}; }
+        std::unique_ptr<CSVParserDriverBase> source_;
+    };
+
+    class FailingReader : public CSVReader {
+    public:
+        explicit FailingReader(CSVReader&& source) : CSVReader(std::move(source)) {
+            parser.reset(new FailingWindow(std::move(parser)));
+        }
+
+        size_t queued() const { return records->size(); }
+    };
+}
+
+TEST_CASE("A moved reader delivers queued rows before its worker exception", "[threading][scheduler]") {
+    const auto& path = large_csv(false);
+    auto format = large_format(true);
+    format.speculative_parallel_threads(1);
+    auto check = [&](CSVReader&& opened) {
+        CSVError error;
+        FailingReader source(std::move(opened));
+        REQUIRE(source.try_has_next_row(error));
+        FailingReader moved(std::move(source));
+        const size_t queued = moved.queued();
+        REQUIRE(queued > 1);
+
+        std::istringstream replacement("id,value\n42,7\n");
+        CSVReader destination(replacement, large_format(false));
+        destination = std::move(moved);
+        std::vector<CSVRow> rows;
+        REQUIRE(destination.try_read_chunk(rows, queued, error));
+        REQUIRE(rows.size() == queued);
+        CHECK(rows.front().try_field(0, error).get_sv() == "0");
+        CHECK(rows.back().try_field(0, error).get_sv() == std::to_string((queued - 1) * 5));
+        REQUIRE_THROWS_AS(destination.try_has_next_row(error), WindowFailure);
+        CHECK_FALSE(destination.try_has_next_row(error));
+        CHECK_FALSE(error);
+    };
+
+    SECTION("Mapped file") {
+        check(CSVReader(path, format));
+    }
+    SECTION("Stream") {
+        std::ifstream source(path, std::ios::binary);
+        check(CSVReader(source, format));
+    }
+}
+
 TEST_CASE("Read scheduler recovers from publication and task exceptions", "[threading][scheduler]") {
     std::atomic<unsigned> completed{0};
-    internals::CSVReadScheduler scheduler;
+    internals::CSVReadScheduler scheduler(true);
     auto record_completion = [&completed] {
         completed.fetch_add(1, std::memory_order_relaxed);
     };

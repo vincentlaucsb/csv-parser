@@ -87,7 +87,7 @@ namespace csv {
 
         this->parser = std::move(parser_impl);
         records.reset(new internals::ReaderQueue<CSVRow>(resolved.background));
-        read_scheduler_.set_threading_enabled(resolved.background);
+        read_scheduler_ = internals::CSVReadScheduler(resolved.background);
         this->parser->set_output(*records);
         this->initial_read();
     }
