@@ -477,8 +477,17 @@ namespace csv {
         STATIC_ASSERT(quote_escape_flag(ParseFlags::CARRIAGE_RETURN, true) == ParseFlags::NOT_SPECIAL);
         STATIC_ASSERT(quote_escape_flag(ParseFlags::NEWLINE, true) == ParseFlags::NOT_SPECIAL);
 
-        /** An array which maps ASCII chars to a parsing flag */
-        using ParseFlagMap = std::array<ParseFlags, 256>;
+        // Keep both directions of the resolved dialect together. Scanner
+        // setup and quote decoding need the bytes as well as their tokens.
+        struct ParseFlagMap {
+            std::array<ParseFlags, 256> by_byte;
+            char delimiter;
+            char quote; // Repeats the delimiter when quoting is disabled.
+
+            CONSTEXPR_17 ParseFlags operator[](char byte) const noexcept {
+                return by_byte.data()[static_cast<unsigned char>(byte)];
+            }
+        };
 
         /** An array which maps ASCII chars to a flag indicating if it is whitespace */
         using WhitespaceMap = std::array<bool, 256>;

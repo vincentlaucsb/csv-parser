@@ -20,7 +20,6 @@
 #if !defined(__EMSCRIPTEN__)
 #include "../../external/mio.hpp"
 #endif
-#include "../basic_csv_parser_simd.hpp"
 #include "../col_names.hpp"
 #include "../common.hpp"
 #include "../csv_exceptions.hpp"

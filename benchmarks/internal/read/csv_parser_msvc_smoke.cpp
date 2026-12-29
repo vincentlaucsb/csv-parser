@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
 
     if (align_check) {
         void* ptr = ::operator new(sizeof(csv::internals::parser::MmapParser));
-        std::cerr << "alignof(SentinelVecs)=" << alignof(csv::internals::SentinelVecs)
+        std::cerr << "alignof(simd::SentinelVecs)=" << alignof(csv::internals::simd::SentinelVecs)
                   << " alignof(MmapParser)=" << alignof(csv::internals::parser::MmapParser)
                   << " ptr_mod_32=" << (reinterpret_cast<std::uintptr_t>(ptr) % 32) << '\n';
         ::operator delete(ptr);
@@ -47,10 +47,10 @@ int main(int argc, char** argv) {
     }
 
     if (simd_check) {
-        csv::internals::SentinelVecs sentinels(',', '"');
+        csv::internals::simd::SentinelVecs sentinels(',', '"');
         std::string data(128, 'x');
         data[97] = ',';
-        std::cerr << "simd_pos=" << csv::internals::find_next_non_special(data, 0, sentinels)
+        std::cerr << "simd_pos=" << csv::internals::simd::find_next_non_special(data, 0, sentinels)
 #ifdef __AVX2__
                   << " __AVX2__=1"
 #else

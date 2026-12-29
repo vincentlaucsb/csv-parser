@@ -196,7 +196,7 @@ target_sources(csv_test PRIVATE
 )
 
 if(NOT CSV_NO_SIMD)
-    target_sources(csv_test PRIVATE test_basic_csv_parser_simd.cpp)
+    target_sources(csv_test PRIVATE parser/test_simd_scan.cpp)
 endif()
 
 if(CSV_ENABLE_THREADS)

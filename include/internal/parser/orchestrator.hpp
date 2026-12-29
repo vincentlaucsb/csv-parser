@@ -207,7 +207,7 @@ namespace csv {
                 }
                 if (!pending_linefeed_ || chunk.empty()) return 0;
                 pending_linefeed_ = false;
-                return parse_flags_[chunk.front() + CHAR_OFFSET] == ParseFlags::NEWLINE ? 1 : 0;
+                return parse_flags_[chunk.front()] == ParseFlags::NEWLINE ? 1 : 0;
             }
 
             static CSVParseWindowResult window_result(size_t consumed, size_t skipped) noexcept {

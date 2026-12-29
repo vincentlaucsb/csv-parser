@@ -20,7 +20,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "basic_csv_parser_simd.hpp"
+#include "simd/scan.hpp"
 #include "reflection/visitation.hpp"
 #include "csv_exceptions.hpp"
 #include "data_frame/fwd.hpp"
@@ -1018,7 +1018,7 @@ namespace internals {
 
         /** SIMD fast-forward for quote escape logic */
         size_t find_first_special_for_writer(csv::string_view in) const {
-            size_t pos = internals::find_next_non_special(in, 0, simd_sentinels_);
+            size_t pos = internals::simd::find_next_non_special(in, 0, simd_sentinels_);
 
             for (; pos < in.size(); ++pos) {
                 char ch = in[pos];
@@ -1226,7 +1226,7 @@ namespace internals {
         bool auto_flush_ = true;
         static constexpr size_t batch_flush_threshold_ = 64 * 1024;
         std::string batch_buffer_;
-        internals::SentinelVecs simd_sentinels_{Delim, Quote};
+        internals::simd::SentinelVecs simd_sentinels_{Delim, Quote};
     };
 
     /** An alias for csv::DelimWriter for writing standard CSV files

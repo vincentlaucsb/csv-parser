@@ -5,8 +5,16 @@
 See the [workflow diagrams and dispatch matrix](../../docs/architecture/paths.md)
 for the versioned read paths and the [maintenance rules](AGENTS.md).
 PR diagrams and performance tables compare master with the full PR head.
-[SIMD classification](basic_csv_parser_simd.hpp) feeds both the DFA skip
-and the optional block scan on AVX2, SSE2 and NEON builds.
+[SIMD classification](simd/scan.hpp) feeds both the DFA skip and the
+[SIMD parser](simd/blocks.hpp) on AVX2, SSE2 and NEON builds. It scans
+two native vectors at a time. It skips ordinary text and searches only
+for quotes inside quoted spans. Line masks are extracted on demand.
+The scanner and [doubled-quote decoder](simd/quotes.hpp) share the
+resolved dialect. The block parser calls the selected output policy
+directly. It returns the row offset, field count and first uncommitted
+byte to the scanner, which owns the state across chunks.
+Follow the [hot path guidance](AGENTS.md#hot-paths-and-indirection)
+when routing fields directly to the selected output policy.
 
 This document describes the high-level architecture of the CSV parser internals and how major classes interact.
 

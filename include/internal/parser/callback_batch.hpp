@@ -85,7 +85,7 @@ namespace csv {
                     // only on the first escape and keep all views stable.
                     if (!batch->decoded) batch->decoded.reset(new char[batch->input.size()]);
                     char* out = batch->decoded.get() + batch->used;
-                    const size_t n = compact_doubled_quotes(text, out, *flags);
+                    const size_t n = simd::compact_doubled_quotes(text, out, *flags);
                     // The budget guard leaves bit 31 for the decoded base.
                     batch->fields.push_back({0x80000000U | static_cast<std::uint32_t>(batch->used),
                         static_cast<std::uint32_t>(n)});

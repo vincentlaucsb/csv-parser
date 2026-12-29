@@ -136,7 +136,7 @@ namespace csv {
 
         private:
             CONSTEXPR_17 ParseFlags parse_flag(const char ch) const noexcept {
-                return parse_flags_.data()[ch + CHAR_OFFSET];
+                return parse_flags_[ch];
             }
 
             static constexpr size_t missing_index() noexcept {

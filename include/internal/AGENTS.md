@@ -40,3 +40,18 @@ of construction. If the object needs them later, copy the required state
 or transfer ownership explicitly. See `CSVParseOrchestratorArgs` in
 [parser/driver.hpp](parser/driver.hpp) and its use in
 [parser/orchestrator.hpp](parser/orchestrator.hpp).
+
+## Hot paths and indirection
+
+Avoid indirection first in per-byte, per-field and per-row loops. Resolve
+the dialect and select the output policy before entering the loop. Pass
+concrete policies by reference and call their methods directly. For
+example, a SIMD parser can call `output.push_field(...)` without a
+per-field callback, virtual dispatch or temporary event object.
+
+Avoid forwarding lambdas in hot paths, even with a templated caller.
+Compilers can leave a call at every field. Use `CSV_FORCE_INLINE` for small
+helpers and verify inlining in optimized code when it matters. Keep
+user callbacks at the API boundary and measure any unavoidable dispatch.
+Check scanner and end-to-end throughput on the same inputs using the
+[benchmark guidance](../../benchmarks/AGENTS.md).

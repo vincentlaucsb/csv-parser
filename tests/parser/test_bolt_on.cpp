@@ -55,7 +55,91 @@ namespace {
     }
 }
 
-TEST_CASE("BoltOnSIMDParser preserves field events, tails and pending states", "[bolt]") {
+#if CSV_SIMD_ENABLED
+TEST_CASE("A SIMD block returns the first unfinished field for the resolved dialect", "[simd][bolt]") {
+    const char delimiter = GENERATE('\t', '|', ';', '\xfe');
+    const char quote = GENERATE('"', '\'');
+    const auto flags = make_parse_flags(delimiter, quote);
+    const simd::SentinelVecs sentinels(delimiter, quote);
+    const simd::BlockParser blocks(flags, sentinels);
+    std::string bytes = "literal,comma";
+    const size_t first = bytes.size();
+    bytes += delimiter;
+    bytes += quote;
+    bytes += std::string(simd::scan_width - 1 - bytes.size(), 'x');
+    bytes += std::string(2, quote) + delimiter + "\r\n" + quote;
+    const size_t second = bytes.size();
+    bytes += delimiter;
+    // The next mask contains two row endings and part of a third row.
+    bytes += "tail\nleft";
+    bytes += delimiter;
+    bytes += "right\r";
+    const size_t unfinished = bytes.size();
+    bytes += std::string(65, 'z');
+    Trace::Sink events;
+    Trace output;
+    output.set_output(events);
+    const auto resume = blocks.parse(bytes, 0, output);
+    const size_t row = second + 6;
+    const Trace::Sink expected{
+        {{0, 0, 0, first, 0}},
+        {{0, 1, first + 2, second - first - 3, 1}},
+        {{0, 2, second + 1, 4, 0}},
+        {{0, second + 5, 3, 0, 2}},
+        {{row, 0, 0, 4, 0}},
+        {{row, 1, 5, 5, 0}},
+        {{row, unfinished - 1, 2, 0, 2}}
+    };
+    CHECK(events == expected);
+    CHECK(resume.row_start == unfinished);
+    CHECK(resume.field_count == 0);
+    CHECK(resume.next == unfinished);
+    CHECK_FALSE(resume.pending_linefeed);
+}
+
+TEST_CASE("SIMD consumes CRLF once across lanes and source windows", "[simd][bolt]") {
+    const auto flags = make_parse_flags('\t', '"');
+    const simd::SentinelVecs sentinels(flags.delimiter, flags.quote);
+    const simd::BlockParser parser(flags, sentinels);
+    const size_t cr = GENERATE(15u, 31u, 63u, 127u, 255u);
+    const std::string prefix = std::string(cr, 'a') + "\r";
+    Trace::Sink events;
+    Trace output;
+    output.set_output(events);
+    const auto result = parser.parse(prefix + "\nb\tc\r\n" + std::string(64, 'z'), 0, output);
+    const Trace::Sink expected{
+        {{0, 0, 0, cr, 0}}, {{0, cr, 1, 0, 2}},
+        {{cr + 2, 0, 0, 1, 0}}, {{cr + 2, 1, 2, 1, 0}}, {{cr + 2, cr + 5, 2, 0, 2}}
+    };
+    CHECK(events == expected);
+    CHECK(result.next == cr + 7);
+    CHECK_FALSE(result.pending_linefeed);
+
+    if (prefix.size() % simd::scan_width == 0) {
+        events.clear();
+        const auto pending = parser.parse(prefix, 0, output);
+        REQUIRE(events.size() == 2);
+        CHECK(pending.next == prefix.size());
+        CHECK(pending.pending_linefeed);
+    }
+}
+#endif
+
+TEST_CASE("Skipping wide fields preserves escapes and ambiguous quote recovery", "[simd][bolt]") {
+    const std::string plain(4096, 'x');
+    const std::string quoted = plain + ",\r\n" + plain;
+    for (size_t offset = 0; offset < 64; ++offset) {
+        CAPTURE(offset);
+        const auto prefix = "header,row\n" + std::string(offset, 'p');
+        compare_trace(prefix + plain + ",\"a\"\"" + quoted + "\",last\r\n");
+        // A possible closing quote followed by plain bytes must resume
+        // the DFA at the field start, even across a full run of text.
+        compare_trace(prefix + ",\"q\"" + plain + "\",end\n");
+        compare_trace(prefix + plain + "\"literal," + plain + "\r\n");
+    }
+}
+
+TEST_CASE("The SIMD block parser preserves field events, tails and pending states", "[bolt]") {
     for (size_t alignment = 0; alignment < 64; ++alignment) {
         CAPTURE(alignment);
         const auto input = "prefix,0\n" + std::string(alignment, 'x') +
@@ -105,7 +189,7 @@ TEST_CASE("Doubled quotes decode once across mask boundaries and scalar tails", 
                 const auto field = left + std::string(run, quote) + right;
                 const auto expected = left + std::string((run + 1) / 2, quote) + right;
                 std::string decoded(field.size() + 1, '?');
-                const auto used = compact_doubled_quotes(field, &decoded[0], flags);
+                const auto used = simd::compact_doubled_quotes(field, &decoded[0], flags);
                 CAPTURE(prefix, run, suffix, quote);
                 REQUIRE(used == expected.size());
                 CHECK(decoded[used] == '?');
@@ -116,19 +200,23 @@ TEST_CASE("Doubled quotes decode once across mask boundaries and scalar tails", 
 }
 
 TEST_CASE("Packed fields retain decoded bytes and source offsets across worker seams", "[bolt]") {
-    static csv_test::GeneratedFile fixture("bolt.csv");
+    static csv_test::GeneratedFile csv_file("bolt.csv"), tsv_file("bolt.tsv");
+    const char delimiter = GENERATE(',', '\t');
+    auto& fixture = delimiter == ',' ? csv_file : tsv_file;
     const size_t count = 500000;
-    const std::string header = "\xef\xbb\xbfid,note,empty,end\r\n";
+    std::string header = "\xef\xbb\xbfid,note,empty,end\r\n";
+    std::replace(header.begin(), header.end(), ',', delimiter);
     const auto& path = fixture.path([&](std::ostream& out) {
         out << header;
         for (size_t i = 0; i < count; ++i) {
-            out << i << ",\"" << std::string(i % 129, 'x') << "\"\"a,\r\nb\",,tail-" << i;
+            out << i << delimiter << '"' << std::string(i % 129, 'x') << "\"\"a,"
+                << delimiter << "\r\nb\"" << delimiter << delimiter << "tail-" << i;
             if (i + 1 != count) out << (i % 3 == 0 ? "\r\n" : (i % 3 == 1 ? "\n" : "\r"));
         }
     });
     CSVFormat format;
     CSVError error;
-    REQUIRE(format.try_delimiter(',', error));
+    REQUIRE(format.try_delimiter(delimiter, error));
     format.header_row(0).threading(false);
 #if CSV_ENABLE_THREADS
     const bool parallel = GENERATE(false, true);
@@ -140,7 +228,7 @@ TEST_CASE("Packed fields retain decoded bytes and source offsets across worker s
         size_t offset = header.size();
         for (size_t i = 0; i < count; ++i) {
             const auto id = std::to_string(i);
-            const auto note = std::string(i % 129, 'x') + "\"a,\r\nb";
+            const auto note = std::string(i % 129, 'x') + "\"a," + delimiter + "\r\nb";
             const auto tail = "tail-" + id;
             const size_t length = id.size() + note.size() + tail.size() + 6;
             if (!reader.try_read_row(row, error) || row.size() != 4 || row.byte_offset() != offset ||
@@ -155,7 +243,7 @@ TEST_CASE("Packed fields retain decoded bytes and source offsets across worker s
         }
         CHECK_FALSE(reader.try_read_row(row, error));
         CHECK_FALSE(error);
-        CHECK(retained.try_field(1, error).get_sv() == "\"a,\r\nb");
+        CHECK(retained.try_field(1, error).get_sv() == std::string("\"a,") + delimiter + "\r\nb");
 #if CSV_ENABLE_THREADS
         if (parallel) CHECK(reader.speculative_diagnostics().chunks > 0);
 #endif
@@ -175,9 +263,9 @@ TEST_CASE("Packed fields retain decoded bytes and source offsets across worker s
     }
 }
 
-TEST_CASE("BoltOnSIMDParser and the DFA agree on decoded rows and width errors", "[bolt]") {
-    const char delimiter = GENERATE(',', ';');
-    const char marker = delimiter == ',' ? '"' : '\'';
+TEST_CASE("The SIMD block parser and the DFA agree on decoded rows and width errors", "[bolt]") {
+    const char delimiter = GENERATE(',', '\t', ';', '|');
+    const char marker = (delimiter == ',' || delimiter == '\t') ? '"' : '\'';
     const bool strict = GENERATE(true, false);
     CSVFormat format;
     CSVError setup;
@@ -221,5 +309,29 @@ TEST_CASE("BoltOnSIMDParser and the DFA agree on decoded rows and width errors",
         CHECK(error.code == other.code);
         CHECK(error.message() == other.message());
         CHECK(bool(error) == strict);
+    });
+}
+
+TEST_CASE("With quoting disabled SIMD treats quotes as text and tabs as boundaries", "[bolt]") {
+    CSVFormat format;
+    CSVError setup;
+    REQUIRE(format.try_delimiter('\t', setup));
+    format.quote(false).header_row(0).threading(false);
+    const std::string first = "\"literal,comma\"";
+    const std::string middle = std::string(79, 'b') + "\"\"";
+    std::string bytes = "id\ttext\tsuffix\r\n";
+    for (size_t i = 0; i < 128; ++i)
+        bytes += first + '\t' + middle + '\t' + std::to_string(i) + "\r\n";
+    csv_test::for_reader_sources(bytes, format, [&](CSVReader& reader, CSVError& error) {
+        CSVRow row;
+        for (size_t i = 0; i < 128; ++i) {
+            REQUIRE(reader.try_read_row(row, error));
+            REQUIRE(row.size() == 3);
+            CHECK(row.try_field(0, error).get_sv() == first);
+            CHECK(row.try_field(1, error).get_sv() == middle);
+            CHECK(row.try_field(2, error).get_sv() == std::to_string(i));
+        }
+        CHECK_FALSE(reader.try_read_row(row, error));
+        CHECK_FALSE(error);
     });
 }

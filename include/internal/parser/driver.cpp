@@ -294,20 +294,8 @@ namespace csv {
             }
 
             const char delimiter = resolved_delimiter(resolved.format);
-            if (resolved.format.no_quote) {
-                this->set_parse_flags(
-                    make_parse_flags(delimiter),
-                    delimiter,
-                    delimiter
-                );
-            }
-            else {
-                this->set_parse_flags(
-                    make_parse_flags(delimiter, resolved.format.quote_char),
-                    delimiter,
-                    resolved.format.quote_char
-                );
-            }
+            this->set_parse_flags(resolved.format.no_quote ? make_parse_flags(delimiter)
+                : make_parse_flags(delimiter, resolved.format.quote_char));
 
             parse_orchestrator_ = make_csv_parse_orchestrator({
                 parse_flags_, whitespace_flags(), resolved.format, col_names_, source_size_, !unknown_size

@@ -32,6 +32,7 @@ Notes:
   headers stay in `extras/`. The [implementation](extras/document/) separates
   indexing and edits, page reads, saving, and the Document provider.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
+- [Fast path eligibility and fair comparisons](AGENTS.md#no-fucking-sandbagging) cover dialect handling, equivalent benchmark workloads and preserving test coverage.
 - Internal architecture content lives under include/internal to stay close to implementation.
 - Detailed file map, parser data flow, and component relationship diagrams are maintained in include/internal/ARCHITECTURE.md.
 - Unicode BOM ownership and source-offset invariants are maintained in include/internal/ARCHITECTURE.md.

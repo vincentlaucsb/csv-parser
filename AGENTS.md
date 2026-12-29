@@ -4,6 +4,13 @@ Architectural overview for AI assistants working with this codebase.
 
 > **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change.
 
+## Pull request worktrees
+
+Use one worktree per PR. Share it across implementation, testing and
+review. Keep benchmark variants and generated artifacts in separate
+build directories. Reuse the current checkout when it already contains
+the work and protect unrelated local changes.
+
 ## README guidance
 
 Keep common workflows and correctness pitfalls beside the examples in the README. Link to the specific Doxygen guide for tuning, advanced options, and extended examples.
@@ -62,6 +69,29 @@ and callers too, including allocations, copies, and synchronization. Keep
 the simpler implementation when timings are inconclusive. Reconsider it
 when representative benchmarks show a clear, repeatable regression. Use
 `CSV_FORCE_INLINE` for small helpers on the per-row path.
+
+### No fucking sandbagging
+
+Optimize for the inputs users read. A benchmark fixture must never
+determine which inputs get the fast path.
+
+- Use the resolved dialect. For example, the SIMD scanner can use
+  `parse_flag(byte) == ParseFlags::DELIMITER` for commas, tabs, pipes and
+  semicolons. A literal comma check would silently penalize TSV. Keep a
+  fallback only for a specific limitation, explain it and test the boundary.
+- Keep classification in SIMD. Use the resolved parse flags to build the
+  masks. If a vector comparison already identified a delimiter, quote, CR
+  or LF, consume those bits instead of rereading each byte in a scalar
+  loop. Test quoted newlines and CRLF pairs split across blocks and
+  windows. Measure any remaining scalar work on representative inputs.
+- Verify which path actually ran. For a delimiter change, compare the same
+  records as CSV and TSV, including quoted delimiters and multiline fields.
+  Report scanner and reader results separately, including slowdowns. Give
+  competing readers the same work and equivalent settings.
+- Keep difficult cases in the tests and the coverage report. Exercise
+  observable behavior, preserve boundary checks and explain remaining
+  misses. Never drop a test, exclude a file or rearrange branches just
+  to raise a percentage.
 
 ### Typed conversion and benchmark scope
 

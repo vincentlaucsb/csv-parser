@@ -216,7 +216,7 @@ namespace csv {
                     out = overflow_.get();
                 }
                 out += used_;
-                const size_t length = compact_doubled_quotes(text, out, flags);
+                const size_t length = simd::compact_doubled_quotes(text, out, flags);
                 used_ += length;
                 return csv::string_view(out, length);
             }
