@@ -211,7 +211,11 @@ add_csv_parser_test_target(csv_write_test
 # Catch2 requires C++14. Build the add-on in C++11 jobs as well, and link
 # its runtime tests where Catch2 can use the same standard as the library.
 if(TARGET csv_indexed AND CMAKE_CXX_STANDARD GREATER_EQUAL 14)
-    add_csv_parser_test_target(csv_indexed_test test_indexed_csv.cpp)
+    add_csv_parser_test_target(csv_indexed_test
+        document/test_indexed_csv.cpp
+        document/test_indexed_save.cpp
+        document/test_document.cpp
+    )
     target_link_libraries(csv_indexed_test PRIVATE csv_indexed)
 endif()
 

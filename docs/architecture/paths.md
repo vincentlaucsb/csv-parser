@@ -156,8 +156,10 @@ flowchart LR
   B -->|unchanged| X[Copy clean ranges and encode edits]
   B -->|changed| Y[Write projected pages]
   click A "../../extras/csv_document.hpp"
-  click I "../../extras/csv_indexed.cpp"
-  click L "../../extras/csv_document.cpp"
+  click I "../../extras/document/csv_indexed.cpp"
+  click C "../../extras/document/paging.cpp"
+  click L "../../extras/document/csv_document.cpp"
+  click B "../../extras/document/save.cpp"
 ```
 
 The caller serializes access and keeps the source stable. Scanning can

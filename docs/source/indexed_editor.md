@@ -22,7 +22,7 @@ The earlier `<indexed_data_frame.hpp>` include still works.
 `csv::Document`. Use `csv::IndexedCSV` for direct control of the lower-level
 record index.
 
-\snippet tests/test_indexed_csv.cpp Document Example
+\snippet tests/document/test_document.cpp Document Example
 
 `empty()` discovers at most one data record. Positional reads and
 `read_rows(offset, limit)` advance as far as the requested range, or
