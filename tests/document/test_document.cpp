@@ -62,6 +62,32 @@ TEST_CASE("Eager and indexed frames share checked positional operations and CSVW
     }
 }
 
+TEST_CASE("Document page reload keeps escaped quotes across SIMD lanes in a custom dialect") {
+    FileGuard input("tests/data/document-dialect-page.csv");
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.header_row(0);
+    REQUIRE(format.try_delimiter(';', error));
+    REQUIRE(format.try_quote('\'', error));
+
+    // Reloading the page consumes its first row before the SIMD scan.
+    // The doubled quote spans bytes 63 and 64 of the remaining input.
+    const std::string left(60, 'x');
+    const std::string tail(70, 'y');
+    write_fixture(input, "id;note\r\n1;start\r\n2;'" + left +
+        "'';next\r\nline'\r\n3;" + tail + "\r\n");
+    const Values expected{{"1", "start"}, {"2", left + "';next\r\nline"}, {"3", tail}};
+    check_saved_rows(input, format, expected);
+
+    auto doc = csv::Document::try_create(input.filename, error, format);
+    REQUIRE(doc);
+    REQUIRE(doc->try_n_rows(error) == expected.size());
+    REQUIRE_FALSE(error);
+    const auto page = doc->try_read_rows(0, expected.size(), error);
+    REQUIRE_FALSE(error);
+    CHECK(values(page) == expected);
+}
+
 TEST_CASE("Indexed frame reads only requested rows and retains evicted fields independently") {
     FileGuard input("tests/data/frame-pages.csv");
     {
