@@ -4,6 +4,7 @@
 #include "indexed_data_frame.hpp"
 #include "shared/binary_fixture.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -101,10 +102,11 @@ TEST_CASE("Checked indexed writes preserve existing destinations and reset the i
     CHECK_FALSE(error);
 }
 
-TEST_CASE("Appending data to an unterminated header creates a record boundary") {
+TEST_CASE("Appending the first data row respects the original header terminator") {
     FileGuard input("tests/data/indexed-header-only.csv");
     FileGuard saved("tests/data/indexed-header-appended.csv");
-    write_fixture(input, "id,name");
+    const auto ending = GENERATE(as<std::string>{}, "", "\r", "\n", "\r\n");
+    write_fixture(input, "id,name" + ending);
     csv::CSVFormat format;
     csv::CSVError error;
     REQUIRE(format.header_row(0).try_delimiter(',', error));
@@ -115,7 +117,7 @@ TEST_CASE("Appending data to an unterminated header creates a record boundary") 
     REQUIRE(file->complete());
     REQUIRE(file->try_insert_row(0, {"1", "sample"}, error));
     REQUIRE(file->try_write(saved.filename, error));
-    CHECK(saved_bytes(saved) == "id,name\n1,sample");
+    CHECK(saved_bytes(saved) == "id,name" + (ending.empty() ? "\n" : ending) + "1,sample" + ending);
 }
 
 TEST_CASE("Moving an EOF record with an unclosed quote preserves the following records") {
@@ -168,7 +170,17 @@ TEST_CASE("Indexed CSVRows retain names, ragged widths, and storage across edits
     CHECK(last.try_field("NAME", error).get_sv() == "last");
     REQUIRE_FALSE(error);
 
+    // Revert just one override to its decoded multiline value.
+    REQUIRE(file->try_set_cell(0, 1, "updated", error));
+    REQUIRE(file->try_set_cell(0, 0, "renamed", error));
+    CHECK(file->try_changed_columns(0, error) == std::vector<size_t>{0, 1});
+    REQUIRE(file->try_set_cell(0, 1, "two\r\nlines", error));
+    CHECK(file->try_changed_columns(0, error) == std::vector<size_t>{0});
+    CHECK(static_cast<Fields>(file->try_read_row(0, error)) == Fields{"renamed", "two\r\nlines"});
+    REQUIRE_FALSE(error);
+
     REQUIRE(file->try_set_cell(1, 2, "surplus", error));
+    CHECK(file->try_field_count(1, error) == 3);
     CHECK(file->try_read_cell(1, 1, error).empty());
     CHECK(file->try_read_cell(1, 2, error) == "surplus");
     const auto edited = file->try_read_row(1, error);
@@ -233,6 +245,8 @@ TEST_CASE("Reverting an indexed edit restores a clean raw record") {
     format.header_row(0).delimiter(',');
     csv::IndexedCSV file(input.filename, format);
     file.advance(1);
+    file.set_cell(0, 1, "original");
+    CHECK(file.changed_columns(0).empty());
     file.set_cell(0, 1, "changed");
     file.set_cell(0, 1, "original");
     CHECK(file.changed_columns(0).empty());
@@ -415,7 +429,7 @@ TEST_CASE("Indexed saves reject fields the resolved dialect cannot represent") {
     std::string unrepresentable;
     SECTION("Configured trim characters at the field boundary") {
         REQUIRE(format.try_trim({' '}, error));
-        unrepresentable = " padded";
+        unrepresentable = GENERATE(" padded", "padded ");
     }
     SECTION("A delimiter in a field with quoting disabled") {
         format.quote(false);
@@ -530,6 +544,25 @@ TEST_CASE("An indexed editor distinguishes missing input from an unsupported enc
     CHECK(error.code == csv::CSVErrorCode::UnsupportedEncoding);
 }
 
+TEST_CASE("A single indexed record uses its separator or defaults to LF at EOF") {
+    FileGuard input("tests/data/indexed-single-record.csv");
+    const auto ending = GENERATE(as<std::string>{}, "", "\n", "\r", "\r\n");
+    const bool header = GENERATE(false, true);
+    write_fixture(input, "11,\"left\nright\"" + ending);
+    csv::CSVError error;
+    csv::CSVFormat format;
+    REQUIRE(format.header_row(header ? 0 : -1).try_delimiter(',', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(2, error) == (header ? 0u : 1u));
+    REQUIRE_FALSE(error);
+    CHECK(file->complete());
+    CHECK(file->newline() == (ending.empty() ? "\n" : ending));
+    if (header) CHECK(file->column_names() == Fields{"11", "left\nright"});
+    else CHECK(file->try_read_cell(0, 1, error) == "left\nright");
+    CHECK_FALSE(error);
+}
+
 TEST_CASE("An indexed newline read failure preserves progress and prevents a partial save") {
     FileGuard input("tests/data/indexed-newline-source.csv");
     FileGuard relocated("tests/data/indexed-newline-moved.csv");
@@ -641,6 +674,36 @@ TEST_CASE("An in-progress index can transfer ownership between page requests") {
     CHECK_FALSE(error);
 }
 
+TEST_CASE("An uncached indexed page rejects inconsistent source bytes and can retry") {
+    FileGuard input("tests/data/indexed-reload.csv");
+    const std::string header = "id,note\n";
+    const std::string original = header + "11,left\n22,right\r\n";
+    write_fixture(input, original);
+    csv::CSVError error;
+    auto file = csv::IndexedCSV::try_open(input.filename, error);
+    REQUIRE(file);
+    // A full index scan skips the startup cache. The next read must
+    // reopen the source and check the page against the stored boundaries.
+    REQUIRE(file->try_advance((std::numeric_limits<size_t>::max)(), error) == 2);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->complete());
+    const auto replacement = GENERATE(as<std::string>{},
+        "11,left\n22",             // Truncated source
+        "11,left-22,right\r\n",    // Two records became one
+        "11,le,t\n22,right\r\n",   // Extra field with unchanged byte length
+        "11,le\nft22,right\r\n",   // Shorter first record
+        "11,left\r\n22,right\n");  // Only the second offset changed
+    CAPTURE(replacement);
+    write_fixture(input, header + replacement);
+    CHECK(file->try_read_rows(0, 2, error).empty());
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK(file->row_count() == 2);
+
+    write_fixture(input, original);
+    CHECK(values(file->try_read_rows(0, 2, error)) == Values{{"11", "left"}, {"22", "right"}});
+    CHECK_FALSE(error);
+}
+
 TEST_CASE("A rebased editor can recover when its saved file is relocated") {
     FileGuard input("tests/data/indexed-recover-source.csv");
     FileGuard saved("tests/data/indexed-recover-saved.csv");
@@ -690,6 +753,33 @@ TEST_CASE("An indexed source must be seekable even when it opens successfully") 
     CHECK(std::string(error.context).find(pipe.filename) != std::string::npos);
 }
 
+namespace {
+    template<typename Save>
+    void with_limited_output(const Save& save) {
+        // Restore the process limit and signal disposition before Catch
+        // reports the result or gcov writes coverage data.
+        struct rlimit previous;
+        REQUIRE(getrlimit(RLIMIT_FSIZE, &previous) == 0);
+        struct sigaction ignore = {};
+        ignore.sa_handler = SIG_IGN;
+        sigemptyset(&ignore.sa_mask);
+        struct sigaction previous_signal;
+        REQUIRE(sigaction(SIGXFSZ, &ignore, &previous_signal) == 0);
+        struct Restore {
+            struct rlimit size;
+            struct sigaction signal;
+            ~Restore() {
+                setrlimit(RLIMIT_FSIZE, &size);
+                sigaction(SIGXFSZ, &signal, nullptr);
+            }
+        } restore{previous, previous_signal};
+        struct rlimit limited = previous;
+        limited.rlim_cur = 32;
+        if (setrlimit(RLIMIT_FSIZE, &limited) != 0) FAIL("Could not limit output size");
+        save();
+    }
+}
+
 TEST_CASE("A failed destination write preserves the editor and permits saving elsewhere") {
     FileGuard input("tests/data/indexed-file-limit-input.csv");
     FileGuard partial("tests/data/indexed-file-limit-partial.csv");
@@ -710,38 +800,101 @@ TEST_CASE("A failed destination write preserves the editor and permits saving el
     if (!edit.empty()) REQUIRE(file->try_set_cell(0, 1, edit, error));
 
     std::unique_ptr<csv::IndexedCSV> result;
-    bool limit_applied = false;
-    {
-        // Limit only this test process during the synchronous save. Restore its
-        // signal disposition and limit before Catch reports or gcov writes data.
-        struct rlimit previous;
-        REQUIRE(getrlimit(RLIMIT_FSIZE, &previous) == 0);
-        struct sigaction ignore = {};
-        ignore.sa_handler = SIG_IGN;
-        sigemptyset(&ignore.sa_mask);
-        struct sigaction previous_signal;
-        REQUIRE(sigaction(SIGXFSZ, &ignore, &previous_signal) == 0);
-        struct Restore {
-            struct rlimit size;
-            struct sigaction signal;
-            ~Restore() {
-                setrlimit(RLIMIT_FSIZE, &size);
-                sigaction(SIGXFSZ, &signal, nullptr);
-            }
-        } restore{previous, previous_signal};
-        struct rlimit limited = previous;
-        limited.rlim_cur = 32;
-        limit_applied = setrlimit(RLIMIT_FSIZE, &limited) == 0;
-        if (limit_applied) result = file->try_write_and_open(partial.filename, error);
-    }
-    REQUIRE(limit_applied);
+    with_limited_output([&] { result = file->try_write_and_open(partial.filename, error); });
     REQUIRE_FALSE(result);
     REQUIRE(error.code == csv::CSVErrorCode::WriteFailed);
     CHECK(saved_bytes(input) == original);
     REQUIRE(file->try_write(retry.filename, error));
     CHECK(saved_bytes(retry) == (edit.empty() ? original : "id,note\n1," + edit + "\n"));
 }
+
+TEST_CASE("A full destination cannot publish a partially projected document") {
+    FileGuard input("tests/data/document-limit.csv");
+    FileGuard partial("tests/data/document-limit-partial.csv");
+    FileGuard retry("tests/data/document-limit-retry.csv");
+    write_fixture(input, "id,name\n1,Ada\n");
+    csv::CSVError error;
+    auto doc = csv::Document::try_create(input.filename, error);
+    REQUIRE(doc);
+    std::string label = "note";
+    std::string value = "ok";
+    SECTION("Buffered output fails on close") { value.assign(128, 'x'); }
+    SECTION("A large column label fails during header output") { label.assign(128 * 1024, 'y'); }
+    SECTION("A large default fails during row output") { value.assign(128 * 1024, 'z'); }
+    REQUIRE(doc->try_append_column(label, value, error));
+    std::unique_ptr<csv::Document> result;
+    with_limited_output([&] { result = doc->try_write_and_open(partial.filename, error); });
+    CHECK_FALSE(result);
+    REQUIRE(error.code == csv::CSVErrorCode::WriteFailed);
+    CHECK(saved_bytes(input) == "id,name\n1,Ada\n");
+    REQUIRE(doc->try_write(retry.filename, error));
+    CHECK(saved_bytes(retry) == "id,name," + label + "\n1,Ada," + value + "\n");
+}
 #endif
+
+TEST_CASE("Indexed pages retain rows across the record and byte cache limits") {
+    FileGuard input("tests/data/indexed-page-limits.csv");
+    const bool wide = GENERATE(false, true);
+    const std::string first = wide ? std::string(1024 * 1024, 'x') : "first";
+    std::string bytes = "id,note\n0," + first + "\n";
+    for (int i = 1; i <= 500; ++i) bytes += std::to_string(i) + ",item\n";
+    write_fixture(input, bytes);
+    csv::CSVError error;
+    auto file = csv::IndexedCSV::try_open(input.filename, error);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(0, error) == 0);
+    CHECK(file->row_count() == 0);
+    const size_t prefix = wide ? 2 : 500;
+    REQUIRE(file->try_advance(prefix, error) == prefix);
+    REQUIRE(file->try_advance(500, error) == 501 - prefix);
+    REQUIRE_FALSE(error);
+    const auto page = file->try_read_rows(0, 501, error);
+    REQUIRE(page.size() == 501);
+    CHECK(page.front().try_field(1, error).get_sv() == first);
+    CHECK(page.back().try_field(0, error).get_sv() == "500");
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("An interrupted source copy cannot publish a partial index") {
+    FileGuard input("tests/data/indexed-copy-input.csv");
+    FileGuard partial("tests/data/indexed-copy-partial.csv");
+    FileGuard retry("tests/data/indexed-copy-retry.csv");
+    std::string original = "id,note\n1,one\n2,two";
+    std::string truncated;
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.header_row(0).try_delimiter(',', error));
+    bool move_last = false;
+    SECTION("Reading the last byte of a header-only file") { original = "id,note"; }
+    SECTION("Copying the header") { truncated = "id,"; }
+    SECTION("Copying a clean run") { truncated = "id,note\n1,one\n"; }
+    SECTION("Checking for a BOM when a later row becomes the first") {
+        format.no_header();
+        move_last = true;
+    }
+    SECTION("Inspecting the unterminated final record before moving it") {
+        truncated = "id,note\n1,one\n";
+        move_last = true;
+    }
+    write_fixture(input, original);
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    const auto count = file->try_advance(10, error);
+    REQUIRE_FALSE(error);
+    REQUIRE(file->complete());
+    if (move_last) REQUIRE(file->try_move_row(count - 1, 0, error));
+    write_fixture(input, truncated);
+    CHECK_FALSE(file->try_write_and_open(partial.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK(file->row_count() == count);
+    write_fixture(input, original);
+    auto restored = file->try_write_and_open(retry.filename, error);
+    REQUIRE(restored);
+    CHECK(restored->row_count() == count);
+    if (move_last) CHECK(restored->try_read_cell(0, 0, error) == "2");
+    else CHECK(saved_bytes(retry) == original);
+    CHECK_FALSE(error);
+}
 
 TEST_CASE("Indexed reads distinguish a full final window from an oversized record") {
     FileGuard input("tests/data/indexed-final-window-input.csv");
@@ -781,6 +934,9 @@ TEST_CASE("Indexed reads distinguish a full final window from an oversized recor
         CHECK_FALSE(file->try_write(saved.filename, error));
         CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
         CHECK_FALSE(file->try_write_and_open(saved.filename, error));
+        CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+        CHECK_FALSE(file->try_write_and_open(saved.filename, error,
+            [](csv::SaveStage, size_t, size_t) {}));
         CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
         CHECK_FALSE(std::ifstream(saved.filename, std::ios::binary).is_open());
     }
@@ -983,6 +1139,72 @@ TEST_CASE("Document progress observes long clean runs without changing the saved
     CHECK(saved_bytes(saved) == bytes);
 }
 
+TEST_CASE("Save progress includes a sparse edit between clean runs") {
+    FileGuard input("tests/data/indexed-progress-sparse.csv");
+    FileGuard saved("tests/data/indexed-progress-sparse-out.csv");
+    std::string bytes = "id,note\n";
+    for (size_t i = 0; i < 4098; ++i) bytes += std::to_string(i) + ",original\n";
+    write_fixture(input, bytes);
+    csv::CSVError error;
+    auto file = csv::IndexedCSV::try_open(input.filename, error);
+    REQUIRE(file);
+    REQUIRE(file->try_advance(4098, error) == 4098);
+    REQUIRE(file->try_set_cell(4096, 1, "edited", error));
+    std::vector<size_t> positions;
+    auto saved_file = file->try_write_and_open(saved.filename, error,
+        [&](csv::SaveStage stage, size_t done, size_t) {
+            if (stage == csv::SaveStage::Writing) positions.push_back(done);
+        });
+    REQUIRE(saved_file);
+    REQUIRE(positions.size() >= 3);
+    CHECK(positions.front() == 0);
+    CHECK(positions.back() == 4098);
+    CHECK(std::is_sorted(positions.begin(), positions.end()));
+    bytes.replace(bytes.find("4096,original"), sizeof("4096,original") - 1, "4096,edited");
+    CHECK(saved_bytes(saved) == bytes);
+    CHECK(saved_file->try_read_cell(4097, 0, error) == "4097");
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("A failed projected save preserves the layout and permits a corrected export") {
+    FileGuard input("tests/data/projected-unrepresentable.csv");
+    FileGuard failed("tests/data/projected-rejected.csv");
+    FileGuard saved("tests/data/projected-retry.csv");
+    write_fixture(input, "id,name\n1,Ada\n");
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.header_row(0).quote(false);
+    auto doc = csv::Document::try_create(input.filename, error, format);
+    REQUIRE(doc);
+    const bool header = GENERATE(false, true);
+    REQUIRE(doc->try_append_column(header ? "a,b" : "note", header ? "ok" : "a,b", error));
+    CHECK_FALSE(doc->try_write_and_open(failed.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::InvalidFormat);
+    CHECK(doc->n_cols() == 3);
+    if (header) REQUIRE(doc->try_rename_column(2, "note", error));
+    else REQUIRE(doc->try_set_cell(0, 2, "ok", error));
+    REQUIRE(doc->try_write(saved.filename, error));
+    CHECK(saved_bytes(saved) == "id,name,note\n1,Ada,ok\n");
+}
+
+TEST_CASE("A projected save aborts when the source vanishes after indexing") {
+    FileGuard input("tests/data/projected-offline.csv");
+    FileGuard moved("tests/data/projected-relocated.csv");
+    FileGuard partial("tests/data/projected-incomplete.csv");
+    FileGuard saved("tests/data/projected-complete.csv");
+    write_fixture(input, "id,name\n1,Ada\n");
+    csv::CSVError error;
+    auto doc = csv::Document::try_create(input.filename, error);
+    REQUIRE(doc);
+    REQUIRE(doc->try_append_column("status", "ok", error));
+    REQUIRE(std::rename(input.filename.c_str(), moved.filename.c_str()) == 0);
+    CHECK_FALSE(doc->try_write(partial.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    doc->rebind_source(moved.filename);
+    REQUIRE(doc->try_write(saved.filename, error));
+    CHECK(saved_bytes(saved) == "id,name,status\n1,Ada,ok\n");
+}
+
 TEST_CASE("Indexed frame saves projected columns and ragged rows without materializing defaults") {
     FileGuard input("tests/data/frame-source.csv");
     FileGuard saved("tests/data/frame-output.csv");
@@ -1119,6 +1341,26 @@ TEST_CASE("Indexed column edits honor the original header boundary") {
         CHECK_FALSE(frame->try_write(output.filename, error));
         CHECK(error.code == csv::CSVErrorCode::UnsupportedOperation);
         CHECK_FALSE(std::ifstream(output.filename).good());
+    }
+    SECTION("Externally assigned labels are not a physical header") {
+        write_fixture(input, "1,Ada\n");
+        auto doc = csv::Document::try_create(input.filename, error, format.column_names({"id", "name"}));
+        REQUIRE(doc);
+        REQUIRE(doc->try_rename_column(1, "label", error));
+        CHECK_FALSE(doc->try_write(output.filename, error));
+        CHECK(error.code == csv::CSVErrorCode::UnsupportedOperation);
+        CHECK_FALSE(std::ifstream(output.filename).good());
+    }
+    SECTION("A header-only file keeps its modified schema") {
+        write_fixture(input, "id,name\r\n");
+        auto doc = csv::Document::try_create(input.filename, error, format.header_row(0));
+        REQUIRE(doc);
+        REQUIRE(doc->try_append_column("status", error));
+        auto saved = doc->try_write_and_open(output.filename, error);
+        REQUIRE(saved);
+        CHECK(saved->columns() == Fields{"id", "name", "status"});
+        CHECK(saved->available_rows() == 0);
+        CHECK(saved_bytes(output) == "id,name,status\r\n");
     }
 }
 
@@ -1316,3 +1558,116 @@ TEST_CASE("Document keeps newly discovered columns when a save observer throws")
     CHECK((*saved)[1]["status"].get_sv() == "current");
 }
 #endif
+
+TEST_CASE("Document distinguishes insertion slots from existing row and column positions") {
+    FileGuard input("tests/data/document-edit-bounds.csv");
+    write_fixture(input, "id,name\n1,Ada\n2,Bob\n");
+    csv::CSVError error;
+    auto doc = csv::Document::try_create(input.filename, error);
+    REQUIRE(doc);
+    REQUIRE(doc->try_set_cell(0, 1, "kept", error));
+    const auto missing = doc->try_at(2, error);
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK(missing.size() == 0);
+    CHECK(missing.try_field("name", error).get_sv().empty());
+    CHECK(error.code == csv::CSVErrorCode::ColumnNotFound);
+
+    CHECK_FALSE(doc->try_set_cell(2, 0, "bad row", error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_set_cell(0, 2, "bad column", error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_move_row(0, 2, error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_swap_rows(2, 1, error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_erase_row(2, error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_erase_column(2, error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_rename_column(2, "bad", error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_insert_column(3, "gap", error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_insert_row(3, {"3", "gap"}, error));
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+
+    REQUIRE(doc->try_rename_column(1, "name", error));
+    REQUIRE_FALSE(error);
+    REQUIRE(doc->try_insert_row(2, {"3", "Cam"}, error));
+    REQUIRE(doc->try_insert_column(2, "status", "new", error));
+    CHECK(doc->columns() == Fields{"id", "name", "status"});
+    CHECK(values(doc->try_read_rows(0, 3, error)) == Values{
+        {"1", "kept", "new"}, {"2", "Bob", "new"}, {"3", "Cam", "new"}});
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("Document rejects structural edits that require indexing past an oversized record") {
+    FileGuard input("tests/data/document-incomplete.csv");
+    FileGuard output("tests/data/document-incomplete-output.csv");
+    const size_t window = 512 * 1024;
+    write_fixture(input, "id,name\n1,Ada\n2,Bob\n3," + std::string(window, 'x') + "\n4,Cam\n");
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.header_row(0).threading(false).speculative_parallel_threads(1);
+    REQUIRE(format.try_chunk_size(window, error));
+    auto doc = csv::Document::try_create(input.filename, error, format);
+    REQUIRE(doc);
+    CHECK(doc->try_n_rows(error) == 0);
+    REQUIRE(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(doc->try_insert_row(3, {"5", "Eve"}, error));
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(doc->try_insert_column(0, "first", error));
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(doc->try_append_column("last", error));
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(doc->try_erase_column(0, error));
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK(doc->try_read_rows(0, 4, error).empty());
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(doc->try_write(output.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(doc->try_write_and_open(output.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::RowTooLarge);
+    CHECK_FALSE(std::ifstream(output.filename).good());
+    CHECK_FALSE(doc->complete());
+    CHECK(doc->available_rows() == 2);
+    CHECK(doc->columns() == Fields{"id", "name"});
+    CHECK(values(doc->try_read_rows(0, 2, error)) == Values{{"1", "Ada"}, {"2", "Bob"}});
+    CHECK_FALSE(error);
+}
+
+TEST_CASE("Document cell assignment reports whether the edit was committed after source relocation") {
+    FileGuard input("tests/data/document-cell-source.csv");
+    FileGuard moved("tests/data/document-cell-moved.csv");
+    const bool missing = GENERATE(false, true);
+    write_fixture(input, missing ? "id,name\n1,Ada\n2\n" : "id,name\n1,Ada\n2,Bob\n");
+    csv::CSVError error;
+    auto doc = csv::Document::try_create(input.filename, error);
+    REQUIRE(doc);
+    REQUIRE(doc->try_n_rows(error) == 2);
+    auto row = doc->try_at(1, error);
+    auto cell = row.try_field("name", error);
+    REQUIRE_FALSE(error);
+    // Editing the first record evicts the second from the page cache.
+    REQUIRE(doc->try_set_cell(0, 1, "kept", error));
+    REQUIRE(std::rename(input.filename.c_str(), moved.filename.c_str()) == 0);
+    if (missing) {
+        // No original field needs to be read before extending a short row.
+        REQUIRE(cell.try_assign("new", error));
+        CHECK_FALSE(error);
+        CHECK(cell.get_sv() == "new");
+    } else {
+        CHECK_FALSE(cell.try_assign("new", error));
+        CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+        CHECK(cell.get_sv() == "Bob");
+    }
+    CHECK(row.try_field("name", error).get_sv().empty());
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    doc->rebind_source(moved.filename);
+    CHECK(row.try_field("name", error).get_sv() == (missing ? "new" : "Bob"));
+    REQUIRE_FALSE(error);
+    REQUIRE(cell.try_assign("revised", error));
+    CHECK(cell.get_sv() == "revised");
+    CHECK(values(doc->try_read_rows(0, 2, error)) == Values{{"1", "kept"}, {"2", "revised"}});
+    CHECK_FALSE(error);
+}

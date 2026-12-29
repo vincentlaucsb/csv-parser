@@ -293,12 +293,22 @@ namespace indexed {
     }
 
     bool Cell::try_assign(csv::string_view value, CSVError& error) {
+        error.clear();
         if (!target_) return fail_static(error, CSVErrorCode::ReadOnlyProxy, ERROR_CANNOT_EDIT_CONST_DF_CELL);
-        if (!target_->try_set_cell(index_, column_, std::string(value), error)) return false;
-        auto updated = target_->try_at(index_, error);
+
+        // Assigning a missing field can succeed without reading the source.
+        // Prepare this cell's snapshot first so a later page read cannot
+        // report a failure after the edit has already been committed.
+        data_frame::RowStorageBuilder output(nullptr);
+        output.begin_row(1);
+        output.append_field(value);
+        auto snapshot = output.finish_row(error);
         if (error) return false;
-        *this = updated.try_field(column_, error);
-        return !error;
+        const auto field = snapshot.try_field(0, error);
+        if (error || !target_->try_set_cell(index_, column_, std::string(value), error)) return false;
+        owner_ = std::move(snapshot);
+        CSVField::operator=(field);
+        return true;
     }
 
 #if CSV_EXCEPTIONS_ENABLED
