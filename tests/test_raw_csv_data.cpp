@@ -1,7 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include "internal/csv_row.hpp"
-#include "internal/parser/driver.hpp"
-#include "internal/parser/stream.hpp"
+#include "internal/memory/quote_arena.hpp"
+#include "internal/parser/core.hpp"
 
 #include <cstdint>
 #include <deque>
@@ -17,7 +17,6 @@
 
 using namespace csv;
 using namespace csv::internals;
-using namespace csv::internals::parser;
 
 using csv::internals::memory::RawCSVQuoteArena;
 
@@ -260,6 +259,34 @@ TEST_CASE("Row collection inspect peeks queued rows from synchronized snapshot",
 
     REQUIRE(rows.size() == 2);
 }
+
+TEST_CASE("Detaching singletons respects the limit and stops before a whole batch", "[raw_csv_parse][row_deque]") {
+    RowCollection rows;
+    auto singles = parse_raw_rows("1,a\n2,b\n3,c\n4,d\n");
+    for (auto& row : singles) rows.push_back(std::move(row));
+    rows.append_rows(parse_raw_rows("5,e\n6,f\n"));
+
+    std::vector<CSVRow> batch;
+    size_t index = 0;
+    REQUIRE_FALSE(rows.detach_front_batch(batch, index, 2));
+    REQUIRE(index == 0);
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0][0] == "1");
+    CHECK(batch[1][1] == "b");
+    CHECK(rows.size() == 4);
+
+    REQUIRE_FALSE(rows.detach_front_batch(batch, index, 4));
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0][0] == "3");
+    CHECK(batch[1][1] == "d");
+    CHECK(rows.size() == 2);
+
+    REQUIRE(rows.detach_front_batch(batch, index, 4));
+    REQUIRE(batch.size() == 2);
+    CHECK(batch[0][0] == "5");
+    CHECK(batch[1][1] == "f");
+    CHECK(rows.empty());
+}
 #endif
 
 TEST_CASE("Row collection try_copy_front does not consume the front row", "[raw_csv_parse][row_deque]") {
@@ -475,65 +502,47 @@ TEST_CASE("Test Quote Escapes", "[test_parse_quote_escape]") {
 }
 
 TEST_CASE("Parser DFA state can be seeded and reported", "[raw_csv_parse][dfa_state]") {
+    CSVParserCore<std::vector<CSVRow>> parser(make_parse_flags(',', '"'), WhitespaceMap());
+    std::vector<CSVRow> rows;
+
     SECTION("Reports unfinished quoted field at chunk end") {
-        std::stringstream csv("A,\"unfinished");
-        RowCollection rows;
+        auto chunk = std::make_shared<std::string>("A,\"unfinished");
+        const auto result = parser.parse_chunk(*chunk, chunk, rows, ParserChunkOptions{});
+        CHECK(result.complete_prefix_length == 0);
+        CHECK(result.ending_state.quote_escape);
+        CHECK_FALSE(result.ending_state.pending_quote);
+        REQUIRE(rows.empty());
 
-        StreamParser<std::stringstream> parser(
-            csv,
-            internals::make_parse_flags(',', '"'),
-            internals::WhitespaceMap()
-        );
-
-        parser.set_output(rows);
-        parser.next();
-
-        const auto state = parser.ending_state();
-        REQUIRE(state.quote_escape);
-        REQUIRE_FALSE(state.pending_quote);
+        // Only EOF commits the unterminated record.
+        parser.end_feed();
+        REQUIRE(rows.size() == 1);
+        REQUIRE(rows[0].size() == 2);
+        CHECK(rows[0][0] == "A");
+        CHECK(rows[0][1] == "unfinished");
     }
 
     SECTION("Reports pending quote when chunk ends on quoted-field quote") {
-        std::stringstream csv("\"abc\"z\n");
-        RowCollection rows;
-
-        StreamParser<std::stringstream> parser(
-            csv,
-            internals::make_parse_flags(',', '"'),
-            internals::WhitespaceMap()
-        );
-
-        parser.set_output(rows);
-        parser.next(5);
-
-        const auto state = parser.ending_state();
-        REQUIRE(state.quote_escape);
-        REQUIRE(state.pending_quote);
-        REQUIRE(rows.empty());
+        auto chunk = std::make_shared<std::string>("\"abc\"z\n");
+        const csv::string_view prefix(chunk->data(), 5);
+        const auto result = parser.parse_chunk(prefix, chunk, rows, ParserChunkOptions{});
+        CHECK(result.complete_prefix_length == 0);
+        CHECK(result.ending_state.quote_escape);
+        CHECK(result.ending_state.pending_quote);
+        CHECK(rows.empty());
     }
 
-    SECTION("Seeded quoted state treats delimiters and newlines as field content") {
-        std::stringstream csv("alpha\nbeta\",tail\n");
-        RowCollection rows;
-
-        StreamParser<std::stringstream> parser(
-            csv,
-            internals::make_parse_flags(',', '"'),
-            internals::WhitespaceMap()
-        );
-
-        parser.set_output(rows);
-        parser.reset_with_initial_state(true);
-        parser.next();
-
-        REQUIRE_FALSE(parser.ending_state().quote_escape);
-        REQUIRE_FALSE(parser.ending_state().pending_quote);
+    SECTION("Seeded quoted state treats the initial newline as field content") {
+        auto chunk = std::make_shared<std::string>("alpha\nbeta\",tail\n");
+        const ParserChunkOptions options(ParserDFAState{true});
+        const auto result = parser.parse_chunk(*chunk, chunk, rows, options);
+        CHECK(result.initial_state.quote_escape);
+        CHECK(result.complete_prefix_length == chunk->size());
+        CHECK_FALSE(result.ending_state.quote_escape);
+        CHECK_FALSE(result.ending_state.pending_quote);
         REQUIRE(rows.size() == 1);
-
-        const auto row = rows.pop_front();
-        REQUIRE(row.size() == 2);
-        REQUIRE(row[0] == "alpha\nbeta");
-        REQUIRE(row[1] == "tail");
+        REQUIRE(rows[0].size() == 2);
+        CHECK(rows[0][0] == "alpha\nbeta");
+        CHECK(rows[0][1] == "tail");
     }
 }
 

@@ -26,6 +26,53 @@ namespace csv {
             long double log_other_start_valid_probability = 0;
         };
 
+        inline long double unquoted_ratio(const PrefixScanResult& scan) noexcept {
+            if (scan.total_states == 0) {
+                return scan.ending_state.quote_escape ? 0 : 1;
+            }
+
+            return static_cast<long double>(scan.unquoted_states)
+                / static_cast<long double>(scan.total_states);
+        }
+
+        inline long double quoted_odds_from_probability_model(
+            const PrefixScanResult& outside_scan,
+            const PrefixScanResult& inside_scan
+        ) noexcept {
+            const long double outside_log = outside_scan.log_other_start_valid_probability;
+            const long double inside_log = inside_scan.log_other_start_valid_probability;
+            const long double infinity = std::numeric_limits<long double>::infinity();
+            // A prefix without separators can give both interpretations zero
+            // likelihood. Keep the unquoted choice without subtracting infinities.
+            if (outside_log == -infinity && inside_log == -infinity) return 0;
+
+            const long double log_ratio = inside_log - outside_log;
+            if (log_ratio > 64) return infinity;
+            if (log_ratio < -64) return 0;
+
+            const long double ratio = std::exp(log_ratio);
+            const long double outside = unquoted_ratio(outside_scan);
+            const long double inside = unquoted_ratio(inside_scan);
+            const long double quadratic = inside;
+            const long double linear = outside - ratio * (1 - inside);
+            const long double constant = -ratio * (1 - outside);
+            const long double epsilon = 1e-18L;
+
+            if (std::fabs(quadratic) < epsilon) {
+                if (std::fabs(linear) < epsilon) return ratio > 1 ? infinity : 0;
+
+                const long double linear_root = -constant / linear;
+                return linear_root > 0 ? linear_root : 0;
+            }
+
+            // The quadratic coefficient is nonnegative and the constant
+            // term is nonpositive since both unquoted fractions are in [0, 1].
+            const long double discriminant = linear * linear - 4 * quadratic * constant;
+            CSV_DEBUG_ASSERT(discriminant >= 0);
+            const long double root = (-linear + std::sqrt(discriminant)) / (2 * quadratic);
+            return root > 0 ? root : 0;
+        }
+
         struct ChunkSpeculation {
             size_t sequence_number = 0;
             size_t offset = 0;
@@ -83,7 +130,6 @@ namespace csv {
                 result.length = chunk.size();
                 result.prefix_length = prefix_length;
                 this->scan_prefix(prefix, result.outside_scan, result.inside_scan);
-                result.ambiguous = this->is_ambiguous(result.outside_scan, result.inside_scan);
                 result.assumed_start_state = this->choose_start_state(result);
                 return result;
             }
@@ -160,22 +206,11 @@ namespace csv {
             }
 
             void finish_quoted_span(PrefixCounterState& state, size_t pos) const noexcept {
-                if (state.quoted_start == this->missing_index()) {
-                    return;
-                }
-
+                // Quote parity ensures exactly one interpretation has an
+                // open span, including when we finish the prefix.
+                CSV_DEBUG_ASSERT(state.quoted_start != missing_index());
                 this->observe_quoted_span(state, pos - state.quoted_start);
-                state.quoted_start = this->missing_index();
-                state.quoted_field_partial = false;
-            }
-
-            void finish_partial_quoted_span(PrefixCounterState& state, size_t prefix_size) const noexcept {
-                if (state.quoted_start == this->missing_index()) {
-                    return;
-                }
-
-                this->observe_quoted_span(state, prefix_size - state.quoted_start);
-                state.quoted_start = this->missing_index();
+                state.quoted_start = missing_index();
                 state.quoted_field_partial = false;
             }
 
@@ -250,8 +285,8 @@ namespace csv {
                             this->start_quoted_span(inside, pos + 1, false);
                         }
                         else {
-                            this->start_quoted_span(outside, pos + 1, false);
                             this->finish_quoted_span(inside, pos);
+                            this->start_quoted_span(outside, pos + 1, false);
                         }
 
                         odd_quotes = !odd_quotes;
@@ -285,12 +320,7 @@ namespace csv {
                     ? std::log(separator_probability)
                     : -std::numeric_limits<long double>::infinity();
 
-                if (odd_quotes) {
-                    this->finish_partial_quoted_span(outside, prefix.size());
-                }
-                else {
-                    this->finish_partial_quoted_span(inside, prefix.size());
-                }
+                this->finish_quoted_span(odd_quotes ? outside : inside, prefix.size());
 
                 this->finish_scan(outside, prefix, odd_quotes, log_separator_probability);
                 this->finish_scan(inside, prefix, !odd_quotes, log_separator_probability);
@@ -298,134 +328,34 @@ namespace csv {
                 inside_scan = inside.result;
             }
 
-            long double unquoted_ratio(const PrefixScanResult& scan) const noexcept {
-                if (scan.total_states == 0) {
-                    return scan.ending_state.quote_escape ? 0 : 1;
-                }
-
-                return static_cast<long double>(scan.unquoted_states)
-                    / static_cast<long double>(scan.total_states);
-            }
-
-            long double quoted_odds_from_probability_model(
-                const PrefixScanResult& outside_scan,
-                const PrefixScanResult& inside_scan
-            ) const noexcept {
-                const long double log_k = inside_scan.log_other_start_valid_probability
-                    - outside_scan.log_other_start_valid_probability;
-
-                if (log_k > 64) {
-                    return std::numeric_limits<long double>::infinity();
-                }
-                if (log_k < -64) {
-                    return 0;
-                }
-
-                const long double k = std::exp(log_k);
-                const long double u_u = this->unquoted_ratio(outside_scan);
-                const long double u_q = this->unquoted_ratio(inside_scan);
-                const long double a = u_q;
-                const long double b = u_u - k * (1 - u_q);
-                const long double c = -k * (1 - u_u);
-                const long double epsilon = 1e-18L;
-
-                if (std::fabs(a) < epsilon) {
-                    if (std::fabs(b) < epsilon) {
-                        return k > 1 ? std::numeric_limits<long double>::infinity() : 0;
-                    }
-
-                    const long double linear_root = -c / b;
-                    return linear_root > 0 ? linear_root : 0;
-                }
-
-                const long double discriminant = b * b - 4 * a * c;
-                if (discriminant < 0) {
-                    return 1;
-                }
-
-                const long double root = (-b + std::sqrt(discriminant)) / (2 * a);
-                return root > 0 ? root : 0;
-            }
-
-            int pattern_start_state(
-                const PrefixScanResult& outside_scan,
-                const PrefixScanResult& inside_scan
-            ) const noexcept {
-                const size_t outside_open = outside_scan.first_quote_open;
-                const size_t inside_close = inside_scan.first_quote_close;
-                const size_t missing = (std::numeric_limits<size_t>::max)();
-
-                if (outside_open == missing && inside_close == missing) {
-                    return -1;
-                }
-
-                if (outside_open < inside_close) {
-                    return 0;
-                }
-
-                if (inside_close < outside_open) {
-                    return 1;
-                }
-
-                return -1;
-            }
-
             ParserDFAState choose_start_state(ChunkSpeculation& speculation) const noexcept {
-                const PrefixScanResult& outside_scan = speculation.outside_scan;
-                const PrefixScanResult& inside_scan = speculation.inside_scan;
-                const int pattern_state = this->pattern_start_state(outside_scan, inside_scan);
+                const PrefixScanResult& outside = speculation.outside_scan;
+                const PrefixScanResult& inside = speculation.inside_scan;
 
-                if (pattern_state == 0) {
-                    return ParserDFAState(false);
+                // Missing positions sort last. Equal positions (including two
+                // missing ones) leave the quote pattern inconclusive.
+                if (outside.first_quote_open != inside.first_quote_close) {
+                    return ParserDFAState(inside.first_quote_close < outside.first_quote_open);
                 }
 
-                if (pattern_state == 1) {
+                if ((outside.records_seen == 0) != (inside.records_seen == 0)) {
+                    return ParserDFAState(inside.records_seen > 0);
+                }
+
+                speculation.ambiguous = true;
+                speculation.quoted_start_odds = quoted_odds_from_probability_model(outside, inside);
+                if (speculation.quoted_start_odds > 1.000001L) {
+                    speculation.used_probability_model = true;
                     return ParserDFAState(true);
                 }
 
-                if (outside_scan.records_seen > 0 && inside_scan.records_seen == 0) {
+                if (speculation.quoted_start_odds < 0.999999L) {
+                    speculation.used_probability_model = true;
                     return ParserDFAState(false);
                 }
 
-                if (inside_scan.records_seen > 0 && outside_scan.records_seen == 0) {
-                    return ParserDFAState(true);
-                }
-
-                if (speculation.ambiguous) {
-                    speculation.quoted_start_odds = this->quoted_odds_from_probability_model(
-                        outside_scan,
-                        inside_scan
-                    );
-
-                    if (speculation.quoted_start_odds > 1.000001L) {
-                        speculation.used_probability_model = true;
-                        return ParserDFAState(true);
-                    }
-
-                    if (speculation.quoted_start_odds < 0.999999L) {
-                        speculation.used_probability_model = true;
-                        return ParserDFAState(false);
-                    }
-
-                    speculation.used_record_size_heuristic = true;
-                    return inside_scan.max_record_length < outside_scan.max_record_length
-                        ? ParserDFAState(true)
-                        : ParserDFAState(false);
-                }
-
-                return ParserDFAState(false);
-            }
-
-            bool is_ambiguous(
-                const PrefixScanResult& outside_scan,
-                const PrefixScanResult& inside_scan
-            ) const noexcept {
-                if (this->pattern_start_state(outside_scan, inside_scan) != -1) {
-                    return false;
-                }
-
-                return (outside_scan.records_seen == inside_scan.records_seen)
-                    || (outside_scan.records_seen > 0 && inside_scan.records_seen > 0);
+                speculation.used_record_size_heuristic = true;
+                return ParserDFAState(inside.max_record_length < outside.max_record_length);
             }
 
             ParseFlagMap parse_flags_;

@@ -164,6 +164,7 @@ add_csv_parser_test_target(csv_test
     test_guess_csv.cpp
     test_read_csv.cpp
     test_read_csv_file.cpp
+    test_speculative_parser.cpp
     test_stream_sources.cpp
 )
 
@@ -186,7 +187,6 @@ target_sources(csv_test PRIVATE
     test_csv_delimiter.cpp
     test_csv_iterator.cpp
     test_csv_row_offsets.cpp
-    test_speculative_parser.cpp
     test_data_type.cpp
     test_edge_cases_large_rows.cpp
     test_indexed_task_pool.cpp

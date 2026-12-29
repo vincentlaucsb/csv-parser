@@ -5,6 +5,8 @@
 #include <deque>
 #include <limits>
 #include <memory>
+#include <new>
+#include <stdexcept>
 
 using namespace csv;
 using namespace csv_test::bound_reads;
@@ -56,6 +58,9 @@ namespace {
             int quantity = 0;
             row.try_field("ticker", error).try_get(symbol);
             row.try_field("quantity", error).try_get(quantity);
+#if CSV_EXCEPTIONS_ENABLED
+            if (quantity < 0) throw std::domain_error("Negative trade quantity");
+#endif
             return FactoryTrade{ symbol, quantity };
         }
     };
@@ -307,7 +312,6 @@ TEST_CASE("try_read_record constructs immutable records from rows", "[typed_read
 }
 #endif
 
-#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("read_chunk builds a batch of factory records", "[typed_reads][factory]") {
     std::vector<FactoryTrade> trades;
     for_bound_sources(typed_trade_input, CSVFormat(), [&](CSVReader& reader, CSVError& error) {
@@ -328,9 +332,15 @@ TEST_CASE("An assignable factory record supports in-place read_row", "[typed_rea
         REQUIRE_FALSE(error);
         CHECK(trade.symbol == "explicit \"first\" symbol");
         CHECK(trade.quantity == 12);
+        REQUIRE(reader.try_read_row(trade, error));
+        CHECK_FALSE(reader.try_read_row(trade, error));
+        CHECK_FALSE(error);
+        CHECK(trade.symbol == "explicit second symbol");
+        CHECK(trade.quantity == 30);
     });
 }
 
+#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("csv::deserialize builds a vector in one call", "[typed_reads][deserialize]") {
     //! [Deserialize example]
     const char input[] = "ticker,quantity\nGLD,12\nSLV,30\n";
@@ -993,6 +1003,106 @@ TEST_CASE("Typed chunks preserve the accepted prefix and the first error",
         });
 }
 
+TEST_CASE("Factory batches distinguish invalid requests from terminal width errors",
+    "[typed_reads][factory][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    for_bound_sources("ticker,quantity\nGLD,12\nSLV\nOIL,30\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            std::vector<FactoryTrade> trades{{"stale", -1}};
+            CHECK_FALSE(reader.try_read_chunk(trades, 0, error));
+            CHECK(error.code == CSVErrorCode::InvalidArgument);
+            CHECK(trades.empty());
+            CHECK(reader.n_rows() == 0);
+
+            REQUIRE(reader.try_read_chunk(trades, 1, error));
+            REQUIRE_FALSE(error);
+            REQUIRE(trades.size() == 1);
+            CHECK(trades.front().symbol == "GLD");
+            CHECK(trades.front().quantity == 12);
+#if CSV_EXCEPTIONS_ENABLED
+            CHECK_FALSE(reader.read_chunk(trades, 0));
+            CHECK(trades.empty());
+#endif
+            CHECK_FALSE(reader.try_read_chunk(trades, 2, error));
+            REQUIRE(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(error.message() == "Line too short SLV");
+            CHECK(trades.empty());
+
+            error.clear();
+            CHECK_FALSE(reader.try_read_chunk(trades, 1, error));
+            CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+            CHECK(trades.empty());
+#if CSV_EXCEPTIONS_ENABLED
+            CHECK_THROWS_WITH(reader.read_chunk(trades, 1), error.message());
+#endif
+            CHECK(reader.n_rows() == 1);
+        });
+}
+
+TEST_CASE("Factory batches keep records preceding a width error in the same batch",
+    "[typed_reads][factory][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    for_bound_sources("ticker,quantity\nGLD,12\nSLV\nOIL,30\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            std::vector<FactoryTrade> trades;
+            SECTION("Checked read") {
+                CHECK_FALSE(reader.try_read_chunk(trades, 3, error));
+                CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+                CHECK(error.message() == "Line too short SLV");
+            }
+#if CSV_EXCEPTIONS_ENABLED
+            SECTION("Throwing read") {
+                CHECK_THROWS_WITH(reader.read_chunk(trades, 3), "Line too short SLV");
+            }
+#endif
+            REQUIRE(trades.size() == 1);
+            CHECK(trades.front().symbol == "GLD");
+            CHECK(trades.front().quantity == 12);
+            CHECK(reader.n_rows() == 1);
+        });
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Factory exceptions precede later CSV errors and leave following rows unread",
+    "[typed_reads][factory][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    const bool valid_next = GENERATE(false, true);
+    std::string input = "ticker,quantity\nAAPL,100\nGLD,-12\n";
+    input += valid_next ? "OIL,30\nSLV\n" : "SLV\nOIL,30\n";
+    for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+        std::vector<FactoryTrade> trades;
+        SECTION("Checked read") {
+            REQUIRE_THROWS_MATCHES(reader.try_read_chunk(trades, 4, error),
+                std::domain_error, Catch::Matchers::Message("Negative trade quantity"));
+            CHECK_FALSE(error);
+        }
+        SECTION("Throwing read") {
+            REQUIRE_THROWS_MATCHES(reader.read_chunk(trades, 4),
+                std::domain_error, Catch::Matchers::Message("Negative trade quantity"));
+        }
+        REQUIRE(trades.size() == 1);
+        CHECK(trades.front().symbol == "AAPL");
+        CHECK(trades.front().quantity == 100);
+        // As in a single read, the factory consumes the row it rejects.
+        CHECK(reader.n_rows() == 2);
+        if (valid_next) {
+            REQUIRE(reader.try_read_chunk(trades, 1, error));
+            REQUIRE_FALSE(error);
+            REQUIRE(trades.size() == 1);
+            CHECK(trades.front().symbol == "OIL");
+            CHECK(trades.front().quantity == 30);
+        }
+        CHECK_FALSE(reader.try_read_chunk(trades, 1, error));
+        CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+        CHECK(error.message() == "Line too short SLV");
+        CHECK(trades.empty());
+    });
+}
+#endif
+
 TEST_CASE("Rejected bindings leave the first record available", "[typed_reads][explicit_errors]") {
     for_bound_sources("id,quantity\n17,23\n", CSVFormat(), [](CSVReader& reader, CSVError& error) {
         reader.try_bind_columns(error);
@@ -1016,6 +1126,27 @@ TEST_CASE("Rejected bindings leave the first record available", "[typed_reads][e
         CHECK(valid.quantity == 23);
     });
 }
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("An initial vector capacity hint is best effort", "[typed_vector]") {
+    size_t requested = 1;
+    auto reserve = [&](size_t capacity) { requested = capacity; };
+    internals::reserve_initial_records(0, 4, reserve);
+    internals::reserve_initial_records(5, 4, reserve);
+    CHECK(requested == 1);
+    internals::reserve_initial_records(4, 4, reserve);
+    CHECK(requested == 4);
+
+    REQUIRE_NOTHROW(internals::reserve_initial_records(2, 4, [&](size_t capacity) {
+        requested = capacity;
+        throw std::bad_alloc();
+    }));
+    CHECK(requested == 2);
+    REQUIRE_THROWS_AS(internals::reserve_initial_records(1, 4, [](size_t) {
+        throw std::logic_error("unexpected failure");
+    }), std::logic_error);
+}
+#endif
 
 TEST_CASE("Vector capacity uses complete data records from the winning delimiter", "[typed_vector]") {
     using namespace csv::internals::parser;

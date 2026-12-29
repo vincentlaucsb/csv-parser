@@ -58,6 +58,49 @@ class CompatReaderTests(unittest.TestCase):
             list(csv.reader(io.StringIO(data), delimiter=";", skipinitialspace=True)),
         )
 
+    def test_reader_rejects_invalid_options_before_consuming_input(self):
+        for options, error, option in (
+            ({"delimiter": ""}, TypeError, "delimiter"),
+            ({"delimiter": "::"}, TypeError, "delimiter"),
+            ({"quotechar": ""}, TypeError, "quotechar"),
+            ({"quotechar": "''"}, TypeError, "quotechar"),
+            ({"doublequote": False}, NotImplementedError, "doublequote"),
+            ({"dialect": "excel-tab"}, NotImplementedError, "dialect"),
+        ):
+            with self.subTest(options=options):
+                data = io.StringIO("id,note\n1,keep\n")
+                with self.assertRaisesRegex(error, option):
+                    fastpycsv.reader(data, **options)
+                self.assertEqual(data.tell(), 0)
+
+    def test_reader_with_quoting_disabled_preserves_literal_quotes(self):
+        data = '1,"two,three"\n'
+        self.assertEqual(
+            fastpycsv.reader(io.StringIO(data), consume_header=False, quotechar=None).to_lists(),
+            list(csv.reader(io.StringIO(data), quotechar=None)),
+        )
+
+    def test_strict_reader_reports_ragged_rows_after_a_valid_row(self):
+        for invalid, message in (("2", "Line too short"), ("3,x,y", "Line too long")):
+            with self.subTest(invalid=invalid):
+                data = io.StringIO(f"id,note\n1,ok\n{invalid}\n")
+                source = fastpycsv.reader(data, strict=True)
+                self.assertEqual(next(source).as_list(), ["1", "ok"])
+                with self.assertRaisesRegex(RuntimeError, message):
+                    next(source)
+
+    def test_named_file_reuses_the_path_only_at_the_start(self):
+        with temp_csv_path("id,note\n1,keep\n") as path:
+            with open(path, encoding="utf-8", newline="") as handle:
+                self.assertEqual(fastpycsv.reader(handle).to_lists(), [["1", "keep"]])
+                self.assertEqual(handle.tell(), 0)
+
+                # Iterating a text file can disable tell(). The reader must
+                # still start at the next line, without replaying the header.
+                self.assertEqual(next(handle), "id,note\n")
+                source = fastpycsv.reader(handle, consume_header=False)
+                self.assertEqual(source.to_lists(), [["1", "keep"]])
+
     def test_reader_file_object_respects_current_position(self):
         with tempfile.NamedTemporaryFile("w+", encoding="utf-8", newline="", delete=True) as handle:
             handle.write("skip,this\nkeep,that\n")
@@ -237,6 +280,16 @@ class CompatReaderTests(unittest.TestCase):
         )).filter(fastpycsv.greater("price", 10000))
 
         self.assertEqual([row.as_list(["id"]) for row in source], [["2"], ["3"]])
+
+    def test_numeric_filter_does_not_treat_oversized_integers_as_zero(self):
+        for value in (2**63, -(2**63) - 1):
+            with self.subTest(value=value):
+                with self.assertRaises(OverflowError):
+                    fastpycsv.greater("value", value)
+
+        data = "value\n-1\n0\n9223372036854775808\n"
+        source = fastpycsv.reader(io.StringIO(data)).filter(fastpycsv.less("value", 1))
+        self.assertEqual([row.as_list() for row in source], [["-1"], ["0"]])
 
     def test_reader_filter_materialized_rows(self):
         data = (

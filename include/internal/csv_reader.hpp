@@ -34,6 +34,21 @@
 
 /** The all encompassing namespace */
 namespace csv {
+#if CSV_EXCEPTIONS_ENABLED
+    namespace internals {
+        template<class Reserve>
+        inline void reserve_initial_records(size_t hint, size_t max_size, Reserve&& reserve) {
+            if (!hint || hint > max_size) return;
+            try {
+                std::forward<Reserve>(reserve)(hint);
+            } catch (const std::bad_alloc&) {
+                // A short first sample can overestimate the final allocation.
+                // Let normal vector growth report any actual allocation failure.
+            }
+        }
+    }
+#endif
+
     /** @class CSVReader
      *  @brief Main class for parsing CSVs from files and in-memory sources
      *
@@ -529,25 +544,22 @@ namespace csv {
 #endif
 #endif
 
-        /** Clear `out` and build a batch of records with their static factory. */
+        /** Clear `out` and call the factory in input order for up to `max_rows`
+         *  records. A CSV error returns false and leaves earlier records in `out`.
+         *  If the factory throws, its exception propagates and the row it
+         *  received counts as consumed. Earlier results remain in `out` and
+         *  the next read starts at the following row.
+         */
         template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
         bool try_read_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
-            out.clear();
-            if (!validate_chunk_size(max_rows, error)) return false;
-            if (error_) { error = error_; return false; }
-            std::vector<CSVRow> rows;
-            bool produced = false;
-            while (out.size() < max_rows) {
-                const size_t want = max_rows - out.size();
-                if (!try_read_chunk(rows, want, error)) break;
-                produced = true;
-                for (CSVRow& row : rows) out.push_back(Record::from_csv_row(row));
-            }
-            return produced && !error;
+            return read_ordinary_chunk(out, max_rows, error, [](size_t) {},
+                [&out](CSVRow&& row) { out.push_back(Record::from_csv_row(row)); });
         }
 
 #if CSV_EXCEPTIONS_ENABLED
-        /** Build a batch of factory records. Throws on a CSV error, keeping the accepted prefix. */
+        /** Build a batch in input order. The first CSV or factory error throws,
+         *  keeping the records already constructed in `out`.
+         */
         template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
         bool read_chunk(std::vector<Record>& out, size_t max_rows) {
             if (max_rows == 0) { out.clear(); return false; }
@@ -613,14 +625,8 @@ namespace csv {
                 read_scheduler_.join();
                 const size_t hint = parser->record_capacity_hint(
                     sizeof(Record), !std::is_same<Record, CSVRow>::value);
-                if (hint && hint <= out.max_size()) {
-                    try {
-                        out.reserve(hint);
-                    } catch (const std::bad_alloc&) {
-                        // A short first sample can overestimate the final allocation.
-                        // Let normal vector growth report any actual allocation failure.
-                    }
-                }
+                internals::reserve_initial_records(hint, out.max_size(),
+                    [&out](size_t capacity) { out.reserve(capacity); });
             }
             // A result too large for the vector must fail instead of returning a prefix.
             read_chunk(out, (std::numeric_limits<size_t>::max)());
@@ -1137,6 +1143,28 @@ namespace csv {
                 if (!request_rows(queue, parse)) return false;
             }
             return true;
+        }
+
+        template<class Record, class Prepare, class Append>
+        bool read_ordinary_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error,
+            const Prepare& prepare, const Append& append) {
+            out.clear();
+            if (!validate_chunk_size(max_rows, error)) return false;
+            if (active_plan_ || active_queue_) finish_special_read();
+
+            const auto consume = [this, &append](CSVRow row) {
+                if (accept_ordinary_row(row)) {
+                    // As in a single read, consume this row before calling user
+                    // code. Leave later rows queued until construction succeeds.
+                    ++_n_rows;
+                    append(std::move(row));
+                }
+                return !error_;
+            };
+            drain_reader_chunks(*records, [this] { parser->next_rows(); },
+                out, max_rows, prepare, consume);
+            error = error_;
+            return !error && !out.empty();
         }
 
         template<class Queue, class Parse, class Row, class Prepare, class Consume>

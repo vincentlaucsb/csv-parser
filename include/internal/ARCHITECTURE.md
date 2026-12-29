@@ -99,6 +99,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     output policy stages typed values for selected fields as the scanner
     completes them.
   - Receives source windows after leading BOM handling by the orchestrator.
+  - Seed a partial chunk through `ParserChunkOptions`. The returned
+    `ParserChunkResult` reports the ending state and complete prefix
+    before EOF handling. Both source adapters use the format-based
+    driver, which still resets the scanner for replay and split CRLF.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
 - CSVParserDriverBase
@@ -117,13 +121,25 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp
   - Speculative scanner, row-fragment validation/repair, and optional threaded chunk parser.
   - Speculative-only helpers live under `csv::internals::speculative`.
-  - Compiled out when `CSV_ENABLE_THREADS=0`.
+  - Parallel parsing needs threads, a pool with multiple workers and
+    at least two slices. The WebAssembly bridge enables the scanner
+    and validator alone with `CSV_ENABLE_SPECULATIVE_SCAN`.
+  - For packed rows, bound records and compact callback batches,
+    [parallel_for_ordered](parallel/indexed_task_pool.hpp) lets the
+    coordinator validate and publish consecutive ready slices while
+    other workers finish the window. It releases the pool mutex before
+    validation and drains all workers before returning.
 
 - parser/orchestrator.hpp
+  - The driver passes `CSVParseOrchestratorArgs` to the factory, which
+    selects eager or lazy classification once. The factory and constructor
+    borrow settings only during construction. See the
+    [constructor argument guidance](AGENTS.md#constructor-arguments).
   - Chooses serial or speculative execution from the same format and window
-    criteria for ordinary and bound records. Speculative workers fill their
-    existing chunk vectors with the requested record type. Validation and
-    repair precede transfer of each vector into the shared queue implementation.
+    criteria for ordinary rows, bound records and compact callbacks.
+    This is the sole window dispatch point. One-worker and short windows
+    stay local. Workers fill each speculative slice with the requested
+    record type. Validation and repair precede transfer to the shared queue.
     Only the caller commits a validated record to its destination variables.
   - Owns Unicode BOM handling: scans the first source window once, rejects UTF-16/UTF-32,
     and hands parsers a BOM-free view while reporting completed prefixes in source bytes.
@@ -227,7 +243,10 @@ The reader and writer share compile-time record discovery under
 
 - [traits.hpp](reflection/traits.hpp) checks factories and mappings.
   A static `from_csv_row` takes precedence for reading and consumes
-  ordinary rows. A const `to_csv_fields` takes precedence for writing.
+  ordinary rows. A batch uses the ordinary queue and calls the factory
+  on the caller thread after consuming each accepted row. If the factory
+  throws, earlier records stay in the output and the remaining rows
+  stay queued. A const `to_csv_fields` takes precedence for writing.
   Only a factory with `csv_header()` supplies a factory header.
 - Otherwise [visitation.hpp](reflection/visitation.hpp) calls
   `record_traits<T>::columns` in every supported standard. The order of
@@ -307,6 +326,10 @@ unread record's offset in those bytes. A width error uses that same span.
 
 [Member callbacks](csv_callback.hpp) drain buffered ordinary rows before
 switching to direct scanning. A serial stop retains the driver suffix.
+On-demand callbacks can drain validated prefixes as they arrive. For
+void callbacks on large files the prefetch pipeline joins the current
+window, then starts the next window if available before draining the
+current queue.
 Parallel stops retain validated [callback batches](parser/callback_batch.hpp)
 in the existing active queue slot without a binding plan. Another callback
 continues at the saved batch index. Switching consumers instead restores
@@ -349,9 +372,12 @@ and decoded rows can coexist with lower peak memory. A file known to fit in the
 full budget stays in a single window. If the first record exceeds
 that request, `read_window()` retries at the full limit. Bound reads and
 explicit byte requests keep their own window sizes. Setting
-`chunk_size()` explicitly fixes the total window size. Speculative workers parse
-adjacent slices of that window and repair cross-slice records by extending a
-view into the same input. File readers remap from the first incomplete record.
+`chunk_size()` explicitly fixes the total window size. For packed rows,
+bound records and compact callbacks, speculative slices are capped at
+5,000,000 bytes (`CSV_CHUNK_SIZE_DEFAULT / 2`). This cap leaves the source
+budget and single-worker reads unchanged. The coordinator joins records
+across adjacent slices by extending a view into the same input. File
+readers remap from the first incomplete record.
 Stream readers retain that tail, move it to the start of a reusable buffer when
 no bound views still refer to it, and fill the remaining space directly from the
 stream. An unknown-length stream limits initial demand to at most 10 MB

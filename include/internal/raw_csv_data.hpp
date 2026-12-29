@@ -63,13 +63,15 @@ namespace csv {
         // Each record holds a u32 scalar offset (zero for lazy rows), width + 1
         // u32 field offsets, decoded text and optional unaligned scalar values.
         // CSVRow carries the width. All offsets are local to this record.
-        template<bool EagerClassify>
+        template<bool EagerClassify, CSVChunkIndex MaxOffset = CSV_CHUNK_INDEX_MAX,
+            std::ptrdiff_t MaxSpan = (std::numeric_limits<std::ptrdiff_t>::max)()>
         class PackedWriter {
+            static_assert(MaxOffset >= 8 && MaxSpan >= 8, "Packed limits must fit an empty record header");
+
             // The header and text must fit a 32-bit offset. Pointer differences
-            // within the block must also be representable on 32-bit targets.
+            // within the entire block, including scalars, must fit MaxSpan.
             static CSV_FORCE_INLINE size_t limit() noexcept {
-                return (std::min)(size_t(CSV_CHUNK_INDEX_MAX),
-                    static_cast<size_t>((std::numeric_limits<std::ptrdiff_t>::max)()));
+                return (std::min)(size_t(MaxOffset), static_cast<size_t>(MaxSpan));
             }
         public:
             void reset(const ConstColNamesPtr& names, size_t source, size_t hint) {
@@ -77,7 +79,8 @@ namespace csv {
                 names_ = names;
                 source_ = source;
                 expected_ = names && !names->empty() ? names->size() : 8;
-                normal_ = (std::min)(size_t(256 * 1024), (std::max)(size_t(4096), hint));
+                const size_t cap = (std::min)(size_t(256 * 1024), limit());
+                normal_ = (std::min)(cap, (std::max)(size_t(4096), hint));
             }
             void release() noexcept {
                 block_.reset();
@@ -132,7 +135,7 @@ namespace csv {
             // records can already be visible to a consumer of the same block.
             bool append_scalars(size_t width) {
                 const size_t offset = static_cast<size_t>(next_ - record_);
-                const auto max_span = static_cast<size_t>((std::numeric_limits<std::ptrdiff_t>::max)());
+                const auto max_span = static_cast<size_t>(MaxSpan);
                 if (width > (max_span - offset) / sizeof(CSVFieldScalar)) return false;
                 const size_t bytes = width * sizeof(CSVFieldScalar);
                 Packed::store(record_, static_cast<std::uint32_t>(offset));
@@ -194,7 +197,9 @@ namespace csv {
                     auto from = record_;
                     const size_t growth = used + (std::min)(used, limit() - used);
                     allocate((std::max)(with_scalar_space(needed, i + 1), growth));
-                    if (i) std::memcpy(record_ + 8, from + 8, i * 4);
+                    // prepare() routes the first field through start(), so
+                    // even an empty payload has at least one field offset.
+                    std::memcpy(record_ + 8, from + 8, i * 4);
                     if (used) std::memcpy(record_ + Packed::header(width), payload_, used);
                 } else if (used) {
                     std::memmove(record_ + Packed::header(width), payload_, used);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../shared/explicit_error_helpers.hpp"
-#include "../shared/non_seekable_stream.hpp"
+#include "../shared/reader_sources.hpp"
 
 namespace csv_test { namespace bound_reads {
     struct TypedNote {
@@ -15,26 +15,9 @@ namespace csv_test { namespace bound_reads {
     };
 
     template<class Validate>
-    void for_bound_sources(const std::string& content, const csv::CSVFormat& format, Validate validate) {
-        csv::CSVError error;
-        SECTION("Filename") {
-            FileGuard file("tests/data/fake_data/bound_reads.csv");
-            {
-                std::ofstream out(file.filename, std::ios::binary);
-                REQUIRE(out << content);
-            }
-            auto reader = csv::CSVReader::try_open(file.filename, error, format);
-            REQUIRE(reader);
-            REQUIRE_FALSE(error);
-            validate(*reader, error);
-        }
-        SECTION("Non-seekable stream") {
-            NonSeekableStream input(content);
-            auto reader = csv::CSVReader::try_open(input, error, format);
-            REQUIRE(reader);
-            REQUIRE_FALSE(error);
-            validate(*reader, error);
-        }
+    void for_bound_sources(const std::string& content, const csv::CSVFormat& format, Validate&& validate) {
+        // Keep the large binding matrices on one file and one forward-only stream.
+        for_reader_sources(content, format, validate, ReaderSources::FileAndNonSeekable);
     }
 }}
 

@@ -18,7 +18,10 @@ namespace {
     long double parse_predicate_numeric_value(const std::string& value) {
         long double parsed = 0;
         CSVField field(csv::string_view(value.data(), value.size()));
-        if (!field.try_get(parsed)) {
+        CSVConversionError reason;
+        if (!field.try_get(parsed, reason)) {
+            if (reason == CSVConversionError::Overflow)
+                throw std::overflow_error("numeric predicate value exceeds the signed 64-bit range: " + value);
             throw std::runtime_error("numeric predicate value is not numeric: " + value);
         }
         return parsed;

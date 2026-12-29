@@ -36,13 +36,8 @@ namespace csv {
             const CSVRowFragment& left,
             const CSVRowFragment& right
         ) {
-            if (left.empty()) {
-                return right;
-            }
-
-            if (right.empty()) {
-                return left;
-            }
+            CSV_DEBUG_ASSERT(!left.empty());
+            CSV_DEBUG_ASSERT(!right.empty());
 
             // A reader's slices share one window. Extend the view when the
             // fragments are adjacent so repairing a row doesn't duplicate input.
@@ -157,11 +152,8 @@ namespace csv {
             Parser& parser,
             const CSVRowFragment& fragment
         ) {
+            CSV_DEBUG_ASSERT(!fragment.empty());
             Payload rows;
-            if (fragment.empty()) {
-                return rows;
-            }
-
             parser.parse_chunk(
                 fragment.bytes,
                 fragment.owner,

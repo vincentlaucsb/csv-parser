@@ -156,6 +156,19 @@ TEST_CASE("Format guessing translates errors only at the public boundary", "[exp
         REQUIRE_THROWS_AS(guess_format(file.filename, {}), std::runtime_error);
 #endif
     }
+    SECTION("An invalid candidate overrides an earlier successful score") {
+        const auto rejected = try_guess_format(file.filename, error, {'|', '"'});
+        REQUIRE(error.code == CSVErrorCode::InvalidFormat);
+        CHECK(error.context.find("'\"'") != std::string::npos);
+        CHECK(rejected.n_cols == 0);
+#if CSV_EXCEPTIONS_ENABLED
+        CHECK_THROWS_WITH(guess_format(file.filename, {'|', '"'}), error.message());
+#endif
+        const auto retry = try_guess_format(file.filename, error, {'|', ','});
+        REQUIRE_FALSE(error);
+        CHECK(retry.delim == '|');
+        CHECK(retry.n_cols == 2);
+    }
     SECTION("Unsupported encoding") {
         {
             std::ofstream out(file.filename, std::ios::binary);
@@ -164,8 +177,16 @@ TEST_CASE("Format guessing translates errors only at the public boundary", "[exp
         }
         try_guess_format(file.filename, error);
         REQUIRE(error.code == CSVErrorCode::UnsupportedEncoding);
+        error.clear();
+        CHECK(try_get_col_names(file.filename, error).empty());
+        CHECK(error.code == CSVErrorCode::UnsupportedEncoding);
+        error.clear();
+        CHECK(try_get_col_pos(file.filename, "A", error) == CSV_NOT_FOUND);
+        CHECK(error.code == CSVErrorCode::UnsupportedEncoding);
 #if CSV_EXCEPTIONS_ENABLED
         REQUIRE_THROWS_WITH(guess_format(file.filename), Catch::Matchers::ContainsSubstring("UTF-16"));
+        CHECK_THROWS_WITH(get_col_names(file.filename), Catch::Matchers::ContainsSubstring("UTF-16"));
+        CHECK_THROWS_WITH(get_col_pos(file.filename, "A"), Catch::Matchers::ContainsSubstring("UTF-16"));
 #endif
     }
 }

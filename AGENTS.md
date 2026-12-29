@@ -2,7 +2,7 @@
 
 Architectural overview for AI assistants working with this codebase.
 
-> **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change. `CLAUDE.md` is only a compatibility shim that points here.
+> **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change.
 
 ## README guidance
 
@@ -152,6 +152,12 @@ in `csv_exceptions.hpp`. Delegate throwing APIs to the checked implementation
 with `checked_call` or `checked_dataframe` where practical. Keep field
 diagnostics on failure paths. Leave user exceptions, worker transport,
 cleanup and rethrows with the code that owns execution.
+
+Test failures through the public API first. Verify that the fixture reaches
+the intended operation. When a real dependency failure is unsafe or hard to
+reproduce, pass just that operation to an internal function as a callable.
+Keep the public API and production object layout unchanged. See
+[testing failure paths](tests/AGENTS.md#testing-failure-paths).
 
 Group related test files under `tests/<feature>/` when adding a suite or splitting
 a large translation unit. Keep fixtures used only by that group beside its tests.

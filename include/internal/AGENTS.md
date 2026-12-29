@@ -27,3 +27,16 @@ Update the workflow matrix. Compare PR performance against master as
 well. For a new API, name the equivalent workload on master and include a
 same-API control when available. In experiment notes identify which stages
 change and which remain fixed, with evidence of execution and limitations.
+
+## Constructor arguments
+
+For classes in `csv::internals`, group a long constructor argument list
+in a named C++11 aggregate when a factory or several overloads repeat it.
+Build the aggregate once at the call site and pass it by `const&` through
+the factory to the constructor. Keep short, unambiguous signatures direct.
+
+Store small values by value. Borrow large inputs only for the duration
+of construction. If the object needs them later, copy the required state
+or transfer ownership explicitly. See `CSVParseOrchestratorArgs` in
+[parser/driver.hpp](parser/driver.hpp) and its use in
+[parser/orchestrator.hpp](parser/orchestrator.hpp).

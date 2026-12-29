@@ -562,7 +562,7 @@ TEST_CASE("Reflected bound reads resolve reordered members and a renamed header"
 TEST_CASE("Bound scalar conversions preserve CSVField values", "[bound_reads]") {
     for_bound_sources("hex,integer,fraction,flag,duration,point,wide\n"
         "  0x2A  ,-16777217,2.0,TrUe,1970-01-02T00:00:00.123Z,1970-01-03T00:00:00Z,3.25\n"
-        "-7,19,-1.25,FalSe,1970-01-04T00:00:00Z,1970-01-05T00:00:00Z,9223372036854775808\n",
+        "-7,19,-1.25,FalSe,1970-01-04T00:00:00Z,1970-01-05T00:00:00Z,-9007199254740991\n",
         CSVFormat(), [](CSVReader& reader, CSVError& error) {
             int hex = 0;
             double integer = 0;
@@ -590,10 +590,7 @@ TEST_CASE("Bound scalar conversions preserve CSVField values", "[bound_reads]") 
             CHECK_FALSE(flag);
             CHECK(duration == std::chrono::milliseconds(259200000));
             CHECK(point.time_since_epoch() == std::chrono::seconds(345600));
-            // The explicit long double overload treats bigint differently from double.
-            long double wide_reference = -1;
-            REQUIRE(CSVField("9223372036854775808").try_get(wide_reference));
-            CHECK(wide == wide_reference);
+            CHECK(wide == -9007199254740991.0L);
         });
 }
 
@@ -659,6 +656,10 @@ TEST_CASE("Bound scalar conversion failures preserve CSVField errors and committ
     SECTION("Bigint to double") {
         check_bound_conversion_failure("3.25", "9223372036854775808", 3.25, CSVConversionError::Overflow);
     }
+    SECTION("Bigint to long double") {
+        const auto invalid = GENERATE("9223372036854775808", "-9223372036854775809");
+        check_bound_conversion_failure("3.25", invalid, 3.25L, CSVConversionError::Overflow);
+    }
     SECTION("Malformed number") {
         check_bound_conversion_failure("6", "21junk", 6, CSVConversionError::NotANumber);
     }
@@ -674,6 +675,11 @@ TEST_CASE("Bound scalar conversion failures preserve CSVField errors and committ
     SECTION("Integer to timestamp") {
         check_bound_conversion_failure("1970-01-02T00:00:00Z", "123", std::chrono::seconds(86400),
             CSVConversionError::NotANumber);
+    }
+    SECTION("Quoted time point followed by an invalid timestamp") {
+        using TimePoint = std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds>;
+        check_bound_conversion_failure("\"1970-01-02T00:00:00Z\"", "not-a-date",
+            TimePoint(std::chrono::seconds(86400)), CSVConversionError::NotANumber);
     }
 }
 

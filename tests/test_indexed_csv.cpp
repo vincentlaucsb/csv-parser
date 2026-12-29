@@ -1,11 +1,12 @@
 #include <catch2/catch_all.hpp>
 #include "csv_indexed.hpp"
-#include "shared/file_guard.hpp"
+#include "shared/binary_fixture.hpp"
 
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,9 +14,11 @@
 #if defined(__linux__)
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #endif
 
 namespace {
+    using csv_test::write_fixture;
     using Fields = std::vector<std::string>;
     using Values = std::vector<Fields>;
 
@@ -49,13 +52,6 @@ namespace {
             CHECK(values(*reader, error) == expected);
             REQUIRE_FALSE(error);
         }
-    }
-
-    void write_fixture(const FileGuard& file, const std::string& bytes) {
-        std::ofstream out(file.filename, std::ios::binary);
-        out << bytes;
-        out.close();
-        REQUIRE(out.good());
     }
 
     std::string saved_bytes(const FileGuard& file) {
@@ -516,10 +512,52 @@ TEST_CASE("An indexed editor distinguishes missing input from an unsupported enc
     csv::CSVError error;
     CHECK_FALSE(csv::IndexedCSV::try_open(input.filename, error));
     CHECK(error.code == csv::CSVErrorCode::OpenFailed);
+#if CSV_EXCEPTIONS_ENABLED
+    REQUIRE_THROWS_WITH(csv::IndexedCSV{input.filename}, std::string(error.context));
+#endif
 
     write_fixture(input, std::string("\xff\xfe", 2) + "a");
     CHECK_FALSE(csv::IndexedCSV::try_open(input.filename, error));
     CHECK(error.code == csv::CSVErrorCode::UnsupportedEncoding);
+}
+
+TEST_CASE("An indexed newline read failure preserves progress and prevents a partial save") {
+    FileGuard input("tests/data/indexed-newline-source.csv");
+    FileGuard relocated("tests/data/indexed-newline-moved.csv");
+    FileGuard saved("tests/data/indexed-newline-output.csv");
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.threading(false).header_row(0);
+    REQUIRE(format.try_delimiter(',', error));
+    size_t expected_rows = 1;
+    SECTION("Only the header was buffered") {
+        write_fixture(input, "id,note\r\n");
+        expected_rows = 0;
+    }
+    SECTION("The first row follows a header") {
+        write_fixture(input, "id,note\r\n1,first\r\n");
+    }
+    SECTION("The first row supplies the separator") {
+        format.no_header();
+        write_fixture(input, "2,second\r\n");
+    }
+
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    // The preview can supply rows after relocation. Detecting the
+    // original separator still needs a separate read from the source.
+    REQUIRE(std::rename(input.filename.c_str(), relocated.filename.c_str()) == 0);
+    CHECK(file->try_advance(2, error) == expected_rows);
+    REQUIRE(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK(file->row_count() == expected_rows);
+    CHECK_FALSE(file->complete());
+
+    file->rebind_source(relocated.filename);
+    CHECK(file->try_advance(2, error) == 0);
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK_FALSE(file->try_write(saved.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+    CHECK_FALSE(std::ifstream(saved.filename, std::ios::binary).is_open());
 }
 
 TEST_CASE("Stale indexed positions report errors and leave the remaining row intact") {
@@ -562,6 +600,9 @@ TEST_CASE("Stale indexed positions report errors and leave the remaining row int
     check_stale();
     CHECK_FALSE(file->try_set_cell(0, (std::numeric_limits<size_t>::max)(), "outside", error));
     CHECK(error.code == csv::CSVErrorCode::SizeLimitExceeded);
+#if CSV_EXCEPTIONS_ENABLED
+    REQUIRE_THROWS_AS(file->set_cell(0, (std::numeric_limits<size_t>::max)(), "outside"), std::length_error);
+#endif
     REQUIRE(file->try_move_row(0, 0, error));
     REQUIRE(file->try_swap_rows(0, 0, error));
     CHECK(file->column_count() == 2);
@@ -627,6 +668,19 @@ TEST_CASE("A rebased editor can recover when its saved file is relocated") {
 }
 
 #if defined(__linux__)
+TEST_CASE("An indexed source must be seekable even when it opens successfully") {
+    FileGuard pipe("tests/data/indexed-nonseekable.csv");
+    REQUIRE(mkfifo(pipe.filename.c_str(), 0600) == 0);
+    // On Linux a read/write opener keeps the FIFO open without waiting
+    // for a peer. The editor can open the path but cannot seek to EOF.
+    std::fstream peer(pipe.filename, std::ios::in | std::ios::out);
+    REQUIRE(peer.is_open());
+    csv::CSVError error;
+    CHECK_FALSE(csv::IndexedCSV::try_open(pipe.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::OpenFailed);
+    CHECK(std::string(error.context).find(pipe.filename) != std::string::npos);
+}
+
 TEST_CASE("A failed destination write preserves the editor and permits saving elsewhere") {
     FileGuard input("tests/data/indexed-file-limit-input.csv");
     FileGuard partial("tests/data/indexed-file-limit-partial.csv");

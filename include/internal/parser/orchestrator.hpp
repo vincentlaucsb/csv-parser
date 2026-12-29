@@ -9,53 +9,30 @@ namespace csv {
         template<bool EagerClassify = false>
         class CSVParseOrchestrator : public ICSVParseOrchestrator {
         public:
-            CSVParseOrchestrator(
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags,
-                const CSVFormat& format,
-                size_t source_size,
-                const ColNamesPtr& col_names = nullptr,
-                bool enable_speculative_parallel = true,
-                bool source_size_known = true
-            )
-                : serial_parser_(parse_flags, ws_flags, col_names),
-                  parse_flags_(parse_flags), ws_flags_(ws_flags)
+            explicit CSVParseOrchestrator(const CSVParseOrchestratorArgs& args)
+                : serial_parser_(args.parse_flags, args.ws_flags, args.col_names),
+                  parse_flags_(args.parse_flags), ws_flags_(args.ws_flags)
 #if CSV_ENABLE_THREADS
-                  , col_names_(col_names), scanner_(parse_flags)
+                  , col_names_(args.col_names), scanner_(args.parse_flags)
 #endif
             {
 #if CSV_ENABLE_THREADS
-                size_t n_threads = 1;
-                if (format.is_threading_enabled()
-                    && enable_speculative_parallel
-                    && (!source_size_known || source_size >= format.get_speculative_parallel_min_bytes())) {
-                    n_threads = format.get_speculative_parallel_threads();
-                    if (n_threads == 0) {
+                const size_t threshold = args.format.get_speculative_parallel_min_bytes();
+                minimum_source_extent_ = args.source_size_known ? 0 : threshold;
+                if (args.format.is_threading_enabled()
+                    && (!args.source_size_known || args.source_size >= threshold)) {
+                    worker_count_ = args.format.get_speculative_parallel_threads();
+                    if (worker_count_ == 0) {
                         const unsigned int hardware_threads = std::thread::hardware_concurrency();
-                        n_threads = hardware_threads == 0 ? 2 : static_cast<size_t>(hardware_threads);
+                        worker_count_ = hardware_threads == 0 ? 2 : static_cast<size_t>(hardware_threads);
                     }
                 }
-
-                minimum_source_extent_ = source_size_known ? 0 : format.get_speculative_parallel_min_bytes();
-                this->worker_count_ = n_threads == 0 ? 1 : n_threads;
-                this->use_speculative_parallel_ = format.is_threading_enabled()
-                    && enable_speculative_parallel
-                    && this->worker_count_ > 1
-                    && (!source_size_known || format.should_use_speculative_parallel(
-                        source_size,
-                        this->worker_count_
-                    ));
-#else
-                (void)format;
-                (void)source_size;
-                (void)enable_speculative_parallel;
-                (void)source_size_known;
 #endif
             }
 
             size_t worker_count() const noexcept override {
 #if CSV_ENABLE_THREADS
-                return this->use_speculative_parallel_ ? this->worker_count_ : 1;
+                return worker_count_;
 #else
                 return 1;
 #endif
@@ -99,13 +76,6 @@ namespace csv {
                 if (local_parser_) local_parser_->reset_with_initial_state(state);
 #endif
                 serial_parser_.reset_with_initial_state(state);
-            }
-
-            ParserDFAState ending_state() const noexcept override {
-#if CSV_ENABLE_THREADS
-                if (local_parser_) return local_parser_->ending_state();
-#endif
-                return serial_parser_.ending_state();
             }
 
             CSVParseWindowResult parse_window(
@@ -265,12 +235,15 @@ namespace csv {
             size_t speculative_slice_size(const CSVSourceWindow& window, size_t budget) const noexcept {
                 // For seekless input the highest offset read so far is the
                 // lower bound on its size.
-                if (!use_speculative_parallel_ || window.offset + window.bytes.size() < minimum_source_extent_) {
+                if (worker_count_ <= 1 || window.offset + window.bytes.size() < minimum_source_extent_) {
                     return window.bytes.size();
                 }
                 // A short request may reuse a larger preview or retained tail.
                 const size_t window_size = std::max(budget, window.bytes.size());
-                return window_size / worker_count_ + (window_size % worker_count_ != 0);
+                const size_t share = window_size / worker_count_ + (window_size % worker_count_ != 0);
+                // Split large shares so an idle worker can take another slice
+                // without reducing the input available for a long record.
+                return (std::min)(share, CSV_CHUNK_SIZE_DEFAULT / 2);
             }
 
             template<typename Parser, typename Output>
@@ -310,7 +283,6 @@ namespace csv {
 #if CSV_ENABLE_THREADS
             ColNamesPtr col_names_;
             speculative::SpeculativeScanner scanner_;
-            bool use_speculative_parallel_ = false;
             size_t worker_count_ = 1;
             size_t minimum_source_extent_ = 0;
             std::shared_ptr<parallel::IndexedTaskPool> task_pool_;
@@ -319,35 +291,11 @@ namespace csv {
         };
 
         inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
-            const ParseFlagMap& parse_flags,
-            const WhitespaceMap& ws_flags,
-            const CSVFormat& format,
-            size_t source_size,
-            const ColNamesPtr& col_names,
-            bool enable_speculative_parallel,
-            bool source_size_known
-        ) {
-            if (format.is_eager_field_classification_enabled()) {
-                return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<true>(
-                    parse_flags,
-                    ws_flags,
-                    format,
-                    source_size,
-                    col_names,
-                    enable_speculative_parallel,
-                    source_size_known
-                ));
+            const CSVParseOrchestratorArgs& args) {
+            if (args.format.is_eager_field_classification_enabled()) {
+                return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<true>(args));
             }
-
-            return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<false>(
-                    parse_flags,
-                    ws_flags,
-                    format,
-                    source_size,
-                    col_names,
-                    enable_speculative_parallel,
-                    source_size_known
-                ));
+            return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<false>(args));
         }
         }
     }

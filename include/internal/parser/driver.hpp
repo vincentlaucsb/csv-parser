@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <fstream>
 #include <functional>
@@ -33,6 +34,13 @@
 
 namespace csv {
     namespace internals {
+        // Count embedded null bytes and omit only the literal's terminator.
+        template<size_t N>
+        inline bool starts_with_literal(csv::string_view data, const char (&prefix)[N]) noexcept {
+            constexpr size_t length = N - 1;
+            return length == 0 || (data.size() >= length && std::memcmp(data.data(), prefix, length) == 0);
+        }
+
         /** Return leading BOM bytes to skip, reporting unsupported Unicode encodings.
          *
          *  BOM handling happens at the source-window level (CSVParseOrchestrator and
@@ -181,7 +189,6 @@ namespace csv {
             virtual SpeculativeParseDiagnostics diagnostics() const noexcept = 0;
             virtual bool utf8_bom() const noexcept = 0;
             virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
-            virtual ParserDFAState ending_state() const noexcept = 0;
 
             virtual void set_output(RowCollection&) = 0;
 #if CSV_ENABLE_THREADS
@@ -204,15 +211,18 @@ namespace csv {
 #endif
         };
 
+        // The factory borrows the driver's settings only during construction.
+        struct CSVParseOrchestratorArgs {
+            const ParseFlagMap& parse_flags;
+            const WhitespaceMap& ws_flags;
+            const CSVFormat& format;
+            const ColNamesPtr& col_names;
+            size_t source_size;
+            bool source_size_known;
+        };
+
         inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
-            const ParseFlagMap& parse_flags,
-            const WhitespaceMap& ws_flags,
-            const CSVFormat& format,
-            size_t source_size,
-            const ColNamesPtr& col_names = nullptr,
-            bool enable_speculative_parallel = true,
-            bool source_size_known = true
-        );
+            const CSVParseOrchestratorArgs& args);
 
         /** Abstract base class for source adapters.
          *
@@ -223,10 +233,6 @@ namespace csv {
         public:
             CSVParserDriverBase() = default;
             CSVParserDriverBase(const CSVFormat&, const ColNamesPtr&);
-            CSVParserDriverBase(
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags
-            ) : CSVParserCore<>(parse_flags, ws_flags) {}
 
             virtual ~CSVParserDriverBase() {}
 
