@@ -74,11 +74,7 @@ export async function openEditor(file, { delimiter = 'auto', header = 0 } = {}) 
             const { start, end, width } = edits.get(row);
             const [fields] = read(row, 1);
             while (fields.length > width && fields.at(-1) === '') fields.pop();
-            // A lone empty field would otherwise disappear at EOF.
-            let record = csv.unparse([fields], { delimiter }) || '""';
-            // A literal U+FEFF at byte zero would disappear on the next read.
-            if (!start && record.startsWith('\uFEFF'))
-                record = '"' + fields[0] + '"' + record.slice(fields[0].length);
+            const record = csv.unparse([fields], { delimiter });
             parts.push(file.slice(offset, start), record);
             offset = end;
         }

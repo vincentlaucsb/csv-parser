@@ -172,6 +172,8 @@ export async function checkViewer(page, url) {
     await load('one.csv', 'bird');
     await edit(0, '');
     await checkDownload('one-edited.csv', '""');
+    await edit(0, '\uFEFF001');
+    await checkDownload('one-edited.csv', '"\uFEFF001"');
     await page.click('#close-file');
     assert.ok(await page.isDisabled('#save-file'));
     assert.equal(await body.count(), 0);

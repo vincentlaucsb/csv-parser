@@ -43,8 +43,9 @@ for (const target of ['node', 'browser']) {
                 'assert.equal(await csv.toBlob(rows).text(), csv.unparse(rows));',
             ].join('\n'));
             execFileSync(process.execPath, ['consumer.mjs'], { cwd, stdio: 'inherit' });
-            copyFileSync('tests/node-workers.test.mjs', join(cwd, 'node-workers.test.mjs'));
-            execFileSync(process.execPath, ['--test', 'node-workers.test.mjs'], { cwd, stdio: 'inherit' });
+            const tests = ['node-workers.test.mjs', 'roundtrip.test.mjs', 'worker-properties.test.mjs'];
+            for (const name of ['records.mjs', ...tests]) copyFileSync(join('tests', name), join(cwd, name));
+            execFileSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit' });
         } else {
             execFileSync(process.execPath, ['tests/browser.mjs', join(root, 'dist')], { stdio: 'inherit' });
         }

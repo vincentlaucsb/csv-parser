@@ -62,7 +62,15 @@ test('differential dynamic typing and header semantics', () => {
         const options = { header, dynamicTyping, delimiter: ',', newline: '\r\n' };
         const reference = Papa.parse(input, options);
         assert.deepEqual(reference.errors, []);
-        assert.deepEqual(csv.parse(input, { header, dynamicTyping: dynamicTyping ? 'papaparse' : false }), reference.data);
+        const actual = csv.parse(input, { header, dynamicTyping: dynamicTyping ? 'papaparse' : false });
+        // Older Node assertions consider two Invalid Dates unequal. Keep
+        // checking both the Date type and its time value on every runtime.
+        for (const rows of [actual, reference.data]) for (const row of rows) {
+            for (const key of Object.keys(row)) {
+                if (row[key] instanceof Date) row[key] = { milliseconds: row[key].getTime() };
+            }
+        }
+        assert.deepEqual(actual, reference.data);
     }
 });
 
@@ -221,6 +229,22 @@ test('batch boundaries, dense tags and Unicode across 500k rows and memory growt
     const large = 'a'.repeat(2 ** 20) + '😀"';
     assert.deepEqual(csv.parse(csv.unparse([[large]])), [[large]]);
     assert.equal(await blob.text(), 'original,😀');
+});
+
+test('failed WASM input allocations release the instance for the next call', async t => {
+    // Simulate a tight memory budget without exhausting the test runner.
+    const limited = await createCSV();
+    const large = 'x'.repeat(2 ** 21);
+    const growth = t.mock.method(WebAssembly.Memory.prototype, 'grow', () => {
+        throw new RangeError('memory limit');
+    });
+    assert.throws(() => limited.parse(large), RangeError);
+    assert.throws(() => limited.unparse([[large]]), RangeError);
+    await assert.rejects(limited.parse(new Blob([large.repeat(3)]), { workers: 1 }), RangeError);
+    assert.ok(growth.mock.callCount() > 0);
+    growth.mock.restore();
+    assert.deepEqual(limited.parse(limited.unparse([['ready']])), [['ready']]);
+    assert.equal(limited.parse(large)[0][0], large);
 });
 
 test('write lifetime, reentrancy, close, abort and recovery', async () => {

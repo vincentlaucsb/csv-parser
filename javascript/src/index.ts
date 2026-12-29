@@ -230,6 +230,7 @@ function serialize(wasm: Module, rows: Rows, config: WriteOptions = {}) {
             if (record ? !isRecord(row) || Object.keys(row).length !== keys.length : !Array.isArray(row))
                 throw new TypeError('Expected consistent arrays or records');
             const width = widths[i] = record ? keys.length : row.length;
+            if (!width) throw new TypeError('Expected at least one field per CSV row');
             for (let j = 0; j < width; ++j) {
                 if (record && !Object.hasOwn(row, keys[j])) throw new TypeError('Inconsistent record keys');
                 const s = stringify(record ? row[keys[j]] : row[j]);
