@@ -919,7 +919,7 @@ TEST_CASE("DataFrame column string_view conversion borrows live storage",
     CSVError error;
     CSVFormat format;
     format.variable_columns(VariableColumnPolicy::KEEP);
-    auto reader = try_parse("drop,id,name\nx,1,Ada\ny,2,Grace\nz,3,Linus\n", format, error);
+    auto reader = try_parse("drop,id,name\nx,1,Ada\ny,2,Grace\nz,3,Linus\n", error, format);
     REQUIRE(reader);
     auto frame = DataFrame<>::try_create(*reader, error);
     REQUIRE(frame);
@@ -973,7 +973,7 @@ TEST_CASE("DataFrame column string_view conversion borrows live storage",
 #endif
 
     // Verify checked errors and partial results on a short KEEP row.
-    auto short_reader = try_parse("id,name\n1,Ada\n2\n", format, error);
+    auto short_reader = try_parse("id,name\n1,Ada\n2\n", error, format);
     REQUIRE(short_reader);
     auto short_frame = DataFrame<>::try_create(*short_reader, error);
     REQUIRE(short_frame);
