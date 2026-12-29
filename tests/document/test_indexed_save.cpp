@@ -63,10 +63,11 @@ TEST_CASE("Appending the first data row respects the original header terminator"
     CHECK(saved_bytes(saved) == "id,name" + (ending.empty() ? "\n" : ending) + "1,sample" + ending);
 }
 
-TEST_CASE("Moving an EOF record with an unclosed quote preserves the following records") {
+TEST_CASE("Moving the EOF row preserves balanced quotes and repairs an open quote") {
     FileGuard input("tests/data/indexed-unclosed-eof.csv");
     FileGuard saved("tests/data/indexed-unclosed-reordered.csv");
-    write_fixture(input, "first,1\nsecond,2\nthird,\"last");
+    const auto tail = GENERATE(as<std::string>{}, "third,last", "\"third\",\"last\"", "third,\"last");
+    write_fixture(input, "first,1\nsecond,2\n" + tail);
     csv::CSVFormat format;
     csv::CSVError error;
     REQUIRE(format.no_header().try_delimiter(',', error));
@@ -74,11 +75,18 @@ TEST_CASE("Moving an EOF record with an unclosed quote preserves the following r
     REQUIRE(file);
     REQUIRE(file->try_advance(4, error) == 3);
     REQUIRE_FALSE(error);
-    REQUIRE(file->try_move_row(2, 0, error));
+    // Moving the first row leaves the EOF row at the end of a clean run.
+    // Moving the last row instead isolates it at the start of the file.
+    const bool move_first = GENERATE(false, true);
+    REQUIRE(file->try_move_row(move_first ? 0 : 2, move_first ? 2 : 0, error));
     const auto rebased = file->try_write_and_open(saved.filename, error);
     REQUIRE(rebased);
     REQUIRE_FALSE(error);
-    const Values expected{{"third", "last"}, {"first", "1"}, {"second", "2"}};
+    const auto encoded = tail == "third,\"last" ? "third,last" : tail;
+    CHECK(saved_bytes(saved) == (move_first ? "second,2\n" + encoded + "\nfirst,1" :
+        encoded + "\nfirst,1\nsecond,2"));
+    const auto expected = move_first ? Values{{"second", "2"}, {"third", "last"}, {"first", "1"}} :
+        Values{{"third", "last"}, {"first", "1"}, {"second", "2"}};
     CHECK(values(rebased->try_read_rows(0, expected.size(), error)) == expected);
     REQUIRE_FALSE(error);
 
@@ -89,7 +97,7 @@ TEST_CASE("Moving an EOF record with an unclosed quote preserves the following r
 TEST_CASE("A BOM-like field moved to byte zero survives saving and reopening") {
     FileGuard input("tests/data/indexed-bom-field.csv");
     FileGuard saved("tests/data/indexed-bom-moved.csv");
-    const std::string value = "\xEF\xBB\xBFsecond";
+    const auto value = GENERATE(as<std::string>{}, "\xEF\xBB\xBFsecond", "\xFF\xFEsecond", "\xFE\xFFsecond");
     write_fixture(input, "first\n" + value + "\n");
     csv::CSVFormat format;
     format.no_header().delimiter(',');
@@ -97,12 +105,14 @@ TEST_CASE("A BOM-like field moved to byte zero survives saving and reopening") {
     file.advance(3);
     file.move_row(1, 0);
     const auto rebased = file.write_and_open(saved.filename);
+    CHECK(saved_bytes(saved) == "\"" + value + "\"\nfirst\n");
     CHECK(rebased->read_cell(0, 0) == value);
     csv::IndexedCSV reopened(saved.filename, format);
     reopened.advance(3);
     REQUIRE_FALSE(reopened.has_bom());
     CHECK(reopened.read_cell(0, 0) == value);
     CHECK(reopened.read_cell(1, 0) == "first");
+    check_saved_rows(saved, format, {{value}, {"first"}});
 }
 
 TEST_CASE("Reverting an indexed edit restores a clean raw record") {
@@ -424,6 +434,10 @@ TEST_CASE("An interrupted source copy cannot publish a partial index") {
     bool move_last = false;
     SECTION("Reading the last byte of a header-only file") { original = "id,note"; }
     SECTION("Copying the header") { truncated = "id,"; }
+    SECTION("Reading the first data byte after a lone CR header terminator") {
+        original = "id,note\r1,one\r2,two";
+        truncated = "id,note\r";
+    }
     SECTION("Copying a clean run") { truncated = "id,note\n1,one\n"; }
     SECTION("Checking for a BOM when a later row becomes the first") {
         format.no_header();
@@ -494,28 +508,46 @@ TEST_CASE("Indexed saves keep custom dialect and record boundaries through rebas
     check_saved_rows(resaved, format, edited);
 }
 
-TEST_CASE("Save progress includes a sparse edit between clean runs") {
+TEST_CASE("Save progress reports only completed portions of clean runs and sparse edits") {
     FileGuard input("tests/data/indexed-progress-sparse.csv");
     FileGuard saved("tests/data/indexed-progress-sparse-out.csv");
     std::string bytes = "id,note\n";
-    for (size_t i = 0; i < 4098; ++i) bytes += std::to_string(i) + ",original\n";
+    const size_t count = 8193;
+    for (size_t i = 0; i < count; ++i) bytes += std::to_string(i) + ",original\n";
     write_fixture(input, bytes);
     csv::CSVError error;
     auto file = csv::IndexedCSV::try_open(input.filename, error);
     REQUIRE(file);
-    REQUIRE(file->try_advance(4098, error) == 4098);
-    REQUIRE(file->try_set_cell(4096, 1, "edited", error));
+    REQUIRE(file->try_advance(count + 1, error) == count);
+    REQUIRE(file->complete());
     std::vector<size_t> positions;
-    auto saved_file = file->try_write_and_open(saved.filename, error,
-        [&](csv::SaveStage stage, size_t done, size_t) {
-            if (stage == csv::SaveStage::Writing) positions.push_back(done);
-        });
+    const auto observe = [&](csv::SaveStage stage, size_t done, size_t total) {
+        REQUIRE(stage == csv::SaveStage::Writing);
+        CHECK(total == count);
+        positions.push_back(done);
+    };
+    const auto boundary = bytes.find("4096,original");
+    SECTION("A clean copy stops after the first progress interval and can retry") {
+        FileGuard partial("tests/data/indexed-progress-partial.csv");
+        const auto prefix = bytes.substr(0, boundary);
+        write_fixture(input, prefix);
+        CHECK_FALSE(file->try_write_and_open(partial.filename, error, observe));
+        CHECK(error.code == csv::CSVErrorCode::ReadFailed);
+        CHECK(positions == std::vector<size_t>{0, 4096});
+        CHECK(saved_bytes(partial) == prefix);
+        positions.clear();
+        write_fixture(input, bytes);
+    }
+    SECTION("A sparse edit separates clean runs") {
+        REQUIRE(file->try_set_cell(4096, 1, "edited", error));
+        bytes.replace(boundary, sizeof("4096,original") - 1, "4096,edited");
+    }
+    auto saved_file = file->try_write_and_open(saved.filename, error, observe);
     REQUIRE(saved_file);
     REQUIRE(positions.size() >= 3);
     CHECK(positions.front() == 0);
-    CHECK(positions.back() == 4098);
+    CHECK(positions.back() == count);
     CHECK(std::is_sorted(positions.begin(), positions.end()));
-    bytes.replace(bytes.find("4096,original"), sizeof("4096,original") - 1, "4096,edited");
     CHECK(saved_bytes(saved) == bytes);
     CHECK(saved_file->try_read_cell(4097, 0, error) == "4097");
     CHECK_FALSE(error);

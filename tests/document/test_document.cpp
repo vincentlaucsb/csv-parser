@@ -338,6 +338,26 @@ TEST_CASE("Indexed column edits honor the original header boundary") {
     }
 }
 
+TEST_CASE("Projecting the last record distinguishes a missing field from an empty one") {
+    FileGuard input("tests/data/document-final-field.csv");
+    FileGuard output("tests/data/document-final-field-out.csv");
+    const bool present = GENERATE(false, true);
+    write_fixture(input, present ? "id,note\n1,keep\n2," : "id,note\n1,keep\n2");
+    csv::CSVError error;
+    csv::CSVFormat format;
+    format.header_row(0).variable_columns(csv::VariableColumnPolicy::KEEP);
+    auto doc = csv::Document::try_create(input.filename, error, format);
+    REQUIRE(doc);
+    REQUIRE(doc->try_erase_column(0, error));
+    auto saved = doc->try_write_and_open(output.filename, error);
+    REQUIRE(saved);
+    CHECK(saved_bytes(output) == (present ? "note\nkeep\n\"\"" : "note\nkeep\n\n"));
+    const Values expected{{"keep"}, present ? Fields{""} : Fields{}};
+    CHECK(values(saved->try_read_rows(0, 2, error)) == expected);
+    CHECK_FALSE(error);
+    check_saved_rows(output, format, expected);
+}
+
 TEST_CASE("Document export preserves sparse edits and pads short rows across pages") {
     FileGuard input("tests/data/document-export-pages.csv");
     std::string bytes = "id,label\n";
