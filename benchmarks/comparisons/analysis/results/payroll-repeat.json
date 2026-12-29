@@ -1,0 +1,957 @@
+{
+  "rows": 246497,
+  "columns": [
+    "Year",
+    "Entity Type",
+    "Entity Group",
+    "Entity Name",
+    "Department / Subdivision",
+    "Position",
+    "Elected Official",
+    "Judicial",
+    "Other Positions",
+    "Min Classification Salary",
+    "Max Classification Salary",
+    "Reported Base Wage",
+    "Regular Pay",
+    "Overtime Pay",
+    "Lump-Sum Pay",
+    "Other Pay",
+    "Total Wages",
+    "Defined Benefit Plan Contribution",
+    "Employees Retirement Cost Covered",
+    "Deferred Compensation Plan",
+    "Health Dental Vision",
+    "Total Retirement and Health Cost",
+    "Pension Formula",
+    "Entity URL",
+    "Entity Population",
+    "Last Updated",
+    "Entity County",
+    "Special District Activities"
+  ],
+  "stats": [
+    [
+      0,
+      4,
+      985988
+    ],
+    [
+      0,
+      16,
+      3943952
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      0,
+      66,
+      8500663
+    ],
+    [
+      123619,
+      31,
+      2599724
+    ],
+    [
+      0,
+      122,
+      9247740
+    ],
+    [
+      0,
+      5,
+      1232234
+    ],
+    [
+      0,
+      5,
+      1230564
+    ],
+    [
+      246209,
+      106,
+      8928
+    ],
+    [
+      0,
+      9,
+      1275666
+    ],
+    [
+      0,
+      10,
+      1305198
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      0,
+      9,
+      1858304
+    ],
+    [
+      0,
+      9,
+      893616
+    ],
+    [
+      0,
+      9,
+      361651
+    ],
+    [
+      0,
+      9,
+      935760
+    ],
+    [
+      0,
+      9,
+      1928021
+    ],
+    [
+      0,
+      9,
+      1736958
+    ],
+    [
+      0,
+      6,
+      246541
+    ],
+    [
+      0,
+      1,
+      246497
+    ],
+    [
+      0,
+      9,
+      1652847
+    ],
+    [
+      0,
+      9,
+      1778643
+    ],
+    [
+      8908,
+      58,
+      2754513
+    ],
+    [
+      0,
+      22,
+      5422934
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      0,
+      10,
+      2464970
+    ],
+    [
+      246497,
+      0,
+      0
+    ],
+    [
+      246497,
+      0,
+      0
+    ]
+  ],
+  "max_record_bytes": 341,
+  "distinct_keys": [
+    149,
+    4759
+  ],
+  "sha256": "ab6478bf02dc8f0a1e131d400c12c699d092145c1445df1c081ec4821ac543ba",
+  "dataset": "payroll",
+  "input_bytes": 73564712,
+  "samples": [
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp1",
+      "seconds": 0.1013783,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "arrow4",
+      "seconds": 0.079778,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "callback12",
+      "seconds": 0.0409468,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "rust",
+      "seconds": 0.1126463,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp4",
+      "seconds": 0.0610436,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "arrow12",
+      "seconds": 0.0830047,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "callback1",
+      "seconds": 0.0812141,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 0.4843948,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "cpp12",
+      "seconds": 0.0454299,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "arrow1",
+      "seconds": 0.1498942,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "callback4",
+      "seconds": 0.0421981,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 0,
+      "engine": "zsv",
+      "seconds": 0.1127808,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp1",
+      "seconds": 0.1016355,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "arrow4",
+      "seconds": 0.0760824,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "callback12",
+      "seconds": 0.0414068,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "rust",
+      "seconds": 0.1096311,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp4",
+      "seconds": 0.060324,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "arrow12",
+      "seconds": 0.0804916,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "callback1",
+      "seconds": 0.078297,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 0.5027556,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "cpp12",
+      "seconds": 0.0483562,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "arrow1",
+      "seconds": 0.1647183,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "callback4",
+      "seconds": 0.0457346,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 1,
+      "engine": "zsv",
+      "seconds": 0.1162098,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "zsv",
+      "seconds": 0.1150338,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "callback4",
+      "seconds": 0.0442483,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "arrow1",
+      "seconds": 0.1775338,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp12",
+      "seconds": 0.0479198,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "glaze",
+      "seconds": 0.5435832,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "callback1",
+      "seconds": 0.0769653,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "arrow12",
+      "seconds": 0.0852224,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp4",
+      "seconds": 0.0640983,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "rust",
+      "seconds": 0.1157875,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "callback12",
+      "seconds": 0.0442483,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "arrow4",
+      "seconds": 0.0830574,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 2,
+      "engine": "cpp1",
+      "seconds": 0.1057171,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "callback1",
+      "seconds": 0.084165,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 0.5204881,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp12",
+      "seconds": 0.0510403,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "arrow1",
+      "seconds": 0.1648101,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "callback4",
+      "seconds": 0.0471563,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "zsv",
+      "seconds": 0.1181199,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp1",
+      "seconds": 0.1097727,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "arrow4",
+      "seconds": 0.1089228,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "callback12",
+      "seconds": 0.0497233,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "rust",
+      "seconds": 0.1223619,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "cpp4",
+      "seconds": 0.0714534,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 3,
+      "engine": "arrow12",
+      "seconds": 0.0894949,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "arrow12",
+      "seconds": 0.088579,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.0651729,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "rust",
+      "seconds": 0.1254865,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "callback12",
+      "seconds": 0.0434763,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "arrow4",
+      "seconds": 0.0760284,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp1",
+      "seconds": 0.1056805,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "zsv",
+      "seconds": 0.1146838,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "callback4",
+      "seconds": 0.0419979,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "arrow1",
+      "seconds": 0.1600958,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "cpp12",
+      "seconds": 0.0451986,
+      "chunks": 15
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 0.4996086,
+      "chunks": 0
+    },
+    {
+      "task": "profile",
+      "round": 4,
+      "engine": "callback1",
+      "seconds": 0.0770529,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "cpp1",
+      "seconds": 0.150853,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "arrow4",
+      "seconds": 0.0982894,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "rust",
+      "seconds": 0.1266517,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "cpp4",
+      "seconds": 0.0765057,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "arrow12",
+      "seconds": 0.0961157,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "glaze",
+      "seconds": 0.5079308,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "cpp12",
+      "seconds": 0.0662659,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "arrow1",
+      "seconds": 0.1205022,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "zsv",
+      "seconds": 0.13145,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 0,
+      "engine": "strasser",
+      "seconds": 0.1539336,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "cpp1",
+      "seconds": 0.1494032,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "arrow4",
+      "seconds": 0.0946038,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "rust",
+      "seconds": 0.138988,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "cpp4",
+      "seconds": 0.0691013,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "arrow12",
+      "seconds": 0.0927858,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "glaze",
+      "seconds": 0.515726,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "cpp12",
+      "seconds": 0.0664121,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "arrow1",
+      "seconds": 0.1200181,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "zsv",
+      "seconds": 0.1305438,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 1,
+      "engine": "strasser",
+      "seconds": 0.1502167,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "strasser",
+      "seconds": 0.1472076,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "zsv",
+      "seconds": 0.1415197,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "arrow1",
+      "seconds": 0.1236934,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "cpp12",
+      "seconds": 0.0668596,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "glaze",
+      "seconds": 0.5002441,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "arrow12",
+      "seconds": 0.0922485,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "cpp4",
+      "seconds": 0.0764591,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "rust",
+      "seconds": 0.1327842,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "arrow4",
+      "seconds": 0.0939831,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 2,
+      "engine": "cpp1",
+      "seconds": 0.1565687,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "glaze",
+      "seconds": 0.5066488,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "cpp12",
+      "seconds": 0.0686516,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "arrow1",
+      "seconds": 0.1179968,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "zsv",
+      "seconds": 0.1338746,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "strasser",
+      "seconds": 0.1548257,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "cpp1",
+      "seconds": 0.1586752,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "arrow4",
+      "seconds": 0.0913965,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "rust",
+      "seconds": 0.1462636,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "cpp4",
+      "seconds": 0.0699584,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 3,
+      "engine": "arrow12",
+      "seconds": 0.096123,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "arrow12",
+      "seconds": 0.097947,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "cpp4",
+      "seconds": 0.0802255,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "rust",
+      "seconds": 0.1348314,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "arrow4",
+      "seconds": 0.0925759,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "cpp1",
+      "seconds": 0.1607749,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "strasser",
+      "seconds": 0.1511967,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "zsv",
+      "seconds": 0.1277506,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "arrow1",
+      "seconds": 0.1199614,
+      "chunks": 0
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "cpp12",
+      "seconds": 0.0645198,
+      "chunks": 15
+    },
+    {
+      "task": "payroll",
+      "round": 4,
+      "engine": "glaze",
+      "seconds": 0.5269545,
+      "chunks": 0
+    }
+  ],
+  "profile_sha256": "92b318c38bd9e900424b9fe14164f81584bb1dedbce3ae6ef4d0cb407e44648d",
+  "payroll_sha256": "602c0dab9fae802469615352dfa5b87ca7266dd0ef7214aff772fc5a1ab89d79"
+}

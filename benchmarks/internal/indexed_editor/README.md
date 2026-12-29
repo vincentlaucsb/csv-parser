@@ -47,7 +47,7 @@ fails the run before the runner records a result.
 
 ## Measurements
 
-The native measurements use csv-parser `583764ad` on a Core i5-12400,
+The native measurements use csv-parser `7f7fb2ff` on a Core i5-12400,
 Windows 11 x64 (build 26300), MSVC 19.51, C++20 Release with `/O2 /arch:AVX2`,
 one parser worker and explicit CSV settings. Inputs and outputs shared a drive.
 The runner reads each file to compute its SHA-256 before starting. OS caches
@@ -56,19 +56,18 @@ implementation. No baseline or speedup is implied.
 
 | Input | Data rows | First 500 (ms) | Full index (ms) | Edit last cell (ms) | Sparse save (s) | Insert column (ms) | Insert row (ms) | Projected save (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Quoted | 500,000 | 26.98 | 167.3 | 0.2694 | 0.060 | 0.0280 | 0.0199 | 1.683 |
-| Multiline | 5,000,000 | 39.59 | 1581.6 | 0.2497 | 2.898 | 0.0176 | 0.0094 | 15.818 |
-| Vehicles¹ | 426,880 | 7.33 | 1650.5 | 0.2188 | 30.051 | 0.0514 | 0.0070 | 34.645 |
+| Quoted | 500,000 | 9.20 | 73.4 | 0.1331 | 0.026 | 0.0133 | 0.0039 | 0.416 |
+| Multiline | 5,000,000 | 10.01 | 675.0 | 0.0798 | 0.311 | 0.0090 | 0.0026 | 4.042 |
+| Vehicles¹ | 426,880 | 4.10 | 897.7 | 0.0647 | 0.920 | 0.0105 | 0.0030 | 16.209 |
 
 Quoted (42.5 MB) and multiline (445.4 MB) show per-operation medians from
 three measured runs each after one warm-up. See the [individual samples
 and fixture hashes](results/document.json). The five-million-row projected
-save ranged from 11.5 to 53.9 seconds. Treat the timings as observations,
+save ranged from 4.0 to 4.1 seconds. Treat the timings as observations,
 especially for I/O, and repeat locally before setting any performance target.
 
 ¹ The [1.45 GB Craigslist input](../../comparisons/vehicle_ids/README.md)
-had [one verified run](results/vehicles.json) without a warm-up while
-other build and test work was active.
+had [one verified run](results/vehicles.json) without a warm-up.
 
 All exports passed verification. The small insertion times assume an
 already completed index. Calling `insert_column()` on a partially indexed
