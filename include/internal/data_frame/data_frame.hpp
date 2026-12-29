@@ -28,12 +28,127 @@
 #include "row_overlay.hpp"
 
 namespace csv {
-    template<typename KeyType = std::string>
-    class DataFrame {
+    namespace internals {
+        /** Shared positional operations. The storage provider supplies checked
+         *  operations and chooses the lifetime of its row and cell handles.
+         */
+        template<typename Frame, typename KeyType, typename Row>
+        class FrameAccess {
+            Frame& frame() { return static_cast<Frame&>(*this); }
+            const Frame& frame() const { return static_cast<const Frame&>(*this); }
+
+        public:
+            /** Insert a new row at the specified index. Structural mutation invalidates outstanding row and cell proxies. */
+#if CSV_EXCEPTIONS_ENABLED
+            void insert_row(size_t index, const std::vector<std::string>& row) {
+                internals::checked_dataframe([&](CSVError& error) { return frame().try_insert_row(index, row, error); });
+            }
+
+            /** Insert a new column with empty values.
+             *  Invalidates outstanding proxies.
+             */
+            void insert_column(size_t index, const std::string& name) {
+                frame().insert_column(index, name, std::string());
+            }
+
+            /** Insert a new column with a default value.
+             *  Invalidates outstanding proxies.
+             *  Established row keys remain unchanged even when key-column values have been edited.
+             */
+            void insert_column(size_t index, const std::string& name, const std::string& default_value) {
+                internals::checked_dataframe([&](CSVError& error) {
+                    return frame().try_insert_column(index, name, default_value, error);
+                });
+            }
+
+            /** Append a new column with empty values. */
+            void append_column(const std::string& name) {
+                frame().append_column(name, std::string());
+            }
+
+            /** Append a new column with a default value. */
+            void append_column(const std::string& name, const std::string& default_value) {
+                internals::checked_dataframe([&](CSVError& error) {
+                    return frame().try_append_column(name, default_value, error);
+                });
+            }
+
+            /**
+             * Access a row by position with bounds checking.
+             *
+             * @note Disabled when KeyType is an integral type to prevent ambiguity with
+             *       operator[](const KeyType&). Use at(size_t) for positional access
+             *       on integer-keyed DataFrames.
+             *
+             * @throws std::out_of_range if index is out of bounds
+             */
+            template<typename K = KeyType,
+                csv::enable_if_t<!std::is_integral<K>::value, int> = 0>
+            Row operator[](size_t i) {
+                static_assert(std::is_same<K, KeyType>::value,
+                    "Do not explicitly instantiate this template. Use at(size_t) for positional access.");
+                return frame().at(i);
+            }
+
+            /** Access a row by position with bounds checking (const version).
+             *  Disabled when KeyType is an integral type — use at(size_t) instead. */
+            template<typename K = KeyType,
+                csv::enable_if_t<!std::is_integral<K>::value, int> = 0>
+            Row operator[](size_t i) const {
+                static_assert(std::is_same<K, KeyType>::value,
+                    "Do not explicitly instantiate this template. Use at(size_t) for positional access.");
+                return frame().at(i);
+            }
+
+            CSV_CONST_OVERLOAD(
+            /** Access a row by position with bounds checking.
+                @throws std::out_of_range if the index is out of bounds
+            */
+            Row at(size_t i), {
+                return internals::checked_dataframe([&](CSVError& error) { return frame().try_at(i, error); });
+            })
+#endif
+        };
+    }
+
+    /** An unkeyed frame over a checked storage provider. The provider exposes
+     *  row_type, try_at(), try_n_rows(), try_empty(), n_cols(), columns(),
+     *  try_insert_row(), try_insert_column() and try_append_column(). It can
+     *  also expose specialized operations such as incremental loading. A
+     *  provider owns its proxies' lifetime policy. No runtime dispatch is
+     *  required.
+     */
+    template<typename KeyType = std::string, typename Storage>
+    class DataFrame : public Storage,
+                      public internals::FrameAccess<DataFrame<KeyType, Storage>, KeyType, typename Storage::row_type> {
+    public:
+        using Storage::Storage;
+        explicit DataFrame(Storage&& storage) : Storage(std::move(storage)) {}
+
+#if CSV_EXCEPTIONS_ENABLED
+        /** Exact count. A lazy source may need to finish a fallible scan. */
+        size_t n_rows() const {
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_n_rows(error); });
+        }
+        size_t size() const { return this->n_rows(); }
+        bool empty() const {
+            return internals::checked_dataframe([&](CSVError& error) { return this->try_empty(error); });
+        }
+#endif
+    };
+
+    // The resident specialization retains its native iterators, keyed operations
+    // and direct row borrows without adding ownership to in-memory proxies.
+    template<typename KeyType>
+    class DataFrame<KeyType, internals::data_frame::DataFrameStorage>
+        : public internals::FrameAccess<DataFrame<KeyType>, KeyType, DataFrameRow<KeyType>> {
     public:
         friend class DataFrameRow<KeyType>;
         friend class DataFrameColumn<KeyType>;
         using row_type = DataFrameRow<KeyType>;
+#if CSV_EXCEPTIONS_ENABLED
+        using internals::FrameAccess<DataFrame<KeyType>, KeyType, row_type>::operator[];
+#endif
         using column_type = DataFrameColumn<KeyType>;
 
         struct mutable_row_accessor {
@@ -240,7 +355,9 @@ namespace csv {
         }
 
         /** Get the number of rows in the DataFrame. Alias for size(). */
-        size_t n_rows() const noexcept { return storage_.rows().size(); }
+        size_t n_rows() const noexcept { return this->size(); }
+        size_t try_n_rows(CSVError& error) const noexcept { error.clear(); return n_rows(); }
+        bool try_empty(CSVError& error) const noexcept { error.clear(); return empty(); }
         
         /** Get the number of visible columns in the DataFrame. */
         size_t n_cols() const noexcept { return storage_.n_cols(); }
@@ -258,39 +375,7 @@ namespace csv {
         /** Get the column names in order. */
         const std::vector<std::string>& columns() const noexcept { return this->storage_.names()->get_col_names(); }
 
-        /** Insert a new row at the specified index. Structural mutation invalidates outstanding row and cell proxies. */
 #if CSV_EXCEPTIONS_ENABLED
-        void insert_row(size_t index, const std::vector<std::string>& row) {
-            internals::checked_dataframe([&](CSVError& error) { return this->try_insert_row(index, row, error); });
-        }
-
-        /** Insert a new column with empty values.
-         *  Materializes visible rows into fresh row storage and invalidates outstanding proxies.
-         */
-        void insert_column(size_t index, const std::string& name) {
-            this->insert_column(index, name, std::string());
-        }
-
-        /** Insert a new column with a default value.
-         *  Materializes visible rows into fresh row storage and invalidates outstanding proxies.
-         *  Established row keys remain unchanged even when key-column values have been edited.
-         */
-        void insert_column(size_t index, const std::string& name, const std::string& default_value) {
-            internals::checked_dataframe([&](CSVError& error) {
-                return this->try_insert_column(index, name, default_value, error);
-            });
-        }
-
-        /** Append a new column with empty values. */
-        void append_column(const std::string& name) {
-            this->insert_column(this->n_cols(), name);
-        }
-
-        /** Append a new column with a default value. */
-        void append_column(const std::string& name, const std::string& default_value) {
-            this->insert_column(this->n_cols(), name, default_value);
-        }
-
         /** Build an unkeyed DataFrame containing rows whose corresponding mask entry is true.
          *
          *  CSVRow copies share the underlying parsed row storage, so this is intended for
@@ -375,41 +460,6 @@ namespace csv {
             return internals::checked_dataframe([&](CSVError& error) {
                 return this->try_column_view(name, error);
             });
-        })
-
-        /**
-         * Access a row by position with bounds checking.
-         *
-         * @note Disabled when KeyType is an integral type to prevent ambiguity with
-         *       operator[](const KeyType&). Use at(size_t) for positional access
-         *       on integer-keyed DataFrames.
-         *
-         * @throws std::out_of_range if index is out of bounds
-         */
-        template<typename K = KeyType,
-            csv::enable_if_t<!std::is_integral<K>::value, int> = 0>
-        DataFrameRow<KeyType> operator[](size_t i) {
-            static_assert(std::is_same<K, KeyType>::value,
-                "Do not explicitly instantiate this template. Use at(size_t) for positional access.");
-            return this->at(i);
-        }
-
-        /** Access a row by position with bounds checking (const version).
-         *  Disabled when KeyType is an integral type — use at(size_t) instead. */
-        template<typename K = KeyType,
-            csv::enable_if_t<!std::is_integral<K>::value, int> = 0>
-        DataFrameRow<KeyType> operator[](size_t i) const {
-            static_assert(std::is_same<K, KeyType>::value,
-                "Do not explicitly instantiate this template. Use at(size_t) for positional access.");
-            return this->at(i);
-        }
-
-        CSV_CONST_OVERLOAD(
-        /** Access a row by position with bounds checking.
-            @throws std::out_of_range if the index is out of bounds
-        */
-        DataFrameRow<KeyType> at(size_t i), {
-            return internals::checked_dataframe([&](CSVError& error) { return this->try_at(i, error); });
         })
 
         CSV_CONST_OVERLOAD(
@@ -997,6 +1047,23 @@ namespace csv {
             return this->is_keyed_ ? &keys_[row_index] : nullptr;
         }
     };
+
+#ifdef CSV_HAS_CXX17
+    // Constructors of a partial specialization do not generate deduction
+    // guides. Keep unqualified construction resident, including the
+    // single-argument case that would otherwise deduce a storage provider.
+    template<typename... Args> DataFrame(Args&&...) -> DataFrame<>;
+    template<typename T> DataFrame(T&&) -> DataFrame<>;
+    // Braced arguments need concrete parameter types.
+    DataFrame(std::vector<CSVRow>) -> DataFrame<>;
+#if CSV_EXCEPTIONS_ENABLED
+    DataFrame(csv::string_view, CSVFormat = {}) -> DataFrame<>;
+    DataFrame(csv::string_view, const DataFrameOptions&, CSVFormat = {}) -> DataFrame<>;
+    DataFrame(CSVReader&) -> DataFrame<>;
+    DataFrame(CSVReader&, const DataFrameOptions&) -> DataFrame<>;
+    DataFrame(CSVReader&, const std::string&, DataFrameOptions::DuplicateKeyPolicy = {}, bool = true) -> DataFrame<>;
+#endif
+#endif
 
 #if defined(CSV_HAS_CXX20) && CSV_EXCEPTIONS_ENABLED
     static_assert(

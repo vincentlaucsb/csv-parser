@@ -86,7 +86,7 @@ TEST_CASE("Dense string reads preserve arbitrary bytes and quote runs", "[bound_
 
 TEST_CASE("Dense quoted fields require complete lookahead", "[bound_reads][dense]") {
     const auto flags = internals::make_parse_flags(',', '"');
-    const internals::SentinelVecs sentinels;
+    const internals::simd::SentinelVecs sentinels;
     const std::string input = "\"left\"\"\"\"right\",";
     for (size_t n = 1; n <= input.size(); ++n) {
         internals::BoundStringScan scan{sentinels, flags, csv::string_view(input.data(), n), {}};
@@ -99,7 +99,7 @@ TEST_CASE("Dense quoted fields require complete lookahead", "[bound_reads][dense
 
 TEST_CASE("Quote compaction writes exactly the decoded span", "[bound_reads][dense]") {
     const auto flags = internals::make_parse_flags(',', '"');
-    const internals::SentinelVecs sentinels;
+    const internals::simd::SentinelVecs sentinels;
     for (size_t n = 0; n <= 96; ++n) {
         // Cover short-string storage, both SIMD widths and the scalar
         // compactor with a run of pairs immediately before the close.

@@ -74,11 +74,13 @@ jobs:
           --output-file coverage.info \
           --ignore-errors mismatch,source,empty,unused,negative \
           --rc lcov_branch_coverage=1
-        awk '
-          /^SF:/ { editor = /\/extras\/csv_indexed\.cpp$/ }
-          editor && /^LH:[1-9]/ { print "Indexed editor lines hit: " substr($0, 4); covered = 1 }
-          END { if (!covered) { print "Missing executed lines for extras/csv_indexed.cpp"; exit 1 } }
-        ' coverage.info
+        for source in extras/document/*.cpp; do
+          awk -v source="$source" '
+            /^SF:/ { editor = substr($0, 4) == source || substr($0, length($0) - length(source)) == "/" source }
+            editor && /^LH:[1-9]/ { print source " lines hit: " substr($0, 4); covered = 1 }
+            END { if (!covered) { print "Missing executed lines for " source; exit 1 } }
+          ' coverage.info
+        done
         # GCC can count a lambda's body lines while its function counter stays zero.
         lcov --list coverage.info --ignore-errors empty,unused,inconsistent --rc lcov_branch_coverage=1
 

@@ -38,9 +38,7 @@ namespace csv {
                     source_start_ = source_start;
                     parse_flags_ = &parse_flags;
                     ws_flags_ = has_ws_trimming ? &ws_flags : nullptr;
-                    const char delimiter = infer_delimiter(parse_flags);
-                    const char quote = infer_quote_char(parse_flags, delimiter);
-                    scalars_ = scalar_dialect(delimiter, quote, has_ws_trimming);
+                    scalars_ = scalar_dialect(parse_flags.delimiter, parse_flags.quote, has_ws_trimming);
                     slot_ = 0;
                     started_ = false;
                 }
@@ -67,11 +65,11 @@ namespace csv {
                         if (!read) break;
                         const char* next = read(sink.record, start, end, nullptr);
                         if (!next) break;
-                        const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next + CHAR_OFFSET];
+                        const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next];
                         if (boundary < ParseFlags::DELIMITER) break;
                         ++slot_;
                         if (boundary != ParseFlags::DELIMITER || next + 1 == end ||
-                            (*parse_flags_)[next[1] + CHAR_OFFSET] != ParseFlags::NOT_SPECIAL)
+                            (*parse_flags_)[next[1]] != ParseFlags::NOT_SPECIAL)
                             return static_cast<size_t>(next - start);
                         ++column;
                         start = next + 1;
@@ -86,7 +84,7 @@ namespace csv {
                     auto field = bytes_.substr(row_start + start, length);
                     if (doubled) {
                         auto* out = decode_buffer(length);
-                        field = csv::string_view(out, compact_doubled_quotes(field, out, *parse_flags_));
+                        field = csv::string_view(out, simd::compact_doubled_quotes(field, out, *parse_flags_));
                     }
                     if (ws_flags_) field = get_trimmed(field, *ws_flags_);
                     sink_->field(sink_->context, slot_, field);

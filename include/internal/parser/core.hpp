@@ -11,62 +11,34 @@
 #include <utility>
 #include <vector>
 
-#include "../basic_csv_parser_simd.hpp"
 #include "../col_names.hpp"
 #include "../common.hpp"
 #include "../csv_exceptions.hpp"
 #include "../csv_format.hpp"
 #include "../csv_row.hpp"
 #include "../row_deque.hpp"
+#include "../simd/blocks.hpp"
+#include "../simd/quotes.hpp"
 
 namespace csv {
     namespace internals {
         constexpr size_t UNINITIALIZED_FIELD = static_cast<size_t>(-1);
 
-        /** Helper constexpr function to initialize an array with all the elements set to value. */
-        template<typename OutArray, typename T = typename OutArray::type>
-        CSV_CONST CONSTEXPR_17 OutArray arrayToDefault(T&& value)
-        {
-            OutArray a {};
-            for (auto& e : a)
-                 e = value;
-            return a;
-        }
-
-        /** Create a vector v where each index i corresponds to the
-         *  ASCII number for a character and, v[i + 128] labels it according to
-         *  the CSVReader::ParseFlags enum
-         */
         CSV_CONST CONSTEXPR_17 ParseFlagMap make_parse_flags(char delimiter) {
-            auto ret = arrayToDefault<ParseFlagMap>(ParseFlags::NOT_SPECIAL);
-            ret[delimiter + CHAR_OFFSET] = ParseFlags::DELIMITER;
-            ret['\r' + CHAR_OFFSET] = ParseFlags::CARRIAGE_RETURN;
-            ret['\n' + CHAR_OFFSET] = ParseFlags::NEWLINE;
-            return ret;
+            ParseFlagMap flags{};
+            flags.delimiter = flags.quote = delimiter;
+            for (auto& token : flags.by_byte) token = ParseFlags::NOT_SPECIAL;
+            flags.by_byte[static_cast<unsigned char>(delimiter)] = ParseFlags::DELIMITER;
+            flags.by_byte['\r'] = ParseFlags::CARRIAGE_RETURN;
+            flags.by_byte['\n'] = ParseFlags::NEWLINE;
+            return flags;
         }
 
-        /** Create a vector v where each index i corresponds to the
-         *  ASCII number for a character and, v[i + 128] labels it according to
-         *  the CSVReader::ParseFlags enum
-         */
         CSV_CONST CONSTEXPR_17 ParseFlagMap make_parse_flags(char delimiter, char quote_char) {
-            std::array<ParseFlags, 256> ret = make_parse_flags(delimiter);
-            ret[quote_char + CHAR_OFFSET] = ParseFlags::QUOTE;
-            return ret;
-        }
-
-        inline char infer_char_for_flag(
-            const ParseFlagMap& parse_flags,
-            ParseFlags target,
-            char fallback
-        ) noexcept {
-            for (size_t i = 0; i < parse_flags.size(); ++i) {
-                if (parse_flags[i] == target) {
-                    return static_cast<char>(static_cast<int>(i) - CHAR_OFFSET);
-                }
-            }
-
-            return fallback;
+            auto flags = make_parse_flags(delimiter);
+            flags.quote = quote_char;
+            flags.by_byte[static_cast<unsigned char>(quote_char)] = ParseFlags::QUOTE;
+            return flags;
         }
 
         // This list only enables a shortcut. Other delimiters and quotes
@@ -79,22 +51,9 @@ namespace csv {
                 (delimiter == ',' || delimiter == ';' || delimiter == '|' || delimiter == '\t');
         }
 
-        inline char infer_delimiter(const ParseFlagMap& parse_flags) noexcept {
-            return infer_char_for_flag(parse_flags, ParseFlags::DELIMITER, ',');
-        }
-
-        // fallback is returned when no QUOTE flag exists in parse_flags (e.g. no_quote mode).
-        // Pass the delimiter so SIMD stops there instead of on a byte that is NOT_SPECIAL.
-        inline char infer_quote_char(const ParseFlagMap& parse_flags, char fallback = '"') noexcept {
-            return infer_char_for_flag(parse_flags, ParseFlags::QUOTE, fallback);
-        }
-
-        /** Create a vector v where each index i corresponds to the
-         *  ASCII number for a character c and, v[i + 128] is true if
-         *  c is a whitespace character
-         */
+        /** Map each configured trim byte to its slot using CHAR_OFFSET. */
         CSV_CONST CONSTEXPR_17 WhitespaceMap make_ws_flags(const char* ws_chars, size_t n_chars) {
-            auto ret = arrayToDefault<WhitespaceMap>(false);
+            WhitespaceMap ret{};
             for (size_t j = 0; j < n_chars; j++) {
                 ret[ws_chars[j] + CHAR_OFFSET] = true;
             }
@@ -197,54 +156,6 @@ namespace csv {
             return next == ParseFlags::QUOTE ? QuoteAction::Doubled : QuoteAction::Literal;
         }
 
-        inline size_t compact_doubled_quotes(
-            csv::string_view field,
-            char* out,
-            const ParseFlagMap& parse_flags
-        ) noexcept {
-            size_t read = 0, used = 0;
-#if CSV_SIMD_ENABLED
-            const size_t n = field.size();
-            if (n >= 16 && parse_flags['"' + CHAR_OFFSET] == ParseFlags::QUOTE) {
-                const char* src = field.data();
-                do {
-                    const size_t base = read;
-                    const size_t width = (std::min)(n - base, size_t(64));
-                    const auto quotes = field_quote_mask(src + base, width);
-                    std::uint64_t pairs = quotes & (quotes >> 1);
-                    // Many tiny copies cost more than scalar decoding.
-                    if (n > 64 && (pairs & (pairs - 1))) break;
-                    while (pairs) {
-                        const auto low = static_cast<std::uint32_t>(pairs);
-                        const unsigned pos = low ? first_mask_bit(low)
-                            : 32 + first_mask_bit(static_cast<std::uint32_t>(pairs >> 32));
-                        const size_t bytes = base + pos + 1 - read;
-                        std::memcpy(out + used, src + read, bytes);
-                        used += bytes;
-                        read = base + pos + 2;
-                        // Never pair the second quote again in a longer run.
-                        pairs &= ~(std::uint64_t(3) << pos);
-                    }
-                    // Leave the last byte for the next block if it could
-                    // begin a pair. A pair ending there already consumed it.
-                    size_t end = base + width;
-                    if (end < n && read < end && src[end - 1] == '"') --end;
-                    if (read < end) std::memcpy(out + used, src + read, end - read);
-                    used += end - read;
-                    read = end;
-                } while (n - read >= 16);
-            }
-#endif
-            while (read < field.size()) {
-                const bool doubled_quote = parse_flags[field[read] + CHAR_OFFSET] == ParseFlags::QUOTE
-                    && read + 1 < field.size()
-                    && parse_flags[field[read + 1] + CHAR_OFFSET] == ParseFlags::QUOTE;
-                out[used++] = field[read];
-                read += doubled_quote ? 2 : 1;
-            }
-            return used;
-        }
-
         template<class Sink>
         inline void csv_push_row(Sink& sink, CSVRow&& row) {
             sink.push_back(std::move(row));
@@ -299,7 +210,7 @@ namespace csv {
                 char* out = arena_.prepare(column, value.size());
                 if (!out) return;
                 size_t n = value.size();
-                if (doubled) n = compact_doubled_quotes(value, out, *flags_);
+                if (doubled) n = simd::compact_doubled_quotes(value, out, *flags_);
                 else if (n <= 32 && arena_.room(out) >= 32
                     && static_cast<size_t>(input_.data() + input_.size() - value.data()) >= 32) {
                     // A fixed-size copy avoids a library call for short fields.
@@ -362,8 +273,7 @@ namespace csv {
             ) : parse_flags_(parse_flags),
                 ws_flags_(ws_flags),
                 output_policy_(std::move(output_policy)) {
-                const char delimiter = internals::infer_delimiter(parse_flags);
-                simd_sentinels_ = SentinelVecs(delimiter, internals::infer_quote_char(parse_flags, delimiter));
+                simd_sentinels_ = simd::SentinelVecs(parse_flags.delimiter, parse_flags.quote);
                 has_ws_trimming_ = std::any_of(ws_flags.begin(), ws_flags.end(), [](bool enabled) { return enabled; });
             }
 
@@ -381,7 +291,7 @@ namespace csv {
             }
 
             CONSTEXPR_17 ParseFlags parse_flag(const char ch) const noexcept {
-                return parse_flags_.data()[ch + CHAR_OFFSET];
+                return parse_flags_[ch];
             }
 
             CONSTEXPR_17 ParseFlags compound_parse_flag(const char ch) const noexcept {
@@ -398,10 +308,9 @@ namespace csv {
 
             const ParseFlagMap& parse_flags() const noexcept { return parse_flags_; }
 
-            const SentinelVecs* scalar_sentinels() const noexcept {
-                const char delimiter = simd_sentinels_.v_delim[0];
-                const char quote = simd_sentinels_.v_quote[0];
-                return scalar_dialect(delimiter, quote, has_ws_trimming_) ? &simd_sentinels_ : nullptr;
+            const simd::SentinelVecs* scalar_sentinels() const noexcept {
+                return scalar_dialect(parse_flags_.delimiter, parse_flags_.quote, has_ws_trimming_)
+                    ? &simd_sentinels_ : nullptr;
             }
 
             OutputPolicy& output_policy() noexcept { return this->output_policy_; }
@@ -511,20 +420,20 @@ namespace csv {
             }
 
         protected:
-            void set_parse_flags(const ParseFlagMap& parse_flags, char delimiter, char quote_char) {
+            void set_parse_flags(const ParseFlagMap& parse_flags) {
                 this->parse_flags_ = parse_flags;
-                this->simd_sentinels_ = SentinelVecs(delimiter, quote_char);
+                this->simd_sentinels_ = simd::SentinelVecs(parse_flags.delimiter, parse_flags.quote);
             }
 
             /** @name Current Parser State */
             ///@{
             ColNamesPtr col_names_ = nullptr;
 
-            /** Precomputed SIMD broadcast vectors for find_next_non_special. */
-            SentinelVecs simd_sentinels_;
-            StructuralMasks structural_masks_;
+            /** Precomputed SIMD broadcast vectors for simd::find_next_non_special. */
+            simd::SentinelVecs simd_sentinels_;
+            simd::StructuralMasks structural_masks_;
 
-            /** An array where the (i + 128)th slot gives the ParseFlags for ASCII character i. */
+            /** Resolved delimiter, quote sentinel and token for each input byte. */
             ParseFlagMap parse_flags_;
             ///@}
 
@@ -533,9 +442,7 @@ namespace csv {
             }
 
         private:
-            /** An array where the (i + 128)th slot determines whether ASCII character i should
-             *  be trimmed.
-             */
+            /** Trim membership uses the platform's signed or unsigned char offset. */
             WhitespaceMap ws_flags_;
 
             /** True when at least one whitespace trim character is configured.
@@ -565,71 +472,6 @@ namespace csv {
                 return ws_flags_.data()[ch + CHAR_OFFSET];
             }
 
-#if CSV_SIMD_ENABLED
-            // Only publish complete fields. At any exit data_pos_ is the
-            // first uncommitted field, even if it began in an earlier block.
-            void BoltOnSIMDParser() {
-                const char* data = bytes_.data();
-                const size_t size = bytes_.size();
-                size_t start = data_pos_;
-                BoltQuoteState state;
-                bool carried_escape = false;
-                constexpr size_t batch = 4;
-                BoltBlock blocks[batch];
-                for (size_t base = start; size - base >= 64;) {
-                    const size_t count = (std::min)(batch, (size - base) / 64);
-                    for (size_t i = 0; i < count; ++i)
-                        blocks[i] = BoltBlock::load(data + base + 64 * i, simd_sentinels_);
-                    for (size_t i = 0; i < count; ++i, base += 64) {
-                        std::uint64_t separators, doubled;
-                        if (!state.boundaries(blocks[i], separators, doubled)) {
-                            data_pos_ = start;
-                            return;
-                        }
-                        // A doubled quote in an unfinished field belongs
-                        // to the first separator, even at bit zero.
-                        doubled |= std::uint64_t(carried_escape);
-                        while (separators) {
-                            const size_t end = base + BoltBlock::first(separators);
-                            const auto through = separators ^ (separators - 1);
-                            separators &= separators - 1;
-                            if (end < start) continue; // LF already consumed with CR.
-                            const bool delimiter = data[end] == ',';
-                            if (start != end) {
-                                const size_t strip = data[start] == '"';
-                                // BoundOutput can stage several consecutive scalars.
-                                // Its slot advances, so later span callbacks skip
-                                // them. Keep the structural cursor independent.
-                                if (!strip) {
-                                    size_t column = field_count_, position = start;
-                                    output_policy_.try_scalar(column, position);
-                                }
-                                output_policy_.push_field(row_start_, field_count_, start - row_start_ + strip,
-                                    end - start - 2 * strip, (doubled & through) != 0);
-                                ++field_count_;
-                            } else if (delimiter || field_count_) {
-                                // An empty physical line has no fields. Other unquoted
-                                // empties have zero offset and length in the DFA.
-                                output_policy_.push_field(row_start_, field_count_, 0, 0, false);
-                                ++field_count_;
-                            }
-                            doubled &= ~through;
-                            start = end + 1;
-                            if (!delimiter) {
-                                if (data[end] == '\r') {
-                                    if (start == size) pending_linefeed_ = true;
-                                    else if (data[start] == '\n') ++start;
-                                }
-                                emit_row(end, start);
-                            }
-                        }
-                        carried_escape = doubled != 0;
-                    }
-                }
-                data_pos_ = start;
-            }
-#endif
-
             template<bool Bounded>
             void parse(size_t& remaining_rows) {
                 const auto& in = this->bytes_;
@@ -645,13 +487,19 @@ namespace csv {
                 // A speculative slice can start inside a field. Finish its
                 // first record with the DFA before consuming whole blocks.
                 // Bounded reads, including headers, never batch ahead.
+                // Trimming needs the DFA to identify the field edges.
                 IF_CONSTEXPR (!Bounded) {
-                    if (in.size() - data_pos_ >= 64 && !has_ws_trimming_ &&
-                        parse_flag(',') == ParseFlags::DELIMITER && parse_flag('"') == ParseFlags::QUOTE) {
+                    if (in.size() - data_pos_ >= simd::scan_width && !has_ws_trimming_) {
                         size_t first = 1;
                         parse<true>(first);
                         if (first || pending_linefeed_) return;
-                        BoltOnSIMDParser();
+                        const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
+                        // The DFA already recorded the first row's raw end.
+                        const auto result = blocks.parse(in, data_pos_, output_policy_);
+                        data_pos_ = result.next;
+                        row_start_ = result.row_start;
+                        field_count_ = result.field_count;
+                        pending_linefeed_ = result.pending_linefeed;
                     }
                 }
 #endif
@@ -791,7 +639,7 @@ namespace csv {
                 ++data_pos_;
 
 #if CSV_SIMD_ENABLED
-                data_pos_ = find_next_non_special(in, data_pos_, simd_sentinels_,
+                data_pos_ = simd::find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
 #endif
 

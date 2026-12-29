@@ -1,0 +1,32 @@
+{
+  "warmups": 0,
+  "runs": 1,
+  "inputs": [
+    {
+      "file": "vehicles.csv",
+      "bytes": 1447955215,
+      "sha256": "54c60e20aa494a73f7f9170bff1e38b4800472b767cab8f9dab7da5dcc261a5c",
+      "rows": 426880,
+      "median": {
+        "first_page_ms": 4.101,
+        "complete_index_ms": 897.667,
+        "edit_last_ms": 0.0647,
+        "sparse_save_ms": 920.104,
+        "insert_column_ms": 0.0105,
+        "insert_row_ms": 0.003,
+        "projected_save_ms": 16208.9
+      },
+      "samples": [
+        {
+          "first_page_ms": 4.101,
+          "complete_index_ms": 897.667,
+          "edit_last_ms": 0.0647,
+          "sparse_save_ms": 920.104,
+          "insert_column_ms": 0.0105,
+          "insert_row_ms": 0.003,
+          "projected_save_ms": 16208.9
+        }
+      ]
+    }
+  ]
+}

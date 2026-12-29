@@ -151,7 +151,7 @@ namespace {
             // the logical field, using scratch to avoid overlapping copies.
             if (doubled) {
                 batch->scratch.resize(length);
-                length = compact_doubled_quotes(s, batch->scratch.data(), *flags);
+                length = simd::compact_doubled_quotes(s, batch->scratch.data(), *flags);
                 s = string_view(batch->scratch.data(), length);
             }
             Tag tag = Text;

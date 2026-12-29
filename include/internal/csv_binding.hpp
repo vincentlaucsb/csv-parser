@@ -74,10 +74,10 @@ namespace csv {
         // Shared by the string fields of one complete-record attempt.
         // Neither the scalar callbacks nor numeric records need this state.
         struct BoundStringScan {
-            const SentinelVecs& sentinels;
+            const simd::SentinelVecs& sentinels;
             const ParseFlagMap& flags;
             csv::string_view bytes;
-            StructuralMasks masks;
+            simd::StructuralMasks masks;
         };
 
         // Parse into staging storage. A prefix becomes a field only once
@@ -138,7 +138,7 @@ namespace csv {
                 while (pos != end) {
                     const auto quote = static_cast<const char*>(std::memchr(pos, marker, end - pos));
                     if (!quote || quote + 1 == end) return false;
-                    const auto action = quote_action(strings->flags[quote[1] + CHAR_OFFSET]);
+                    const auto action = quote_action(strings->flags[quote[1]]);
                     if (action == QuoteAction::Doubled) {
                         // Escaped views need the scanner's retained quote arena.
                         if (!owned) return false;
@@ -155,7 +155,7 @@ namespace csv {
                         // Each accepted pair loses exactly one byte. Sizing
                         // for the raw span can force a short string to allocate.
                         owned->resize(field.size() - pairs);
-                        compact_doubled_quotes(field, &(*owned)[0], strings->flags);
+                        simd::compact_doubled_quotes(field, &(*owned)[0], strings->flags);
                     } else {
                         stage_bound_value(field, value);
                     }
@@ -168,7 +168,7 @@ namespace csv {
             CSV_FORCE_INLINE bool read_string(String& value) {
                 if (!strings) return false;
                 const auto& flags = strings->flags;
-                if (pos != end && flags[*pos + CHAR_OFFSET] == ParseFlags::QUOTE)
+                if (pos != end && flags[*pos] == ParseFlags::QUOTE)
                     return read_quoted(value);
 
                 const char* start = pos;
@@ -176,10 +176,10 @@ namespace csv {
                 // Numeric and quoted fields can skip past the cached
                 // block. Always resume relative to this record's base.
                 const auto base = strings->bytes.data();
-                pos = base + find_next_non_special(strings->bytes, pos - base,
+                pos = base + simd::find_next_non_special(strings->bytes, pos - base,
                     strings->sentinels, false, strings->masks);
 #endif
-                while (pos != end && flags[*pos + CHAR_OFFSET] == ParseFlags::NOT_SPECIAL) ++pos;
+                while (pos != end && flags[*pos] == ParseFlags::NOT_SPECIAL) ++pos;
                 stage_bound_value(csv::string_view(start, pos - start), value);
                 return true;
             }
@@ -335,7 +335,7 @@ namespace csv {
             // A zero length leaves the entire record to the CSV scanner,
             // including ambiguous quotes, short windows and conversion diagnostics.
             CSV_FORCE_INLINE size_t read_record(csv::string_view bytes,
-                const internals::SentinelVecs& sentinels, const internals::ParseFlagMap& flags,
+                const internals::simd::SentinelVecs& sentinels, const internals::ParseFlagMap& flags,
                 const std::shared_ptr<void>& owner, Record& row) const {
                 constexpr auto strings = view_count +
                     internals::bound_type_count<std::string>(static_cast<std::tuple<T...>*>(nullptr));

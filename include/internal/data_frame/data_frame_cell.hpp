@@ -62,7 +62,7 @@ namespace csv {
         }
 
     private:
-        template<typename KeyType> friend class DataFrame;
+        template<typename, typename> friend class DataFrame;
         template<typename KeyType> friend class DataFrameColumn;
 
         // Reuse the iterator's string capacity while taking a fresh

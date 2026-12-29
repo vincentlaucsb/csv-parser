@@ -72,7 +72,20 @@ namespace {
 }
 
 TEST_CASE( "Test Parse Flags", "[test_parse_flags]" ) {
-    REQUIRE(internals::make_parse_flags(',', '"')[162] == internals::ParseFlags::QUOTE);
+    using internals::ParseFlags;
+    for (const char delimiter : {',', '\t', '|', ';', '\xfe'}) {
+        const auto quoted = internals::make_parse_flags(delimiter, '"');
+        const auto plain = internals::make_parse_flags(delimiter);
+        for (unsigned i = 0; i < 256; ++i) {
+            const auto byte = static_cast<char>(i);
+            const auto token = byte == delimiter ? ParseFlags::DELIMITER :
+                byte == '\r' ? ParseFlags::CARRIAGE_RETURN :
+                byte == '\n' ? ParseFlags::NEWLINE : ParseFlags::NOT_SPECIAL;
+            CAPTURE(i, delimiter);
+            CHECK(plain[byte] == token);
+            CHECK(quoted[byte] == (byte == '"' ? ParseFlags::QUOTE : token));
+        }
+    }
 }
 
 // Test Main Functions

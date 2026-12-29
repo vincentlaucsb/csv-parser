@@ -11,6 +11,9 @@ set(_reader_sources
 		reflection/traits.hpp
 		reflection/visitation.hpp
 		reader_queue.hpp
+		simd/scan.hpp
+		simd/blocks.hpp
+		simd/quotes.hpp
 		parser/core.hpp
 		parser/bound_row.hpp
 		parser/callback_batch.hpp

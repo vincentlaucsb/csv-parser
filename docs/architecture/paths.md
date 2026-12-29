@@ -1,9 +1,9 @@
-# Read paths at v5.11.0-beta
+# Read paths for v5.12.0
 
-The v5.11.0 beta adds borrowed callback traversal to the existing
-ordinary and bound reads. Parallel callbacks use compact batches below
-a 2 GiB input budget and packed rows for larger budgets. These diagrams
-show the proposed release after format and header resolution.
+The proposed v5.12.0 release adds indexed access through `csv::Document`.
+Ordinary, bound and borrowed callback reads share the scanner. Parallel
+callbacks use compact batches below a 2 GiB input budget and packed rows
+for larger budgets. These diagrams start after format and header resolution.
 
 ## Public dispatch
 
@@ -36,34 +36,48 @@ flowchart LR
 flowchart LR
   I[Source window] --> B[BOM and carried boundary state]
   B --> C[CSVScanner DFA]
-  C -->|unbounded and eligible after first record| Lanes[64-byte structural masks]
-  Lanes -->|two AVX2 loads or four SSE2/NEON loads| X[BoltOnSIMDParser]
+  C -->|unbounded and eligible after first record| Lanes[Load two SIMD vectors]
+  Lanes --> X[simd::BlockParser]
+  X -->|ordinary text or quoted span without a quote| Lanes
   X -->|complete fields| P
   X -->|tail or uncertain quoting| C
-  click X "../../include/internal/parser/core.hpp"
+  click X "../../include/internal/simd/blocks.hpp"
   C -->|available backend| M[SIMD structural masks]
   C -->|scalar or tail| L[Byte search]
   M --> C
   L --> C
   C --> P[Compile-time output policy]
   click C "../../include/internal/parser/core.hpp"
-  click M "../../include/internal/basic_csv_parser_simd.hpp"
+  click M "../../include/internal/simd/scan.hpp"
 ```
 
-With SIMD enabled, unbounded scans of comma-separated, double-quoted
-input without trimming can take the block path. After pending boundary
-state and a DFA record, it classifies up to four 64-byte blocks at a time.
-Shift-XOR quote parity masks embedded separators. Placement checks and
-doubled-quote state cross blocks. The DFA resumes at the first uncommitted
-field on ambiguous quotes or a partial block. Headers, bounded scans,
-other dialects and scalar builds stay on the existing scanner.
+With SIMD enabled, unbounded scans without trimming use the resolved
+delimiter and quote for both paths. Commas, tabs, pipes and semicolons
+follow the same rules. The DFA resolves pending state and completes the
+first record of the slice. The SIMD parser then scans two native vectors
+at a time, 64 bytes on AVX2 and 32 on SSE2 and NEON. Bit zero describes
+the first byte. The selected backend determines the mask width.
 
-The existing classifier supplies 32 bits per AVX2 load or 16 per SSE2
-or NEON load. Two 32-bit halves form each mask. Bit zero always describes
-the first input byte. All three backends share boundary validation, quote
-parity, output policies and tail handling. `CSV_NO_SIMD` selects scalar
-parsing. Both scanner paths use the internal `CSV_SIMD_ENABLED` value
-derived from the selected backend.
+Inside a quoted field the parser searches for quotes first. When neither
+vector contains one, it skips both, including any embedded separators.
+Outside quotes it skips ordinary text unless a possible closing quote
+requires validation. Shift-XOR parity masks embedded separators. Quote
+placement and doubled-quote state carry across vectors. With quoting
+disabled every separator counts and quotes remain ordinary text.
+
+The parser extracts CR and LF masks only when a field ends. A mask can
+hold several records or part of one. The parser folds CRLF into one
+ending and checks one byte ahead if CR occupies the last position. At
+the end of an input window it carries a pending LF check into the next
+window. Only record endings publish a row.
+
+All three backends call the same compile-time output policy as the DFA
+directly. The parser returns the first uncommitted field, current row
+offset, field count and pending LF state. The DFA resumes on ambiguous
+quotes or a short tail. Headers and bounded reads cannot batch ahead.
+Trimming requires the DFA to locate the field edges. Both scanner paths
+use the internal `CSV_SIMD_ENABLED` value derived from the selected backend.
+`CSV_NO_SIMD` selects scalar parsing throughout.
 
 ## Field materialization and ownership
 
@@ -131,6 +145,43 @@ first edit. Mutable cells resolve their edit destination through storage.
 Selection snapshots edits independently. Structural changes and moves
 require exclusive access. A move rebinds the dirty backend before publishing
 it in the destination. A failed rebuild leaves the current backend in place.
+
+### Indexed documents
+
+The optional `csv_indexed` target provides `Document`. At compile time
+the frame selects its indexed provider. Positional access shares the
+resident frame's checked interface. Keyed operations and the resident
+clean-to-dirty transition remain specific to the default specialization.
+
+```mermaid
+flowchart LR
+  A[Document] -->|row or page| P[Advance to requested prefix]
+  A -->|exact count or insert or erase column| F[Finish source index]
+  P --> I[IndexedCSV record order]
+  F --> I
+  I -->|source row| C[Bounded page cache]
+  I -->|inserted row| R[Owned row]
+  C --> S[Apply sparse edits]
+  R --> S
+  S -->|unchanged layout| V[Row snapshot]
+  S -->|changed layout| L[Project visible columns and defaults]
+  L --> V
+  A -->|save| B[Finish index and select layout]
+  B -->|unchanged| X[Copy clean ranges and encode edits]
+  B -->|changed| Y[Write projected pages]
+  click A "../../extras/csv_document.hpp"
+  click I "../../extras/document/csv_indexed.cpp"
+  click C "../../extras/document/paging.cpp"
+  click L "../../extras/document/csv_document.cpp"
+  click B "../../extras/document/save.cpp"
+```
+
+The caller serializes access and keeps the source stable. Scanning can
+read ahead of the indexed prefix. A row or cell can retain parsed data
+after page eviction. Structural edits and moves invalidate proxies.
+Projection records each row's original offset even when rows are reordered
+within one arena. Save observers run synchronously on the caller's thread.
+Only a successful `write_and_open` returns a new, clean document.
 
 ## Scheduling and speculation
 
@@ -272,7 +323,7 @@ leave small inputs on normal growth.
 flowchart LR
   R[Reader cursor] --> W[Resident or new window]
   W --> U{Callback result type}
-  U -->|void| C[parse_chunk and eligible BoltOnSIMDParser]
+  U -->|void| C[parse_chunk and eligible simd::BlockParser]
   U -->|bool or CSVError| P[parse_prefix for one row]
   P --> D[DirectOutput]
   C --> D
@@ -377,7 +428,10 @@ reader failed. Reentrant consumption is unsupported.
 
 ```mermaid
 flowchart LR
-  F[try_write_frame] --> H[Write header and check stream]
+  F[try_write_frame] -->|resident| H[Write visible header]
+  F -->|provider| N[Resolve exact count and schema]
+  N -->|success| H
+  N -->|failure| U[Return before header]
   H --> B[Batch loop]
   R[try_write_rows in C++20] --> B
   B -->|checked row| I[Validate proxy and read width]
@@ -411,6 +465,9 @@ flowchart LR
 | Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
+| Document page or row | Indexed snapshot with sparse edits and optional projection | Advance only through the requested prefix | Caller, serialized access |
+| Document save | Copy clean byte ranges or stream projected pages | Finish indexing, reindex projected output on reopen | Caller, synchronous progress |
+| Document writer export | Header and visible fields with padded short rows | Resolve complete schema before export | Caller, bounded page cache |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |
 | Mapped record header | Escaped names after validating all selectors | None | Caller |
 | Writer data rows | Escaped bytes | None | Caller |

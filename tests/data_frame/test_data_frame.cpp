@@ -10,6 +10,17 @@
 
 using namespace csv;
 
+#ifdef CSV_HAS_CXX17
+static_assert(std::is_same<decltype(DataFrame()), DataFrame<>>::value, "Default resident frame");
+static_assert(std::is_same<decltype(DataFrame(std::declval<CSVReader&>())), DataFrame<>>::value, "Reader constructor");
+static_assert(std::is_same<decltype(DataFrame(std::vector<CSVRow>{})), DataFrame<>>::value, "Row batch constructor");
+static_assert(std::is_same<decltype(DataFrame({CSVRow{}, CSVRow{}})), DataFrame<>>::value, "Braced batch");
+static_assert(std::is_same<decltype(DataFrame("data.csv", DataFrameOptions{}, {})), DataFrame<>>::value, "Braced format");
+static_assert(std::is_same<decltype(DataFrame(std::declval<CSVReader&>(), "id", {}, {})), DataFrame<>>::value,
+    "Braced key options");
+static_assert(std::is_same<decltype(DataFrame(std::declval<DataFrame<int>&&>())), DataFrame<int>>::value, "Keyed move");
+#endif
+
 namespace {
     std::istringstream make_people_stream() {
         return std::istringstream(
@@ -19,6 +30,30 @@ namespace {
             "1,Carol,30\n"
         );
     }
+}
+
+TEST_CASE("DataFrame positional access can use a lazy provider without the indexed target", "[data_frame]") {
+    struct CountingSource {
+        using row_type = size_t;
+        mutable size_t scans = 0;
+
+        size_t try_n_rows(CSVError& error) const {
+            error.clear();
+            ++scans;
+            return 500000;
+        }
+
+        size_t try_at(size_t index, CSVError& error) const {
+            error.clear();
+            return index * 2;
+        }
+    };
+
+    DataFrame<std::string, CountingSource> frame(CountingSource{});
+    CHECK(frame[10] == 20);
+    CHECK(frame.scans == 0);
+    CHECK(frame.n_rows() == 500000);
+    CHECK(frame.scans == 1);
 }
 
 TEST_CASE("DataFrame: positional access", "[data_frame]") {

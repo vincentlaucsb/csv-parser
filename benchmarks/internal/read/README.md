@@ -63,3 +63,60 @@ timer. The public `get_file_info` operation took 503 ms and 501 ms,
 respectively. These times exclude process startup and result printing.
 Compare timings for the same operation and report best runs separately
 from medians.
+
+## Scanner and reader by dialect
+
+Compared `7f7fb2ff` with `9d764ea4` on Windows 11, Core i5-12400, MSVC
+19.51 x64 C++20 with `/O2 /Ob2 /MD /arch:AVX2`. Both builds used an
+explicit comma or tab, double quotes, no trimming and a first-row header.
+Each cell shows the median throughput change in the [first run](results/simd-dialects.json)
+and the [repeat](results/simd-dialects-repeat.json), in that order.
+Positive values mean higher throughput. A † marks an inconclusive result
+where the direction changed between runs or depended on which build ran first.
+
+| Input | Scanner | Reader, 1 worker | Reader, 4 workers |
+|---|---:|---:|---:|
+| Clean CSV, 8 columns | +1.9% / -0.9%† | +9.6% / +7.3% | +0.4% / +8.9%† |
+| Wide clean CSV | -1.3% / -3.8%† | +0.4% / +1.8%† | +3.2% / -0.6%† |
+| Quoted CSV, 8 columns | +1.6% / -0.4%† | +3.4% / +3.3% | +8.0% / -0.7%† |
+| Wide quoted CSV | +21.4% / +8.0% | +11.5% / +9.1% | +7.8% / +7.3% |
+| Multiline CSV, 8 columns | +5.1% / -2.3%† | +4.8% / +3.5% | +0.7% / +3.7%† |
+| Wide multiline CSV | +9.6% / +12.5% | +15.5% / +9.3% | +6.6% / +3.1% |
+| State Department | -7.1% / -3.8% | +1.6% / -5.5%† | -0.9% / +3.7%† |
+| August sample | +0.7% / -2.4%† | +3.7% / +1.2%† | +7.3% / +0.9% |
+| Clean CSV, 4 columns | +3.3% / +2.3%† | +1.8% / -4.7%† | +0.0% / -1.0%† |
+| Quoted CSV, 4 columns | -3.0% / -6.4%† | -0.4% / -2.9%† | -1.7% / +1.8%† |
+| Multiline CSV, 4 columns | +2.4% / +1.9% | +10.0% / +4.4% | +2.6% / +3.8%† |
+| Clean TSV, 4 columns | +139.4% / +139.9% | +13.8% / +12.8% | +19.4% / +13.1% |
+| Quoted TSV, 4 columns | +251.5% / +231.8% | +25.7% / +22.0% | +22.6% / +24.1% |
+| Multiline TSV, 4 columns | +110.0% / +110.2% | +20.2% / +25.0% | +17.5% / +16.9% |
+| Plain 4 KiB fields | +19.6% / +25.9% | -1.5% / +1.3%† | -1.4% / +1.9%† |
+| Quoted 4 KiB fields | +63.2% / +72.5% | +5.5% / +0.6% | +3.1% / +4.6%† |
+
+The scanner timed one `CSVScanner::parse_chunk` on bytes already in memory
+with a counting sink. Setup was outside the timer. The mapped reader timed
+opening the file, counting data rows and fields, and destroying the reader.
+We set the parallel size threshold to zero and checked that each four-worker
+read processed speculative chunks. All 768 measured pairs passed the counts.
+The scanner also consumed the full input, including the header.
+
+Each run excluded a warmup pair, shuffled the cases each round and timed
+eight pairs per case with each build first four times. We calculated
+`100 × (master time / PR time − 1)` for each pair before taking the median.
+The archives include both warmups and timed samples, run order and input hashes.
+
+The four-column files contain 600,000 records each. Each CSV and TSV pair
+uses identical fields, including any embedded commas, quotes and line breaks.
+In the 4 KiB cases, every sixteenth row has a long field. The quoted version
+includes commas and line breaks. The State Department and August files
+come from [the data submodule](https://github.com/vincentlaucsb/csv-data/tree/d20bd6d8db5f07e9652da773b8116aa5f5225efb/real_data).
+
+To reproduce the six eight-column inputs, run this from the repository root.
+
+```powershell
+foreach ($shape in 'standard', 'wide') {
+    foreach ($kind in 'clean', 'quoted', 'multiline') {
+        python benchmarks/scripts/generate_8col_dataset.py "build/$shape-$kind.csv" --rows 500000 --profile $kind --row-shape $shape
+    }
+}
+```

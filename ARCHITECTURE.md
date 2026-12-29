@@ -26,8 +26,13 @@ Notes:
 - The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
 - See [record mappings](include/internal/ARCHITECTURE.md#record-mappings) for factory precedence, explicit traits and C++26 member discovery shared by binding and serialization.
 - [Typed conversion and benchmark scope](AGENTS.md#typed-conversion-and-benchmark-scope) covers field-local parser selection and verification that the measured workload exercises the change.
-- The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
+- The optional [file-backed editor](docs/source/indexed_editor.md) exposes
+  `csv::Document` for DataFrame-style access to seekable files. It builds
+  on the lower-level `csv::IndexedCSV` record index in `csv_indexed`. Public
+  headers stay in `extras/`. The [implementation](extras/document/) separates
+  indexing and edits, page reads, saving, and the Document provider.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
+- [Fast path eligibility and fair comparisons](AGENTS.md#no-fucking-sandbagging) cover dialect handling, equivalent benchmark workloads and preserving test coverage.
 - Internal architecture content lives under include/internal to stay close to implementation.
 - Detailed file map, parser data flow, and component relationship diagrams are maintained in include/internal/ARCHITECTURE.md.
 - Unicode BOM ownership and source-offset invariants are maintained in include/internal/ARCHITECTURE.md.

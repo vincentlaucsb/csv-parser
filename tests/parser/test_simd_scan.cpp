@@ -1,25 +1,32 @@
 #include <catch2/catch_all.hpp>
-#include "internal/basic_csv_parser_simd.hpp"
+#include "internal/simd/blocks.hpp"
 
 #include <string>
 
 using namespace csv;
 using namespace csv::internals;
+using namespace csv::internals::simd;
 
 #if CSV_SIMD_ENABLED
 
-TEST_CASE("BoltOn combines every SIMD lane in input order", "[simd][bolt]") {
+TEST_CASE("Paired masks preserve every byte position across unaligned loads", "[simd][bolt]") {
     const SentinelVecs sentinels(',', '"');
-    std::string input(128, 'x');
-    for (size_t start = 0; start < 64; ++start) {
-        for (size_t bit = 0; bit < 64; ++bit) {
-            const size_t other = (bit + 17) % 64;
+    std::string input(2 * scan_width, 'x');
+    for (size_t start = 0; start < scan_width; ++start) {
+        for (size_t bit = 0; bit < scan_width; ++bit) {
+            const auto other = (bit + 17) % scan_width;
             input[start + bit] = '"';
             input[start + other] = ',';
-            const auto block = BoltBlock::load(input.data() + start, sentinels);
-            const auto quote = std::uint64_t(1) << bit;
-            const auto special = quote | (std::uint64_t(1) << other);
-            if (block.quotes != quote || block.special != special) {
+            const auto low = load_lane(input.data() + start);
+            const auto high = load_lane(input.data() + start + SIMD_BLOCK_SIZE);
+            const auto low_quotes = matches(low, sentinels.v_quote);
+            const auto high_quotes = matches(high, sentinels.v_quote);
+            const auto left = classify(low, low_quotes, sentinels);
+            const auto right = classify(high, high_quotes, sentinels);
+            const auto quote = Mask{1} << bit;
+            const auto special = quote | (Mask{1} << other);
+            if (pair_bits(low_quotes, high_quotes) != quote ||
+                pair_bits(left.special, right.special) != special) {
                 CAPTURE(start, bit);
                 FAIL("A byte was lost or reordered while combining lanes");
             }
@@ -138,11 +145,15 @@ TEST_CASE("SIMD masks classify every byte in every bit position", "[simd][parser
             const char ch = static_cast<char>(byte);
             input[2 * bit] = ch;
             const auto masks = classify_csv_block(input.data(), bit, sentinels);
+            const auto lane = load_lane(input.data() + bit);
+            const auto tokens = classify(lane, matches(lane, sentinels.v_quote), sentinels);
+            const auto lines = pair_bits(tokens.cr, tokens.lf);
             const std::uint32_t flag = std::uint32_t{1} << bit;
             const bool special = ch == delimiter || ch == quote || ch == '\n' || ch == '\r';
-            if (masks.block_end != bit + SIMD_BLOCK_SIZE || masks.special != (special ? flag : 0u) ||
-                masks.quotes != (ch == quote ? flag : 0u)) {
-                CAPTURE(bit, byte, quote, masks.block_end, masks.special, masks.quotes);
+            const Mask expected = ch == '\r' ? flag : (ch == '\n' ? Mask(flag) << SIMD_BLOCK_SIZE : 0);
+            if (masks.special != (special ? flag : 0u) || masks.quotes != (ch == quote ? flag : 0u) ||
+                lines != expected) {
+                CAPTURE(bit, byte, quote, masks.special, masks.quotes, lines);
                 FAIL("SIMD sentinel bit differs from byte classification");
             }
             input[2 * bit] = 'x';

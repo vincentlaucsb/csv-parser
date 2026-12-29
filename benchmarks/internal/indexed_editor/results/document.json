@@ -1,0 +1,94 @@
+{
+  "warmups": 1,
+  "runs": 3,
+  "inputs": [
+    {
+      "file": "bench_8col_quoted_500000_rows_standard.csv",
+      "bytes": 42478074,
+      "sha256": "405706da91a999946f0939baa80a8200998d7d60e24a85ab488daeb490acd46e",
+      "rows": 500000,
+      "median": {
+        "first_page_ms": 9.2002,
+        "complete_index_ms": 73.364,
+        "edit_last_ms": 0.1331,
+        "sparse_save_ms": 26.0775,
+        "insert_column_ms": 0.0133,
+        "insert_row_ms": 0.0039,
+        "projected_save_ms": 416.425
+      },
+      "samples": [
+        {
+          "first_page_ms": 9.2002,
+          "complete_index_ms": 79.2649,
+          "edit_last_ms": 0.1745,
+          "sparse_save_ms": 24.8061,
+          "insert_column_ms": 0.012,
+          "insert_row_ms": 0.0065,
+          "projected_save_ms": 410.62
+        },
+        {
+          "first_page_ms": 9.2801,
+          "complete_index_ms": 72.6544,
+          "edit_last_ms": 0.0908,
+          "sparse_save_ms": 26.0775,
+          "insert_column_ms": 0.0136,
+          "insert_row_ms": 0.0026,
+          "projected_save_ms": 416.425
+        },
+        {
+          "first_page_ms": 8.6999,
+          "complete_index_ms": 73.364,
+          "edit_last_ms": 0.1331,
+          "sparse_save_ms": 29.1823,
+          "insert_column_ms": 0.0133,
+          "insert_row_ms": 0.0039,
+          "projected_save_ms": 417.604
+        }
+      ]
+    },
+    {
+      "file": "bench_8col_multiline_5000000_rows_standard.csv",
+      "bytes": 445428482,
+      "sha256": "a4fcb41d7786c18a2c98bfcad963ec683ffa8c31cdda7601d89cea59ebcb463e",
+      "rows": 5000000,
+      "median": {
+        "first_page_ms": 10.0103,
+        "complete_index_ms": 674.964,
+        "edit_last_ms": 0.0798,
+        "sparse_save_ms": 310.721,
+        "insert_column_ms": 0.009,
+        "insert_row_ms": 0.0026,
+        "projected_save_ms": 4042.44
+      },
+      "samples": [
+        {
+          "first_page_ms": 8.7728,
+          "complete_index_ms": 732.16,
+          "edit_last_ms": 0.0671,
+          "sparse_save_ms": 333.916,
+          "insert_column_ms": 0.0084,
+          "insert_row_ms": 0.0026,
+          "projected_save_ms": 4051.55
+        },
+        {
+          "first_page_ms": 10.0103,
+          "complete_index_ms": 674.964,
+          "edit_last_ms": 0.0988,
+          "sparse_save_ms": 257.022,
+          "insert_column_ms": 0.009,
+          "insert_row_ms": 0.0029,
+          "projected_save_ms": 4042.44
+        },
+        {
+          "first_page_ms": 10.7543,
+          "complete_index_ms": 667.636,
+          "edit_last_ms": 0.0798,
+          "sparse_save_ms": 310.721,
+          "insert_column_ms": 0.0122,
+          "insert_row_ms": 0.0024,
+          "projected_save_ms": 4041.01
+        }
+      ]
+    }
+  ]
+}
