@@ -5,15 +5,16 @@ function check(ok, reason) {
 // Compare before Playwright serializes the rows. It can drop __proto__
 // keys and turn invalid dates into the Unix epoch.
 export function checkRows(rows, expected, source = 'workers') {
-    const equal = (a, b) => Object.is(a, b) ||
-        (a instanceof Date && b instanceof Date && Object.is(+a, +b));
+    const equal = (left, right) => Object.is(left, right) ||
+        (left instanceof Date && right instanceof Date && Object.is(+left, +right));
     check(rows.length === expected.length, source + ' row count ' + rows.length + '/' + expected.length);
     for (let i = 0; i < rows.length; ++i) {
-        const a = rows[i], b = expected[i];
-        check(Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length,
-            source + ' row shape at ' + i);
-        for (const key of Object.keys(b))
-            check(Object.hasOwn(a, key) && equal(a[key], b[key]), source + ' field ' + [i, key]);
+        const actual = rows[i], reference = expected[i];
+        const keys = Object.keys(reference);
+        check(Array.isArray(actual) === Array.isArray(reference) &&
+            Object.keys(actual).length === keys.length, source + ' row shape at ' + i);
+        for (const key of keys)
+            check(Object.hasOwn(actual, key) && equal(actual[key], reference[key]), source + ' field ' + [i, key]);
     }
 }
 

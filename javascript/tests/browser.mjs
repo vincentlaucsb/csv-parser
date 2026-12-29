@@ -28,7 +28,8 @@ await inChromium(async (page, version) => {
         console.log(scalar ? 'Scalar fallback passed' : 'SIMD passed');
     }
     await page.reload();
-    console.log('Worker comparisons passed', await page.evaluate(async () => (await import('/workers.mjs')).testWorkers()));
+    const summary = await page.evaluate(async () => (await import('/workers.mjs')).testWorkers());
+    console.log('Worker comparisons passed', summary);
 
     // Exercise a real failed worker WASM fetch, then reuse the same instance
     // with the SIMD feature probe disabled only inside workers.

@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from 'playwright';
 import { inBrowser } from './chromium.mjs';
 
-export const testFiles = { '/records.mjs': 'tests/records.mjs', '/workers.mjs': 'tests/workers.mjs' };
+export const testFiles = {
+    '/records.mjs': new URL('./records.mjs', import.meta.url),
+    '/workers.mjs': new URL('./workers.mjs', import.meta.url),
+};
 
 export async function forceScalarWorker(route) {
     const response = await route.fetch();
@@ -21,7 +24,7 @@ async function compareBinaries() {
         [1702, '\t', '"', 'papaparse', [7, '0xFF', '2024-02-29', big]],
         [1703, ';', "'", exact, ['007', 255, day, BigInt(big)]],
     ];
-    const header = ['001', '__proto__', '東京', '🦔'];
+    const header = ['\ufeff東京', '__proto__', '001', '🦔'];
     const record = values => Object.fromEntries(header.map((key, i) => [key, values[i]]));
     const simd = new Map();
     const NativeWorker = Worker;
