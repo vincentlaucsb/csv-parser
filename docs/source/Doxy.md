@@ -103,8 +103,9 @@ and works offline once the app is cached.
 - **Inspect the table.** Check `n_rows()`, `n_cols()`, `empty()`,
   `has_column()` and `columns()`. Iterate over rows with a range-based `for`.
 - **Look up a row.** For integer keys, `employees[12345]` looks up the
-  employee ID and `employees.at(0)` gets the first row. Use `contains()`,
-  `try_contains()`, `try_find()` or `try_at()` for checked lookups.
+  employee ID and `employees.at(0)` gets the first row. Use `contains()`
+  to check for a key. For explicit errors, use `try_contains()`, `try_find()`
+  or `try_at()`.
 - **Work with a column.** Get a view with `column_view()` or
   `try_column_view()`. Use `column<T>()` to copy values into a vector.
 - **Edit cells.** Assign through a csv::DataFrameRow or csv::DataFrameColumn.

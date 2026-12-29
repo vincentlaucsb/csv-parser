@@ -3,6 +3,7 @@ import { grid } from './grid.js';
 const byId = id => document.getElementById(id);
 const viewport = byId('viewport');
 const save = byId('save-file');
+const confirmSaved = byId('confirm-saved');
 const progress = byId('index-progress');
 const rowNumber = byId('row-number');
 const settings = byId('file-settings');
@@ -20,6 +21,7 @@ const key = (row, column) => row + ',' + column;
 const sheet = grid({
     read: area => worker.postMessage({ type: 'read', ...area }),
     commit,
+    canEdit: () => status?.complete,
     changed: (row, column) => changes.has(key(row, column)),
 });
 
@@ -45,11 +47,12 @@ function controls() {
     byId('undo').disabled = !undo.length || viewport.inert;
     byId('redo').disabled = !redo.length || viewport.inert;
     byId('unsaved').hidden = !dirty.size;
-    byId('jump').hidden = !rows;
+    byId('jump').hidden = !rows || !columns;
     rowNumber.max = rows;
 }
 
 function busy(active) {
+    if (active) confirmSaved.hidden = true;
     viewport.inert = byId('value-bar').inert = active;
     if (status) controls();
 }
@@ -86,14 +89,23 @@ function download(blob) {
     link.href = URL.createObjectURL(blob);
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    busy(false);
+    // A download link can't tell us whether the browser saved the file.
+    // Keep a cancelled or failed download covered by the discard prompt.
+    confirmSaved.hidden = !dirty.size;
+    report(dirty.size ? 'Check your download before marking this copy as saved.' : 'Download requested.');
+}
+
+confirmSaved.onclick = () => {
     for (const cell of dirty) {
         if (changes.has(cell)) saved.set(cell, changes.get(cell));
         else saved.delete(cell);
     }
     dirty.clear();
-    busy(false);
-    report('Download requested. Your original file is unchanged.');
-}
+    confirmSaved.hidden = true;
+    controls();
+    report('No unsaved changes.');
+};
 
 function stop() {
     if (worker) {
@@ -104,7 +116,7 @@ function stop() {
     sheet.clear();
     busy(false);
     byId('empty').hidden = false;
-    byId('jump').hidden = progress.hidden = byId('unsaved').hidden = true;
+    byId('jump').hidden = progress.hidden = confirmSaved.hidden = byId('unsaved').hidden = true;
     byId('file-info').textContent = '';
     save.disabled = byId('undo').disabled = byId('redo').disabled = true;
     changes.clear();
@@ -186,7 +198,7 @@ function load(file, options, newSheet = false) {
     progress.max = file.size || 1;
     progress.removeAttribute('value');
     progress.hidden = false;
-    report('Indexing… You can browse as soon as the first rows arrive.');
+    report('Indexing… Browse and copy now. Editing starts when the index is ready.');
     const url = new URL('./viewer-worker.js', import.meta.url);
     url.search = new URL(import.meta.url).search;
     worker = new Worker(url, { type: 'module' });

@@ -11,6 +11,9 @@ on:
       - 'javascript/**'
       - 'python/docs/**'
       - 'include/**'
+      - 'extras/**'
+      - 'third_party/fast_float/**'
+      - 'LICENSE'
   workflow_dispatch:  # Allow manual runs from the Actions tab
 
 # Only one Pages deployment at a time

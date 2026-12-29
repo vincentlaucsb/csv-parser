@@ -39,8 +39,12 @@ if (employees.contains(12345)) {
 ```
 
 The default duplicate-key policy is `OVERWRITE`. Use `KEEP_FIRST` to retain
-the first row or `THROW` to report duplicates. To skip rows with missing or
-invalid key values, set `options.set_throw_on_missing_key(false)`.
+the first row or `THROW` to report duplicates.
+
+By default, a missing or invalid key is an error. With
+`options.set_throw_on_missing_key(false)` the row gets a default key
+(`0` for `int`). Watch out if zero is a real employee ID. With `OVERWRITE`,
+a later row with a blank ID can replace that employee.
 
 You can also supply a function that derives a key from multiple columns.
 Here a two-letter location code and an employee ID together identify a row.

@@ -1,13 +1,36 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-async function expectDownload(page, name, expected, action) {
+async function expectDownload(page, name, expected, action, confirm = true) {
+    const isDirty = await page.isVisible('#unsaved');
     const response = page.waitForEvent('download');
     await action();
     const download = await response;
     assert.equal(download.suggestedFilename(), name);
     assert.ok(readFileSync(await download.path()).equals(Buffer.from(expected)),
         'Save must preserve untouched spans and replace just the edited records in ' + name);
+    assert.equal(await page.isVisible('#unsaved'), isDirty);
+    assert.equal(await page.isVisible('#confirm-saved'), isDirty);
+    if (isDirty && confirm) {
+        await page.click('#confirm-saved');
+        assert.ok(await page.isHidden('#unsaved'));
+    }
+}
+
+async function pauseNextRequest(page, type) {
+    await page.evaluate(type => {
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, ...rest) {
+            if (message.type !== type) return send.call(this, message, ...rest);
+            Worker.prototype.postMessage = send;
+            window.resumeRequest = () => {
+                delete window.resumeRequest;
+                send.call(this, message, ...rest);
+            };
+        };
+    }, type);
 }
 
 export async function checkViewer(page, url) {
@@ -86,7 +109,28 @@ export async function checkViewer(page, url) {
     const prefix = 'id,place,note\r\n' + Array.from({ length: 500000 }, (_, i) =>
         i + ',Ojai,"sighting ' + i + '"\r\n').join('');
     assert.ok(prefix.length > 10000000);
-    await load('many.csv', prefix + '500000,Bend,end');
+    // Pause after the first block. The next part of the file could fail
+    // to index, so the user should be able to browse but not edit yet.
+    await pauseNextRequest(page, 'advance');
+    await page.setInputFiles('#local-file', {
+        name: 'many.csv', mimeType: 'text/csv', buffer: Buffer.from(prefix + '500000,Bend,end'),
+    });
+    await first.waitFor();
+    await page.waitForFunction(() => !!window.resumeRequest);
+    assert.ok(await page.isDisabled('#edit'));
+    await cells.first().dblclick();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.textContent('#address'), 'B1');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x');
+    assert.ok(await page.isHidden('#edit-cell'));
+    await page.keyboard.press('Delete');
+    await page.evaluate(() => window.resumeRequest());
+    await page.locator('#save-file:enabled').waitFor();
+    assert.ok(await page.isEnabled('#edit'));
+    assert.ok(await page.isHidden('#unsaved'));
+    assert.equal(await cells.nth(1).textContent(), 'Ojai');
+    await page.keyboard.press('ArrowLeft');
     assert.match(await page.textContent('#file-info'), /500,001 rows · 3 columns · Comma/);
     const rowCount = () => body.locator('tr').count();
     assert.ok(await rowCount() <= 64);
@@ -122,6 +166,24 @@ export async function checkViewer(page, url) {
     assert.ok(await rowCount() <= 64);
     await checkDownload('many-edited.csv', prefix + '500000,"Bend, OR",end');
 
+    // Scroll again while Undo is bringing an offscreen cell back.
+    await view.evaluate(grid => grid.scrollTop = 0);
+    await first.getByText('sighting 0', { exact: true }).waitFor();
+    await pauseNextRequest(page, 'read');
+    await page.click('#undo');
+    await page.waitForFunction(() => !!window.resumeRequest);
+    await view.evaluate(grid => grid.scrollTop = 0);
+    await page.locator('#range').filter({ hasText: /^Rows 1–/ }).waitFor();
+    await page.evaluate(() => window.resumeRequest());
+    await first.getByText('sighting 0', { exact: true }).waitFor();
+    assert.equal(await page.textContent('#value'), 'Bend');
+    await page.click('#edit');
+    assert.equal(await page.inputValue('#cell-value'), 'Bend');
+    await page.click('#cancel-edit');
+    await page.click('#redo');
+    await body.locator('.changed.selected').filter({ hasText: 'Bend, OR' }).waitFor();
+    assert.ok(await page.isHidden('#unsaved'));
+
     // An older cached worker can finish indexing but send no grid data
     // the new UI understands. Don't leave a blank, apparently ready file.
     await page.context().route('**/viewer-worker.js*', route => route.fulfill({
@@ -147,6 +209,10 @@ export async function checkViewer(page, url) {
     await page.click('#file-settings summary');
     await page.selectOption('#heading', 'none');
     await page.selectOption('#separator', '|');
+    await load('leading.csv', '\r\n'.repeat(50) + 'a|b\n1|2\n3|4');
+    await page.keyboard.press('Control+End');
+    await body.locator('.selected').filter({ hasText: /^4$/ }).waitFor();
+    assert.equal(await page.textContent('#address'), 'B53');
     const wide = Array.from({ length: 256 }, (_, i) => 'field' + i).join('|');
     await load('wide.csv', wide);
     await view.evaluate(grid => grid.scrollLeft = grid.scrollWidth);
@@ -171,9 +237,36 @@ export async function checkViewer(page, url) {
     await checkDownload('short-edited.csv', 'sparrow|03\nother|2|note');
     await load('one.csv', 'bird');
     await edit(0, '');
-    await checkDownload('one-edited.csv', '""');
+    await expectDownload(page, 'one-edited.csv', '""', () => page.click('#save-file'), false);
+    // A download event can't prove that the user kept the file.
+    const discard = page.waitForEvent('dialog').then(async dialog => {
+        assert.match(dialog.message(), /unsaved/i);
+        await dialog.dismiss();
+    });
+    await Promise.all([page.click('#close-file'), discard]);
     await edit(0, '\uFEFF001');
+    assert.ok(await page.isHidden('#confirm-saved'), 'An older copy cannot cover a later edit');
     await checkDownload('one-edited.csv', '"\uFEFF001"');
+
+    const folder = mkdtempSync(join(tmpdir(), 'quail-source-'));
+    try {
+        const path = join(folder, 'changed.csv');
+        writeFileSync(path, 'bird|001\nwren|002');
+        await page.setInputFiles('#local-file', path);
+        await page.locator('#save-file:enabled').waitFor();
+        await edit(1, '007');
+        writeFileSync(path, 'changed|outside|quail');
+        utimesSync(path, 100, 100);
+        await page.click('#save-file');
+        await page.locator('#viewer-status.error').waitFor();
+        assert.match(await page.textContent('#viewer-status'), /original file/);
+        assert.ok(await page.isVisible('#unsaved'));
+        assert.ok(await page.isHidden('#confirm-saved'));
+        assert.equal(await cells.nth(1).textContent(), '007');
+        page.once('dialog', dialog => dialog.accept());
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+    }
     await page.click('#close-file');
     assert.ok(await page.isDisabled('#save-file'));
     assert.equal(await body.count(), 0);

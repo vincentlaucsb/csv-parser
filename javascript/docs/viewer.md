@@ -31,15 +31,18 @@ Ctrl+End takes you to the bottom right of the indexed data.
 
 ## Edit and save
 
-Double-click a cell or press Enter to edit.
+You can scroll and copy cells while Quail builds the index. Once it's
+ready, double-click a cell or press Enter to edit.
 On a phone, tap a cell and then the pencil above the sheet. Shift+Enter
 adds a line inside the cell. Esc cancels the edit. You can copy and
 paste one cell at a time. Undo and redo take you back to the cell
 you changed, even if you’ve scrolled miles away.
 
-Quail keeps values as text. `007` stays `007`. When the index is ready,
-**Save a copy** downloads the whole sheet. Save before closing the app
-or reloading the file. Your original stays put.
+Quail keeps values as text. `007` stays `007`. Use **Save a copy** to
+download the whole sheet. Check that your browser finished the download,
+then click **Mark as saved**. If you cancel, Quail keeps your edits and
+reminds you before you close the sheet. Leave the original file in place
+until you're done. Quail still reads unchanged rows from it.
 
 ## Take it offline
 
@@ -52,8 +55,9 @@ Only the app is cached. Open your saved file to pick up where you left off.
 
 The <a href="../indexed_editor.html">C++ indexed editor</a> keeps a small
 entry per row and reads the rows around your screen. Use UTF-8 files under
-4 GiB with records under 10 MB. Your browser still needs room for the
-index and edits.
+4 GiB with records under 10 MB. Keep your edits within those limits if
+you want to reopen the copy in Quail. Your browser still needs room for
+the index and edits.
 
 Curious what those columns look like as numbers or JSON? Try the
 [playground](playground.md).

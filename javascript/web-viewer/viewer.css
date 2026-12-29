@@ -277,6 +277,7 @@ td:has(.changed) { box-shadow: inset 4px 0 var(--accent); }
 #jump input { width: 8rem; color: var(--ink); }
 footer { background: var(--tint); border-top: 1px solid var(--line); font-size: .87rem; gap: 1.4rem; }
 #viewer-status { flex: 1; overflow-wrap: anywhere; }
+#confirm-saved { color: var(--accent); padding: .25rem .6rem; min-height: 2rem; }
 #viewer-status.error { color: var(--accent); font-weight: 650; }
 #offline, footer a { white-space: nowrap; }
 #offline.ready::before {
@@ -340,7 +341,7 @@ dd { margin: 0; text-align: right; font-weight: 600; }
     #dialect { left: var(--edge); width: calc(100% - 2 * var(--edge)); }
     #close-file { margin-left: 0; }
     #jump input { width: 5.5rem; }
-    #range { display: none; }
+    #range, #confirm-saved:not([hidden]) ~ #offline { display: none; }
     #address { min-width: 4rem; }
     #edit { padding-inline: .75rem; gap: .5rem; }
     input, textarea, select { font-size: 16px; }

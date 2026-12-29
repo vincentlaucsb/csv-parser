@@ -21,6 +21,7 @@ export class ScrollAxis {
     }
 
     clear() {
+        this.count = 0;
         this.unmount?.();
         this.virtualizer = this.unmount = this.notifyRect = this.notifyOffset = null;
         this.position = this.physical = this.base = 0;

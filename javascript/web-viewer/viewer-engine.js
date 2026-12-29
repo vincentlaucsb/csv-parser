@@ -62,6 +62,13 @@ export async function openEditor(file, { delimiter = 'auto', header = 0 } = {}) 
     async function save() {
         const { complete, delimiter } = advance(0);
         if (!complete) throw new Error('Wait for the index to finish before saving.');
+        // Unchanged slices still need the original file at download time.
+        // Catch a missing or replaced file before handing it to the browser.
+        try {
+            await file.slice(0, 1).arrayBuffer();
+        } catch {
+            throw new Error('Can’t read the original file. Check if it was moved or changed.');
+        }
         if (edits.size && !csv) {
             const { createCSV } = await import('./index.js');
             csv = await createCSV();

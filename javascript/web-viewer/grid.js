@@ -19,7 +19,7 @@ function letter(column) {
     return text;
 }
 
-export function grid({ read, commit, changed }) {
+export function grid({ read, commit, changed, canEdit }) {
     const vertical = new ScrollAxis(viewport, false, 5);
     const horizontal = new ScrollAxis(viewport, true, 2);
     let selected, initial, block, table, cursor, painted;
@@ -41,6 +41,10 @@ export function grid({ read, commit, changed }) {
         byId('address').textContent = '—';
         byId('value').textContent = '';
         byId('range').textContent = '';
+    }
+
+    function updateEditButton() {
+        edit.disabled = !canEdit() || !selected || !!cursor;
     }
 
     function mark(button, active) {
@@ -67,7 +71,7 @@ export function grid({ read, commit, changed }) {
         mark(button, true);
         byId('address').textContent = address(row, column);
         byId('value').textContent = excerpt(value);
-        edit.disabled = false;
+        updateEditButton();
         button.focus({ preventScroll: true });
         return true;
     }
@@ -85,6 +89,7 @@ export function grid({ read, commit, changed }) {
     }
 
     function begin(replacement) {
+        if (!canEdit()) return;
         const { row, column, value } = selected;
         byId('cell-title').textContent = address(row, column) + (names[column] ? ' · ' + label(column) : '');
         field.value = value;
@@ -98,6 +103,7 @@ export function grid({ read, commit, changed }) {
     }
 
     function change(value, advance = false) {
+        if (!canEdit()) return;
         const { row, column, value: before } = selected;
         if (before !== value) commit({ row, column, before, after: value }, advance);
         else if (advance && row + 1 < vertical.count) move(row + 1, column);
@@ -218,6 +224,13 @@ export function grid({ read, commit, changed }) {
 
     function resize(rows, columns) {
         if (!table) return;
+        // A file can start with several windows of empty records. Keep
+        // the first block until a later window establishes the width.
+        if (!rows || !columns) {
+            viewport.replaceChildren('No data rows. Check the header in File settings.');
+            return;
+        }
+        if (!table.isConnected) viewport.replaceChildren(table);
         const width = viewport.clientWidth - gutter;
         const height = viewport.clientHeight - headerHeight;
         const columnSize = Math.max(164, Math.floor(width / columns));
@@ -229,13 +242,10 @@ export function grid({ read, commit, changed }) {
         table.setAttribute('aria-rowcount', rows + 1);
         table.setAttribute('aria-colcount', columns + 1);
         refresh();
+        updateEditButton();
     }
 
     function open(file, headings, status, data) {
-        if (!status.rows || !status.columns) {
-            viewport.append('No data rows. Check the header in File settings.');
-            return;
-        }
         names = headings;
         block = data;
         table = document.createElement('table');
@@ -243,7 +253,6 @@ export function grid({ read, commit, changed }) {
         table.style.setProperty('--gutter', gutter + 'px');
         table.style.setProperty('--header', headerHeight + 'px');
         table.style.setProperty('--row', rowHeight + 'px');
-        viewport.replaceChildren(table);
         vertical.position = horizontal.position = 0;
         cursor = { row: 0, column: 0 };
         resize(status.rows, status.columns);
@@ -253,7 +262,7 @@ export function grid({ read, commit, changed }) {
         reading = false;
         if (!data) {
             cursor = null;
-            edit.disabled = !selected;
+            updateEditButton();
             return;
         }
         if (covered(data)) block = data;
@@ -261,6 +270,12 @@ export function grid({ read, commit, changed }) {
     }
 
     function update(row, column, value, advance) {
+        // Undo can target an offscreen cell. A scroll may cancel the
+        // pending selection before its row comes back from the worker.
+        if (selected?.row === row && selected.column === column) {
+            selected.value = value;
+            byId('value').textContent = excerpt(value);
+        }
         const button = buttonAt(row, column);
         if (block.rows[row - block.row] && column >= block.column && column < block.column + block.width) {
             block.rows[row - block.row][column - block.column] = value;
@@ -270,13 +285,13 @@ export function grid({ read, commit, changed }) {
     }
 
     viewport.onscroll = () => {
-        if (!table) return;
+        if (!table?.isConnected) return;
         vertical.scroll(viewport.scrollTop);
         horizontal.scroll(viewport.scrollLeft);
         if (cursor && (cursor.row < vertical.first || cursor.row >= vertical.after
             || cursor.column < horizontal.first || cursor.column >= horizontal.after)) {
             cursor = null;
-            edit.disabled = !selected;
+            updateEditButton();
         }
         refresh();
     };

@@ -83,9 +83,12 @@ csv.unparse([['']]); // '""'  — one empty cell
 csv.unparse([[]]);   // TypeError — a row needs at least one field
 ```
 
-To get the same strings back, read with typing off and use the same
-delimiter and quote character. Dates become ISO strings and bigints
-become decimal digits. Both `null` and `undefined` become empty fields.
+Well-formed Unicode strings round-trip with typing off and the same
+delimiter and quote character. UTF-8 encoding replaces unpaired UTF-16
+surrogates with U+FFFD, including in header names.
+
+Dates become ISO strings and bigints become decimal digits.
+Both `null` and `undefined` become empty fields.
 The Blob uses UTF-8 without a BOM and the MIME type `text/csv;charset=utf-8`.
 
 ## Save through a browser file handle
