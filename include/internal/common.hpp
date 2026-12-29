@@ -99,6 +99,12 @@
 #define CSV_CATCH(exception_declaration, ...)
 #endif
 
+// Repeat a member with a const-qualified overload. Put the Doxygen
+// comment inside the signature so both overloads inherit it. Keep
+// signatures with unparenthesized template commas outside this macro.
+#define CSV_CONST_OVERLOAD(signature, ...) \
+    signature __VA_ARGS__ \
+    signature const __VA_ARGS__
 
 // Detect C++ standard version BEFORE namespace to properly include string_view
 // MSVC: __cplusplus == 199711L unless /Zc:__cplusplus is set; use _MSVC_LANG instead.
@@ -385,29 +391,6 @@ namespace csv {
         #pragma endregion
         #endif
         #endif
-
-        // PAGE_SIZE macro could be already defined by the host system.
-#if defined(PAGE_SIZE)
-#undef PAGE_SIZE
-#endif
-
-// Get operating system specific details
-#if defined(_WIN32)
-        inline int getpagesize() {
-            _SYSTEM_INFO sys_info = {};
-            GetSystemInfo(&sys_info);
-            return std::max(sys_info.dwPageSize, sys_info.dwAllocationGranularity);
-        }
-
-        CSV_INLINE_VARIABLE const int PAGE_SIZE = getpagesize();
-#elif defined(__linux__) 
-        CSV_INLINE_VARIABLE const int PAGE_SIZE = getpagesize();
-#else
-        /** Size of a memory page in bytes. Used by
-         *  csv::internals::CSVFieldArray when allocating blocks.
-         */
-        CSV_INLINE_VARIABLE const int PAGE_SIZE = 4096;
-#endif
 
         /** Default source-input budget per parser worker (10MB).
          * 

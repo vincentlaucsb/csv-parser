@@ -22,9 +22,16 @@ when results conflict.
 
 ## End-to-end reads
 
-- Run explicit-format and guessed-format reads separately on the same input.
-  Match the delimiter, quoting and header interpretation. Include file open,
-  reader setup, any format inference, the requested work and reader teardown.
+- Use one format per workload by default. Set the format explicitly for
+  parser throughput so inference adds no timing noise. Use guessed format
+  when the workload includes inference.
+- Compare both formats only when the change can affect them differently,
+  such as delimiter or header inference, preview sampling, or vector
+  capacity estimates derived from the sample. Run them separately on the
+  same input, verify the same delimiter, quoting and header interpretation,
+  and report the results separately.
+- Include file open, reader setup, any format inference, the requested work
+  and reader teardown in the timed region.
 - Compare equivalent workloads. Keep streaming and full collection separate.
   For vector collection, verify the ordered checksum and destroy the vector
   after timing. For a checksum workload, time the hashing and verify the
@@ -48,7 +55,8 @@ when the direction depends on run order or fails to repeat.
 ## Reporting
 
 Record revisions, reproduction commands, CPU, OS, compiler and flags, active
-SIMD backend, worker counts, fixture identity, cache state and timing boundaries.
+SIMD backend, worker counts, format selection, fixture identity, cache state
+and timing boundaries.
 Keep raw paired samples, verification results and reruns with the benchmark
 case. Summarize gains, regressions and uncertainty in the PR. Distinguish
 correctness checks on other architectures from measured throughput.

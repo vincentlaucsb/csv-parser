@@ -538,33 +538,6 @@ TEST_CASE("Exception propagation through all entry points", "[error_handling][ap
     }
 }
 
-TEST_CASE("System error contains diagnostic information", "[error_handling][diagnostics]") {
-    SECTION("Mmap error message includes file information") {
-        std::string error_msg;
-        
-        try {
-            CSVReader reader("/tmp/definitely_does_not_exist_xyz.csv");
-            for (auto& row : reader) { (void)row; }
-            REQUIRE(false); // Should not reach here
-        }
-        catch (const std::system_error& e) {
-            error_msg = e.what();
-        }
-        catch (const std::exception& e) {
-            // May throw runtime_error before mmap if file doesn't exist
-            error_msg = e.what();
-        }
-        
-        // Error message should be informative
-        REQUIRE(!error_msg.empty());
-        
-        // If it's a system_error from mmap (not file open error), 
-        // it should contain diagnostic info
-        if (error_msg.find("Memory mapping failed") != std::string::npos) {
-            REQUIRE(error_msg.find("file=") != std::string::npos);
-        }
-    }
-}
 #endif
 
 #include "shared/explicit_error_helpers.hpp"
@@ -625,6 +598,63 @@ TEST_CASE("Explicit reads report late row errors and remain failed", "[explicit_
         validate(*reader);
     }
 }
+
+#if !defined(__EMSCRIPTEN__)
+TEST_CASE("Losing a file after opening reports the first failed mapping",
+    "[explicit_errors][error_handling][mmap]") {
+    const std::string path = "tests/data/fake_data/disappearing_mmap.csv";
+    const std::string header = "id,note\n";
+    const std::string suffix = ",awaiting-remap\n";
+    const size_t row_bytes = 7 + suffix.size();
+    const size_t preview_rows = (internals::CSV_HEAD_PREVIEW_SIZE - header.size()) / row_bytes;
+    const size_t offset = header.size() + preview_rows * row_bytes;
+    const size_t budget = internals::CSV_CHUNK_SIZE_DEFAULT;
+
+    CSVError error;
+    CSVFormat format;
+    format.header_row(0).threading(false);
+    REQUIRE(format.try_delimiter(',', error));
+    REQUIRE(format.try_chunk_size(budget, error));
+    std::unique_ptr<CSVReader> reader;
+    {
+        FileGuard file(path);
+        std::ofstream output(path, std::ios::binary);
+        output << header;
+        for (size_t i = 0; i < large_row_count; ++i) output << 1000000 + i << suffix;
+        output.close();
+        REQUIRE(output.good());
+        reader = CSVReader::try_open(path, error, format);
+        REQUIRE(reader);
+        REQUIRE_FALSE(error);
+    }
+
+    // The preview owns its bytes. Only a request beyond its last complete
+    // row should need the file again and fail to map the next window.
+    CSVRow row;
+    size_t count = 0;
+    while (reader->try_read_row(row, error)) ++count;
+    REQUIRE(count == preview_rows);
+    REQUIRE(error.code == CSVErrorCode::MappingFailed);
+    REQUIRE(error.system);
+    const auto system = error.system;
+    const std::string context = "Memory mapping failed during CSV parsing: file='" + path
+        + "' offset=" + std::to_string(offset) + " length=" + std::to_string(budget);
+    CHECK(std::string(error.context) == context);
+    REQUIRE_FALSE(reader->try_has_next_row(error));
+    CHECK(error.code == CSVErrorCode::MappingFailed);
+    CHECK(error.system == system);
+    CHECK(std::string(error.context) == context);
+#if CSV_EXCEPTIONS_ENABLED
+    try {
+        reader->read_row(row);
+        FAIL("Expected a mapping failure");
+    } catch (const std::system_error& caught) {
+        CHECK(caught.code() == system);
+        CHECK(std::string(caught.what()) == std::system_error(system, context).what());
+    }
+#endif
+}
+#endif
 
 TEST_CASE("A worker read failure is returned after the initial window", "[explicit_errors][chunk_boundary]") {
     const bool threaded = GENERATE(false, true);
@@ -725,10 +755,23 @@ TEST_CASE("The final row fits only within the source window budget",
     }
 }
 
+TEST_CASE("A synchronous scheduler skips background publication", "[threading][scheduler]") {
+    internals::CSVReadScheduler scheduler(false);
+    bool ran = false;
+    bool published = false;
+    scheduler.run([&] { ran = true; }, [&] { published = true; });
+    CHECK(ran);
+    CHECK_FALSE(published);
+#if CSV_EXCEPTIONS_ENABLED
+    REQUIRE_THROWS_AS(scheduler.run([] { throw std::runtime_error("inline"); }), std::runtime_error);
+    REQUIRE_NOTHROW(scheduler.rethrow_exception_if_any());
+#endif
+}
+
 #if CSV_ENABLE_THREADS
 TEST_CASE("Read scheduler reuses its coordinator until shutdown", "[threading][scheduler]") {
     std::atomic<unsigned> completed{0};
-    internals::CSVReadScheduler scheduler;
+    internals::CSVReadScheduler scheduler(true);
     auto record_completion = [&completed] {
         // Thread-local state survives successive tasks on the same live
         // coordinator even on platforms that recycle thread IDs.
@@ -757,9 +800,75 @@ TEST_CASE("Read scheduler reuses its coordinator until shutdown", "[threading][s
 }
 
 #if CSV_EXCEPTIONS_ENABLED
+namespace {
+    struct WindowFailure {};
+
+    // Fail after the real source publishes its first window. Ordinary
+    // stream failures happen during refill, before any rows are published.
+    class FailingWindow : public internals::parser::CSVParserDriverBase {
+    public:
+        explicit FailingWindow(std::unique_ptr<CSVParserDriverBase> source)
+            : source_(std::move(source)) {}
+
+        void next(size_t) override {
+            source_->next_rows();
+            eof_ = true;
+            throw WindowFailure{};
+        }
+
+    private:
+        using Window = internals::parser::CSVSourceWindow;
+        Window load_window(Window&, size_t) override { return {}; }
+        std::unique_ptr<CSVParserDriverBase> source_;
+    };
+
+    class FailingReader : public CSVReader {
+    public:
+        explicit FailingReader(CSVReader&& source) : CSVReader(std::move(source)) {
+            parser.reset(new FailingWindow(std::move(parser)));
+        }
+
+        size_t queued() const { return records->size(); }
+    };
+}
+
+TEST_CASE("A moved reader delivers queued rows before its worker exception", "[threading][scheduler]") {
+    const auto& path = large_csv(false);
+    auto format = large_format(true);
+    format.speculative_parallel_threads(1);
+    auto check = [&](CSVReader&& opened) {
+        CSVError error;
+        FailingReader source(std::move(opened));
+        REQUIRE(source.try_has_next_row(error));
+        FailingReader moved(std::move(source));
+        const size_t queued = moved.queued();
+        REQUIRE(queued > 1);
+
+        std::istringstream replacement("id,value\n42,7\n");
+        CSVReader destination(replacement, large_format(false));
+        destination = std::move(moved);
+        std::vector<CSVRow> rows;
+        REQUIRE(destination.try_read_chunk(rows, queued, error));
+        REQUIRE(rows.size() == queued);
+        CHECK(rows.front().try_field(0, error).get_sv() == "0");
+        CHECK(rows.back().try_field(0, error).get_sv() == std::to_string((queued - 1) * 5));
+        REQUIRE_THROWS_AS(destination.try_has_next_row(error), WindowFailure);
+        CHECK_FALSE(destination.try_has_next_row(error));
+        CHECK_FALSE(error);
+    };
+
+    SECTION("Mapped file") {
+        check(CSVReader(path, format));
+    }
+    SECTION("Stream") {
+        std::ifstream source(path, std::ios::binary);
+        check(CSVReader(source, format));
+    }
+}
+
 TEST_CASE("Read scheduler recovers from publication and task exceptions", "[threading][scheduler]") {
     std::atomic<unsigned> completed{0};
-    internals::CSVReadScheduler scheduler;
+    internals::CSVReadScheduler scheduler(true);
     auto record_completion = [&completed] {
         completed.fetch_add(1, std::memory_order_relaxed);
     };

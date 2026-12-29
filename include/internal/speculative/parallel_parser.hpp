@@ -157,33 +157,18 @@ namespace csv {
             ParallelChunkParser(
                 const ParseFlagMap& parse_flags,
                 const WhitespaceMap& ws_flags,
-                size_t worker_count = 1,
-                const Config& config = Config()
-            ) : ParallelChunkParser(parse_flags, ws_flags,
-                std::make_shared<internals::parallel::IndexedTaskPool>(worker_count == 0 ? 1 : worker_count),
-                config) {}
-
-            ParallelChunkParser(
-                const ParseFlagMap& parse_flags,
-                const WhitespaceMap& ws_flags,
                 const std::shared_ptr<internals::parallel::IndexedTaskPool>& task_pool,
                 const Config& config
             ) : parse_flags_(parse_flags),
                 ws_flags_(ws_flags),
                 config_(config),
                 task_pool_(task_pool) {
+                CSV_DEBUG_ASSERT(task_pool_ && task_pool_->worker_count() > 1);
                 this->init_worker_parsers();
             }
 
-            ~ParallelChunkParser() {}
-
             ParallelChunkParser(const ParallelChunkParser&) = delete;
             ParallelChunkParser& operator=(const ParallelChunkParser&) = delete;
-
-            ParsedChunk<Payload> parse_chunk(const SpeculativeParseChunk& chunk) const {
-                Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
-                return this->parse_chunk_with(parser, chunk);
-            }
 
             template<typename RowSink>
             ParallelCSVParseResult parse_chunks(
@@ -191,6 +176,7 @@ namespace csv {
                 RowSink& output,
                 bool finish = true
             ) {
+                CSV_DEBUG_ASSERT(chunks.size() > 1);
                 ParallelCSVParseResult result;
                 result.chunks_processed = chunks.size();
                 for (size_t i = 0; i < chunks.size(); ++i) {
@@ -207,36 +193,21 @@ namespace csv {
                     CSV_DEBUG_ASSERT(worker < this->worker_parsers_.size());
                     parsed[index] = this->parse_chunk_with(this->worker_parsers_[worker], chunks[index]);
                 };
-                const bool parallel = this->task_pool_->worker_count() > 1 && chunks.size() > 1;
-                // Only packed rows consistently benefit from waking the
-                // coordinator for each ready prefix. Bound records and
-                // compact batches keep a single barrier per window.
-                if (parallel && std::is_same<Payload, std::vector<CSVRow>>::value) {
-                    this->task_pool_->parallel_for_ordered(chunks.size(), parse, release);
-                }
-                else {
-                    if (parallel) this->task_pool_->parallel_for(chunks.size(), parse);
-                    else {
-                        Parser parser(this->parse_flags_, this->ws_flags_, this->config_);
-                        for (size_t i = 0; i < chunks.size(); ++i)
-                            parsed[i] = this->parse_chunk_with(parser, chunks[i]);
-                    }
-                    for (size_t i = 0; i < parsed.size(); ++i) release(i);
-                }
+                // Validate each ready prefix in source order while workers
+                // finish later slices. Only the coordinator touches the sink.
+                this->task_pool_->parallel_for_ordered(chunks.size(), parse, release);
                 validator.finish(finish);
 
                 result.repair_count = validator.repair_count();
                 result.diagnostics.validation_repairs += result.repair_count;
                 result.has_pending_suffix = validator.has_pending_suffix();
                 result.ending_state = validator.expected_start_state();
-                if (!chunks.empty()) {
-                    if (validator.has_pending_suffix()) {
-                        result.complete_prefix_length = validator.pending_suffix().offset - chunks.front().offset;
-                    }
-                    else {
-                        result.complete_prefix_length =
-                            chunks.back().offset + chunks.back().bytes.size() - chunks.front().offset;
-                    }
+                if (result.has_pending_suffix) {
+                    result.complete_prefix_length = validator.pending_suffix().offset - chunks.front().offset;
+                }
+                else {
+                    result.complete_prefix_length =
+                        chunks.back().offset + chunks.back().bytes.size() - chunks.front().offset;
                 }
                 return result;
             }
@@ -282,9 +253,6 @@ namespace csv {
 
             void init_worker_parsers() {
                 const size_t worker_count = this->task_pool_->worker_count();
-                if (worker_count <= 1) {
-                    return;
-                }
 
                 this->worker_parsers_.reserve(worker_count);
                 for (size_t i = 0; i < worker_count; ++i) {

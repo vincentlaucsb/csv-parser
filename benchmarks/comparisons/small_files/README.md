@@ -7,9 +7,9 @@ Field verification and vector destruction happen afterward.
 
 | Reader | 30 rows, median per file | 1,177 rows, median per file | 30 rows, total | 1,177 rows, total |
 |---|---:|---:|---:|---:|
-| csv-parser | 40.13 µs | 241.1 µs | 1.033 s | 6.089 s |
-| Glaze 7.5.0 | 36.94 µs | 301.2 µs | 0.950 s | 7.667 s |
-| fast-cpp-csv-parser\* `574a9fe4` | 410.7 µs | 715.7 µs | 10.029 s | 17.893 s |
+| csv-parser | 36.56 µs | 226.6 µs | 0.916 s | 5.908 s |
+| Glaze 7.5.0 | 35.08 µs | 287.6 µs | 0.883 s | 7.363 s |
+| fast-cpp-csv-parser\* `574a9fe4` | 414.6 µs | 700.1 µs | 9.805 s | 17.067 s |
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in
 the larger file to an adjacent `double` on MSVC. For example, it returned
@@ -25,8 +25,10 @@ library and file. Each total sums 24,000 timed reads. `rounded_prices` counts
 inexact prices per round. The renderer marks a reader with an asterisk if
 any round reports a difference.
 
-Glaze had the lowest median on the 30-row file in each of four processes.
-csv-parser led on the 1,177-row file in all four processes.
+Glaze had the lowest median across all 96 rounds on the 30-row file.
+Glaze and csv-parser each led in two of the four processes. On the
+1,177-row file, csv-parser led in all four.
+
 The [30-row input](mixed30.csv) is a byte-for-byte prefix
 of the larger file. The larger file is the first to cross 100,000 bytes
 using the [mixed fixture generator](../../internal/small_files/run.py).
@@ -56,7 +58,7 @@ run inside the timer. Glaze and fast-cpp-csv-parser use their own numeric parser
 
 Windows 11 build 26300, i5-12400, WD40EZAZ HDD, MSVC 19.51 x64 Release,
 `/O2 /MD /EHsc /arch:AVX2`, C++23 benchmark and C++20 library. The parser
-source matches `808b2da5`. We pinned each process to logical CPU 6.
+source matches `4ebfda30`. We pinned each process to logical CPU 6.
 Both inputs use CRLF line endings.
 
 | Rows | Bytes | SHA-256 |

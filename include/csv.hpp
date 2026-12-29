@@ -39,6 +39,8 @@ SOFTWARE.
 #include "internal/csv_utility.hpp"
 #include "internal/csv_writer.hpp"
 
+#undef CSV_CONST_OVERLOAD
+
 /** INSERT_CSV_SOURCES **/
 
 #endif

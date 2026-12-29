@@ -41,14 +41,21 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Orchestrates parser lifecycle, worker cycle, and row retrieval.
   - Holds parser, queue, format, and terminal operational-error state.
 
-- CSVReadScheduler
-  - Internal concrete scheduler selected from sync/thread-capable implementations.
-  - Owns worker-thread launch/join and optional user-exception transfer so CSVReader does not
-    intermix public facade logic with compile-time threading branches.
+- [CSVReadScheduler](parser/scheduler.hpp)
+  - Runs tasks inline by default. Only background readers allocate a
+    coordinator when the driver resolves the format. Threadless builds
+    omit the coordinator entirely.
+  - The first asynchronous request starts the thread. A reader move
+    stops the source thread and transfers coordinator ownership, including
+    any pending exception, alongside the queues. A later request can
+    restart the thread without allocating another coordinator.
 
 - CSVRow
   - Owns a decoded record through a shared arena block.
   - Resolves field slices and supports index/name access.
+  - Forward and reverse field iterators share value-returning navigation
+    in `iterator.hpp`. Each concrete type defines its own direction and
+    keeps the original row span alive.
 
 - CSVField
   - Field-level typed conversion facade.
@@ -67,6 +74,13 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     the current proxy and expose reference/pointer-like `operator*` and
     `operator->`, as `CSVReader` does. `CSVRow` field iteration instead returns
     temporary field values, as described below.
+  - The indexed proxy iterator in `iterator.hpp` assigns the row proxy
+    by value. A column rebinds the cached cell in place on each read,
+    even at the same position. Edited text is copied under the overlay
+    lock once per dereference and can reuse the cell's string capacity.
+    Postfix movement copies only the position and accessor state.
+    Indexed text reads reuse the physical column and overlay from the
+    checked binding. Neither path caches a binding across edits.
   - DataFrame is deliberately row-backed. Structural edits use the simplest
     reliable strategy for each operation instead of forcing a uniform storage
     abstraction: row insert/erase mutate row vectors directly, column insert
@@ -85,6 +99,10 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     output policy stages typed values for selected fields as the scanner
     completes them.
   - Receives source windows after leading BOM handling by the orchestrator.
+  - Seed a partial chunk through `ParserChunkOptions`. The returned
+    `ParserChunkResult` reports the ending state and complete prefix
+    before EOF handling. Both source adapters use the format-based
+    driver, which still resets the scanner for replay and split CRLF.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
 - CSVParserDriverBase
@@ -103,13 +121,25 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp
   - Speculative scanner, row-fragment validation/repair, and optional threaded chunk parser.
   - Speculative-only helpers live under `csv::internals::speculative`.
-  - Compiled out when `CSV_ENABLE_THREADS=0`.
+  - Parallel parsing needs threads, a pool with multiple workers and
+    at least two slices. The WebAssembly bridge enables the scanner
+    and validator alone with `CSV_ENABLE_SPECULATIVE_SCAN`.
+  - For packed rows, bound records and compact callback batches,
+    [parallel_for_ordered](parallel/indexed_task_pool.hpp) lets the
+    coordinator validate and publish consecutive ready slices while
+    other workers finish the window. It releases the pool mutex before
+    validation and drains all workers before returning.
 
 - parser/orchestrator.hpp
+  - The driver passes `CSVParseOrchestratorArgs` to the factory, which
+    selects eager or lazy classification once. The factory and constructor
+    borrow settings only during construction. See the
+    [constructor argument guidance](AGENTS.md#constructor-arguments).
   - Chooses serial or speculative execution from the same format and window
-    criteria for ordinary and bound records. Speculative workers fill their
-    existing chunk vectors with the requested record type. Validation and
-    repair precede transfer of each vector into the shared queue implementation.
+    criteria for ordinary rows, bound records and compact callbacks.
+    This is the sole window dispatch point. One-worker and short windows
+    stay local. Workers fill each speculative slice with the requested
+    record type. Validation and repair precede transfer to the shared queue.
     Only the caller commits a validated record to its destination variables.
   - Owns Unicode BOM handling: scans the first source window once, rejects UTF-16/UTF-32,
     and hands parsers a BOM-free view while reporting completed prefixes in source bytes.
@@ -125,14 +155,18 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 ### Internal storage and transport
 
 - RawCSVData
-  - Owns a stable block of packed records, a column-name handle, a lazy JSON
-    converter and optional eager scalar storage. It has no input owner.
+  - Owns a stable block of packed records, a column-name handle and a lazy
+    JSON converter. It has no input owner.
   - Stores the source window's absolute start. Each parsed row adds its
     local start for `byte_offset()` and reports the original `raw_length()`.
 
 - ReaderQueue<CSVRow>
   - Owns a SingleThreadDeque for local rows and detached batches. Only a
     background coordinator needs a ThreadSafeDeque for producer handoff.
+  - [ThreadSafeDeque](thread_safe_deque.hpp) publishes singleton and
+    vector batches through the same locked append. A chunk read detaches
+    a vector with its cursor or gathers a bounded run of singletons using
+    the same locked drain as `RowCollection::drain_front`.
   - The driver chooses background handoff once when it resolves the
     format. A complete preview with one worker uses synchronous ordinary
     and bound reads. The queue preserves that choice across reader moves.
@@ -209,7 +243,10 @@ The reader and writer share compile-time record discovery under
 
 - [traits.hpp](reflection/traits.hpp) checks factories and mappings.
   A static `from_csv_row` takes precedence for reading and consumes
-  ordinary rows. A const `to_csv_fields` takes precedence for writing.
+  ordinary rows. A batch uses the ordinary queue and calls the factory
+  on the caller thread after consuming each accepted row. If the factory
+  throws, earlier records stay in the output and the remaining rows
+  stay queued. A const `to_csv_fields` takes precedence for writing.
   Only a factory with `csv_header()` supplies a factory header.
 - Otherwise [visitation.hpp](reflection/visitation.hpp) calls
   `record_traits<T>::columns` in every supported standard. The order of
@@ -290,6 +327,10 @@ unread record's offset in those bytes. A width error uses that same span.
 
 [Member callbacks](csv_callback.hpp) drain buffered ordinary rows before
 switching to direct scanning. A serial stop retains the driver suffix.
+On-demand callbacks can drain validated prefixes as they arrive. For
+void callbacks on large files the prefetch pipeline joins the current
+window, then starts the next window if available before draining the
+current queue.
 Parallel stops retain validated [callback batches](parser/callback_batch.hpp)
 in the existing active queue slot without a binding plan. Another callback
 continues at the saved batch index. Switching consumers instead restores
@@ -332,9 +373,12 @@ and decoded rows can coexist with lower peak memory. A file known to fit in the
 full budget stays in a single window. If the first record exceeds
 that request, `read_window()` retries at the full limit. Bound reads and
 explicit byte requests keep their own window sizes. Setting
-`chunk_size()` explicitly fixes the total window size. Speculative workers parse
-adjacent slices of that window and repair cross-slice records by extending a
-view into the same input. File readers remap from the first incomplete record.
+`chunk_size()` explicitly fixes the total window size. For packed rows,
+bound records and compact callbacks, speculative slices are capped at
+5,000,000 bytes (`CSV_CHUNK_SIZE_DEFAULT / 2`). This cap leaves the source
+budget and single-worker reads unchanged. The coordinator joins records
+across adjacent slices by extending a view into the same input. File
+readers remap from the first incomplete record.
 Stream readers retain that tail, move it to the start of a reusable buffer when
 no bound views still refer to it, and fill the remaining space directly from the
 stream. An unknown-length stream limits initial demand to at most 10 MB
@@ -368,12 +412,12 @@ checks in `check_for_rows()` and `initial_read()` occur only after
 `CSVReadScheduler` has joined. Preserve that ownership and join ordering instead
 of exposing the flag to an unsynchronized observer.
 
-Ordinary and bound reads share the queue handoff and scheduling policy. A threaded
-reader starts one coordinator on its first asynchronous request. The coordinator
-sleeps between requests, and the reader waits for its current task before
-inspecting source state. On demand, the coordinator fills or maps a full input
-window and uses the existing speculative worker pool to parse it. Public row counts
-advance on consumption, and worker failures surface after earlier rows. See
+Ordinary and bound reads share the background handoff policy. The reader
+asks the queue directly whether to wait for more rows. When publication
+ends, it joins the current task and rechecks the queue before reporting
+a failure or inspecting source exhaustion. The coordinator sleeps between
+requests and can parse a window locally or use the speculative pool.
+Public row counts advance on consumption. See
 [ThreadSafeDeque synchronization](THREADSAFE_DEQUE_DESIGN.md).
 
 Speculative diagnostics have a stronger snapshot requirement. The worker merges
@@ -439,11 +483,13 @@ header longer than the mmap head buffer.
 
 ### Field storage and conversion contract
 
-A record contains a native-endian 32-bit field count, one more 32-bit
-offset than fields, then contiguous decoded bytes. Two adjacent offsets
-give a constant-time field range. Equal offsets encode an empty field.
-Reads and writes use fixed-size `memcpy` because records can start at any
-byte. This layout is private and has no persistence guarantee.
+`CSVRow` and its iterators carry the width. Each record starts with a
+32-bit offset to its optional scalar values, measured from the record
+start. A zero marks a lazy row. Next come one more 32-bit offset than
+fields and the contiguous decoded text. Adjacent offsets into the text
+delimit each field. Equal offsets encode an empty field. Records and
+scalars may start at any byte, so access uses fixed-size `memcpy`. The
+format is native-endian, private and confined to the current process.
 
 The scanner trims configured whitespace and writes the field once, compacting
 doubled quotes directly into the payload. The writer estimates the width
@@ -453,11 +499,15 @@ from 4 to 256 KiB. Larger records get larger blocks. Unrepresentable records
 yield `RowTooLarge`. A failed speculative fragment can still be discarded
 before an error reaches the consumer.
 
-Eager records have a private four-byte prefix indexing block-local scalar
-storage. Classification happens after relocation and trimming. Each field
-needs at least four bytes of offset storage, so the block size bounds the
-scalar directory before publication. Lazy blocks omit the prefix and do
-not allocate scalar storage.
+When allocating a text block, the eager `PackedWriter` reserves space for
+one scalar per field seen so far, subject to the text size limit. This
+avoids copying a large field just to append its scalar. The writer
+classifies the final text and appends one `CSVFieldScalar` per field
+before publishing the row. If the values do not fit, the writer moves
+only the unfinished record to a fresh block.
+A reader copies the indexed value into its `CSVField`. Text views and
+native bindings bypass these values. A `from_csv_row` factory gets an
+ordinary row and can use its cached values through field access.
 
 For width errors the consumer joins the worker before using the queued
 record's original offset and length to copy its text from the resident
@@ -479,16 +529,18 @@ edit strategies symmetric.
 
 Current structural edit policy:
 
-- Clean row/cell access: `data_frame::DataFrameStorage` centrally selects a
-  concrete `CleanDataFrame` or `DirtyDataFrame` through an atomic tagged pointer.
-  Calls remain direct and inlineable, with no vtable or C++17 variant dependency.
-  Clean handling owns physical rows/names; dirty handling owns visible names,
-  sparse overlays, and logical-to-physical mapping. Facade features never inspect
-  the active state themselves.
+- [Row and cell access](../../docs/architecture/paths.md#dataframe-storage)
+  uses one acquire load per backend selection inside `DataFrameStorage`.
+  Null selects `CleanDataFrame`, which owns physical rows and names. A
+  published `DirtyDataFrame` supplies visible names, sparse overlays and
+  logical-to-physical mapping. Checked binding validates and maps against
+  the same selection. Calls remain direct and inlineable in C++11.
 - First-edit promotion: construct all dirty state before release publication and
   retain the clean backing object for readers that captured the previous backend.
   Mutable cells bind to the stable selector. Structural changes and moves are
-  exclusive; read operations do not acquire a transition lock.
+  exclusive. Moves rebind the dirty backend to its new clean backing before
+  publication. Readers never inspect the owning `unique_ptr` or acquire the
+  transition lock.
 - Read-only column views: `data_frame::RowViewAccessor` reuses `CSVRow`'s decoded,
   trimmed field extraction without constructing a scalar-aware `CSVField`.
   Both backends use it for parsed values; dirty overlays retain their own lookup.
@@ -530,8 +582,10 @@ same decoding, trimming and optional eager-scalar path as indexed access.
 Each iterator owns its original `RawCSVDataPtr` and captures `data_start`,
 `fields_start`, row length and column position. There is no parent-row pointer:
 reader reuse, assignment or destruction of the original row cannot redirect the
-iterator. The returned field itself does not own the bytes; a row or iterator
-for its chunk must outlive use of the field or its string views.
+iterator. Dereference and subscripting decode the packed field and optional
+scalar directly from that span. Neither creates another shared owner.
+The returned field borrows the bytes. A row or iterator for its chunk
+must outlive use of the field or its string views.
 
 An iterator-owned reference is unsafe when a standard adaptor dereferences a
 temporary iterator, and a chunk-owned field cache would retain one wrapper per
@@ -581,7 +635,7 @@ This invariant is canonical here and summarized in the root `AGENTS.md` guidance
 
 - Reader worker/iteration behavior, worker-owned EOF, and concurrent diagnostics
   publication:
-  - csv_reader.hpp, csv_reader.cpp, csv_reader_iterator.cpp, parser/scheduler.hpp,
+  - csv_reader.hpp, csv_reader.cpp, iterator.hpp, parser/scheduler.hpp,
     parser/driver.hpp, parser/orchestrator.hpp
 
 - Field extraction, backing storage, and trimming/unescaping:
@@ -634,10 +688,11 @@ For full testing strategy, checklist, and conventions, see:
   DataFrame rows check physical bounds before visiting the fields.
 - Writer checked operations observe stream status and preserve borrowed exception masks.
   File close is explicit when failure must be observed; destructors do best-effort cleanup.
-  `checked_field_range.hpp` adapts checked row access into a C++11 field range for
-  the shared range serializer in both exception modes. It validates proxies,
-  retains each field's owned storage through serialization, and stops on the
-  first access error. The writer discards the failed row's buffered prefix
-  before returning that error, while retaining previously buffered records.
+  In both exception modes, `DelimWriter::append_checked_row` validates
+  proxies before reading the width. It fetches each field by index and
+  keeps it alive until the writer has escaped its text. On the first
+  access error the writer drops only the current row's buffered prefix.
+  Checked frames write the header first, then share the batch loop with
+  C++20 `try_write_rows`. Each drain checks stream status before advancing.
 - Errors do not promise rollback of consumed input or emitted output. Allocation and
   resource-failure recovery is outside the explicit-error contract.

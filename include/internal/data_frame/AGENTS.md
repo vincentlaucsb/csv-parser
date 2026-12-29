@@ -6,9 +6,10 @@ namespace `csv`; the folder split is for maintainability, not a namespace move.
 ## Storage Model
 
 `DataFrame` delegates storage operations through private
-`internals::data_frame::DataFrameStorage`. Its C++11 tagged pointer selects
-concrete `CleanDataFrame` or `DirtyDataFrame` implementations without virtual
-dispatch. State checks belong only in this selector, never in facade features.
+`internals::data_frame::DataFrameStorage`. Load its published dirty pointer
+once per selection with acquire ordering. Null selects the clean backing.
+Keep ownership in a separate `unique_ptr` and never read it on the concurrent
+read path. State checks belong only in storage, never in facade features.
 `CleanDataFrame` owns the native `std::vector<CSVRow>` and physical column names.
 `DirtyDataFrame` owns visible names, sparse overlays, and column mapping.
 Clean reads access parsed rows directly, without overlay slots or mapping.
@@ -23,7 +24,7 @@ The guiding rule is:
 Current structural edit strategy:
 
 - Cell assignment activates dirty handling lazily. Taking mutable row/cell
-  proxies does not allocate overlays or activate the flag.
+  proxies leaves clean storage untouched and allocates no overlays.
 - Row insert/erase delegates to the active concrete backend. Dirty handling
   shifts overlay slots alongside native rows; row and slot capacity is prepared
   before committing keyed insertion metadata.
@@ -76,12 +77,11 @@ compaction/materialization API over adding hot-path indirection for all access.
 
 ## Test Expectations
 
-Put general DataFrame behavior tests in `tests/test_data_frame.cpp`; put
-clean/dirty transitions and edit-preservation regressions in
-`tests/test_data_frame_dirty.cpp`. Both belong to the `data_frame_test` target.
-For writer
-compatibility, also check `tests/test_write_csv.cpp` when row-like output or
-`to_sv_range()` behavior changes.
+Keep the `data_frame_test` suite in [tests/data_frame/](../../../tests/data_frame/).
+Use `test_data_frame.cpp` for general behavior, `test_data_frame_dirty.cpp`
+for storage transitions and edit preservation, and `test_data_frame_etl.cpp`
+for batch and parallel operations. Also check `tests/test_write_csv.cpp`
+when row-like output or `to_sv_range()` behavior changes.
 
 Structural edit tests should cover:
 

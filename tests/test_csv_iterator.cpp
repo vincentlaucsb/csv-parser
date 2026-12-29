@@ -3,6 +3,7 @@
 //
 
 #include <catch2/catch_all.hpp>
+#include <memory>
 #include "csv.hpp"
 using namespace csv;
 
@@ -87,6 +88,18 @@ TEST_CASE("Test CSVRow Iterator", "[test_csv_row_iter]") {
 /////////////////////////
 // CSVReader Iterators //
 /////////////////////////
+
+TEST_CASE("Const and mutable reader iterators address the same cached record", "[read_ints_iter]") {
+    struct Record {
+        void operator&() const = delete;
+    };
+    CSVReader::row_iterator<Record> it;
+    const auto& view = it;
+    Record& record = *view;
+    CHECK(std::addressof(*it) == std::addressof(record));
+    CHECK(it.operator->() == std::addressof(record));
+    CHECK(view.operator->() == std::addressof(record));
+}
 
 //! [CSVReader Iterator 1]
 #ifndef __EMSCRIPTEN__

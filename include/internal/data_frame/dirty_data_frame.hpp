@@ -10,7 +10,7 @@ namespace csv {
              * Physical rows stay in the stable clean backing; promotion leaves readers
              * and proxies bound to the same objects. Structural operations are exclusive.
              */
-            class DirtyDataFrame : public RowBackend {
+            class DirtyDataFrame {
             public:
                 explicit inline DirtyDataFrame(CleanDataFrame& backing, bool allocate_edits = true)
                     : backing_(&backing), names_(backing.names()) {
@@ -44,12 +44,6 @@ namespace csv {
                 inline CellBinding bind(size_t row, size_t column) const {
                     validate_column(column, n_cols());
                     return CellBinding{find_edits(row), physical_column(column)};
-                }
-                inline csv::string_view view(size_t row, size_t column) const {
-                    const CellBinding cell = bind(row, column);
-                    csv::string_view value;
-                    if (cell.overlay && cell.overlay->try_get_view(cell.physical_column, value)) { return value; }
-                    return RowViewAccessor::view(backing_->rows()[row], cell.physical_column);
                 }
                 inline CSVRow make_inserted_row(const std::vector<std::string>& row, CSVError& error) const {
                     if (!validate_row(row, n_cols(), error)) return {};

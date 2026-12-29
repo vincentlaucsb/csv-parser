@@ -626,7 +626,7 @@ TEST_CASE("ETL stats helper: persons.csv", "[data_frame][etl][stats]") {
 #endif
 #endif
 
-#include "shared/explicit_error_helpers.hpp"
+#include "../shared/explicit_error_helpers.hpp"
 
 using namespace csv;
 using namespace csv_test::explicit_errors;
@@ -762,4 +762,108 @@ TEST_CASE("Failed chunk processing leaves later rows available", "[etl][source_b
         REQUIRE(reader);
         validate(*reader, &input);
     }
+}
+
+TEST_CASE("Type inference returns a type that holds every value in a mixed column", "[data_frame][etl][csv_data_types]") {
+    struct TypeCase {
+        const char* first;
+        const char* second;
+        DataType expected;
+    };
+    const std::vector<TypeCase> cases = {
+        // Ordinary integers widen to floating point beside a decimal
+        { "3", "70000", DataType::CSV_INT32 },
+        { "3", "2.5", DataType::CSV_DOUBLE },
+        { "9223372036854775807", "2.5", DataType::CSV_DOUBLE },
+        { "3", "9223372036854775808", DataType::CSV_BIGINT },
+        { "9223372036854775808", "9223372036854775809", DataType::CSV_BIGINT },
+        { "9223372036854775809", "2.5", DataType::CSV_STRING },
+        // Only text holds values of unrelated types
+        { "true", "3", DataType::CSV_STRING },
+        { "true", "2.5", DataType::CSV_STRING },
+        { "true", "2024-01-02", DataType::CSV_STRING },
+        { "2024-01-02", "3", DataType::CSV_STRING },
+        { "2024-01-02", "2.5", DataType::CSV_STRING },
+        // No numeric DataType holds a value outside the double range
+        { "3", "1e999", DataType::CSV_STRING },
+        { "1e999", "1e999", DataType::CSV_STRING },
+        // Empty fields do not affect the type
+        { "", "2.5", DataType::CSV_DOUBLE },
+        { "", "true", DataType::CSV_BOOL }
+    };
+
+    for (const auto& item : cases) {
+        CAPTURE(item.first, item.second);
+        std::istringstream input(std::string("forward,reverse\n")
+            + item.first + "," + item.second + "\n"
+            + item.second + "," + item.first + "\n");
+        CSVFormat format;
+        format.header_row(0);
+
+        CSVError error;
+        auto types = try_csv_data_types(input, error, format);
+        REQUIRE_FALSE(error);
+        CHECK(types["forward"] == item.expected);
+        CHECK(types["reverse"] == item.expected);
+    }
+}
+
+TEST_CASE("Type inference preserves big integers mixed with decimals across batches", "[data_frame][etl][csv_data_types]") {
+    // The odd ID cannot be read as a double. Put the conflicting values in separate batches.
+    static csv_test::GeneratedFile fixture("tests/data/fake_data/mixed_bigint_decimal.csv");
+    const auto& filename = fixture.path([](std::ostream& out) {
+        out << "bigint_first,decimal_first,id,price\n"
+            << "9223372036854775809,2.5,3,4\n";
+        for (size_t i = 1; i < large_row_count; ++i) out << "1,2,3,4\n";
+        out << "1.5,9223372036854775809,9223372036854775809,4.5\n";
+    });
+
+    CSVError error;
+    const auto validate = [&](CSVReader& reader) {
+        auto types = try_csv_data_types(reader, error);
+        REQUIRE_FALSE(error);
+        CHECK(types.at("bigint_first") == DataType::CSV_STRING);
+        CHECK(types.at("decimal_first") == DataType::CSV_STRING);
+        CHECK(types.at("id") == DataType::CSV_BIGINT);
+        CHECK(types.at("price") == DataType::CSV_DOUBLE);
+    };
+#ifndef __EMSCRIPTEN__
+    SECTION("Memory-mapped file") {
+        auto reader = CSVReader::try_open(filename, error);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+#endif
+    SECTION("Stream") {
+        std::ifstream input(filename, std::ios::binary);
+        auto reader = CSVReader::try_open(input, error);
+        REQUIRE(reader);
+        validate(*reader);
+    }
+}
+
+TEST_CASE("Type inference combines types from different batches", "[data_frame][etl][csv_data_types]") {
+    // Inference reads 5000 rows at a time, so the decimals are in the last batch.
+    std::ostringstream rows;
+    rows << "id,price\n";
+    for (int i = 0; i < 12000; ++i) rows << i << "," << i % 100 << "\n";
+    rows << "12000,2.5\n";
+
+    std::istringstream input(rows.str());
+    CSVError error;
+    auto types = try_csv_data_types(input, error);
+    REQUIRE_FALSE(error);
+    CHECK(types["id"] == DataType::CSV_INT16);
+    CHECK(types["price"] == DataType::CSV_DOUBLE);
+}
+
+TEST_CASE("Type inference reports columns without values as null", "[data_frame][etl][csv_data_types]") {
+    CSVFormat format;
+    format.header_row(0);
+    CSVError error;
+    std::istringstream input("a,b\n");
+    auto types = try_csv_data_types(input, error, format);
+    REQUIRE_FALSE(error);
+    CHECK(types["a"] == DataType::CSV_NULL);
+    CHECK(types["b"] == DataType::CSV_NULL);
 }

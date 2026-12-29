@@ -12,9 +12,6 @@
 namespace csv {
     namespace internals {
         namespace data_frame {
-            // Concrete backend identity only: deliberately no virtual functions.
-            struct RowBackend {};
-
             struct CellBinding {
                 const RowOverlay* overlay;
                 size_t physical_column;
@@ -66,7 +63,7 @@ namespace csv {
             public:
                 explicit inline RowStorageBuilder(ConstColNamesPtr names, size_t source_start = 0)
                 {
-                    arena_.reset(names, source_start, false, 4096);
+                    arena_.reset(names, source_start, 4096);
                 }
 
                 inline void begin_row(size_t fields) {
@@ -121,7 +118,7 @@ namespace csv {
                 }
 
             private:
-                PackedWriter arena_;
+                PackedWriter<false> arena_;
                 size_t count_ = 0;
             };
         }

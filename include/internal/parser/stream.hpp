@@ -32,42 +32,6 @@ namespace csv {
                 this->resolve_format_from_head(format, read_preview(format.get_chunk_size()));
             }
 
-            StreamParser(
-                TStream& source,
-                ParseFlagMap parse_flags,
-                WhitespaceMap ws_flags
-            ) : CSVParserDriverBase(parse_flags, ws_flags),
-                source_(source) {
-                this->parse_orchestrator_ = make_csv_parse_orchestrator(
-                    this->parse_flags_,
-                    this->whitespace_flags(),
-                    CSVFormat(),
-                    0,
-                    nullptr,
-                    false,
-                    false
-                );
-            }
-
-            void reset_with_initial_state(ParserDFAState state) noexcept {
-                if (this->parse_orchestrator_) {
-                    this->parse_orchestrator_->reset_with_initial_state(state);
-                }
-                else {
-                    CSVParserDriverBase::reset_with_initial_state(state);
-                }
-            }
-
-            void reset_with_initial_state(bool starts_in_quoted, bool in_escape = false) noexcept {
-                this->reset_with_initial_state(ParserDFAState{ starts_in_quoted, in_escape });
-            }
-
-            ParserDFAState ending_state() const noexcept {
-                return this->parse_orchestrator_
-                    ? this->parse_orchestrator_->ending_state()
-                    : CSVParserDriverBase::ending_state();
-            }
-
         private:
             CSVSourceWindow read_preview(size_t budget) {
                 CSVSourceWindow window;

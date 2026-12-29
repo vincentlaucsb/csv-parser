@@ -11,8 +11,8 @@
 
 #include <catch2/catch_all.hpp>
 #include "csv.hpp"
-#include "shared/generated_file.hpp"
-#include "shared/timeout_helper.hpp"
+#include "../shared/generated_file.hpp"
+#include "../shared/timeout_helper.hpp"
 
 using namespace csv;
 
@@ -25,6 +25,51 @@ namespace {
                 out << i << ",person_" << i << ',' << i * 7 << '\n';
             }
         });
+    }
+}
+
+TEST_CASE("Column iterators refresh edited cells without changing earlier copies",
+    "[data_frame][iterator]") {
+    const auto& filename = issue_333_file();
+    auto validate = [](CSVReader& reader) {
+        DataFrame<> frame(reader);
+        const auto& source = frame;
+        const auto names = source.column_view("name");
+        auto it = names.begin();
+        REQUIRE(it->get_sv() == "person_1");
+
+        // The same iterator must observe promotion, a second edit to its
+        // current cell and a return to unedited text on the next row.
+        const std::string long_edit(128, 'x');
+        frame.at(0)["name"] = csv::string_view(long_edit);
+        auto snapshot = *it;
+        CHECK(snapshot.get_sv() == csv::string_view(long_edit));
+        frame.at(0)["name"] = "short";
+        CHECK(it->get_sv() == "short");
+        CHECK((it++)->get_sv() == "short");
+        CHECK(it->get_sv() == "person_2");
+        CHECK((it--)->get_sv() == "person_2");
+        CHECK(it->get_sv() == "short");
+        CHECK(snapshot.get_sv() == csv::string_view(long_edit));
+        CHECK_THROWS_AS(snapshot = "blocked", std::runtime_error);
+
+        REQUIRE(frame.column_view("id").erase());
+        CHECK_THROWS_AS(it->get_sv(), std::runtime_error);
+        const auto mapped = source.column_view("name");
+        CHECK(mapped.get_sv(0) == "short");
+        CHECK(mapped.begin()->get_sv() == "short");
+        CHECK((mapped.end() - 1)->get_sv() == "person_500001");
+        CHECK(mapped.get_sv(500000) == "person_500001");
+        CHECK_THROWS_AS(mapped.end()->get_sv(), std::out_of_range);
+    };
+    SECTION("mmap") {
+        CSVReader reader(filename, CSVFormat());
+        validate(reader);
+    }
+    SECTION("stream") {
+        std::ifstream input(filename, std::ios::binary);
+        CSVReader reader(input, CSVFormat());
+        validate(reader);
     }
 }
 
@@ -652,9 +697,67 @@ TEST_CASE("DataFrame: const row access preserves read-only cells for both select
 }
 #endif
 
-#include "shared/explicit_error_helpers.hpp"
+#include "../shared/explicit_error_helpers.hpp"
 
 using namespace csv;
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Column iterators remain copyable after a missing field", "[data_frame][iterator]") {
+    const auto& filename = csv_test::explicit_errors::large_csv(false, true);
+    CSVFormat format;
+    format.header_row(0).variable_columns(VariableColumnPolicy::KEEP);
+    const auto validate = [](CSVReader& reader) {
+        DataFrame<> frame(reader);
+        frame.at(99)["e"] = "edited";
+        const auto column = frame.column_view("e");
+        auto it = column.begin() + 99;
+        REQUIRE(it->get_sv() == "edited");
+        ++it;
+        REQUIRE_THROWS_AS(*it, std::runtime_error);
+        ++it;
+        // A failed refresh must not leave a missing field in the cache.
+        auto copy = it;
+        auto moved = std::move(it);
+        CHECK(copy->get<int>() == 509);
+        CHECK(moved->get<int>() == 509);
+    };
+    SECTION("mmap") {
+        CSVReader reader(filename, format);
+        validate(reader);
+    }
+    SECTION("stream") {
+        std::ifstream input(filename, std::ios::binary);
+        CSVReader reader(input, format);
+        validate(reader);
+    }
+}
+#endif
+
+TEST_CASE("Rebinding a cell reads the current edit and preserves access", "[explicit_errors][data_frame]") {
+    CSVError error;
+    DataFrame<> frame;
+    REQUIRE(frame.try_append_column("name", error));
+    REQUIRE(frame.try_insert_row(0, {"original"}, error));
+    auto row = frame.try_at(0, error);
+    auto cell = row.try_field("name", error);
+    REQUIRE(cell.try_assign("first edit", error));
+    const auto& read_only = row;
+    auto snapshot = read_only.try_field("name", error);
+    REQUIRE(row.try_field("name", error).try_assign("a longer replacement value", error));
+
+    // A copy refreshes from the overlay even if the source still holds an
+    // earlier snapshot. The new cell must own its view and stay read-only.
+    DataFrameCell copied(snapshot);
+    cell = snapshot;
+    REQUIRE(snapshot.get_sv() == "first edit");
+    REQUIRE(copied.get_sv() == "a longer replacement value");
+    REQUIRE_FALSE(copied.try_assign("blocked", error));
+    REQUIRE_FALSE(cell.try_assign("blocked", error));
+    REQUIRE(error.code == CSVErrorCode::ReadOnlyProxy);
+    REQUIRE(row.try_field("name", error).try_assign("last edit", error));
+    REQUIRE(cell.get_sv() == "a longer replacement value");
+    REQUIRE(copied.get_sv() == "a longer replacement value");
+}
 
 TEST_CASE("Explicit DataFrame operations preserve edits and report invalid operations", "[explicit_errors][data_frame]") {
     std::istringstream input("id,name,value\n1,Alice,10\n2,Bob,20\n");
@@ -739,6 +842,41 @@ TEST_CASE("Checked DataFrame operations validate retained short rows", "[explici
         REQUIRE(reader);
         validate(*reader);
     }
+}
+
+TEST_CASE("Moving a frame replaces the destination's edits and rebinds mapped rows",
+    "[explicit_errors][data_frame][backend]") {
+    CSVError error;
+    DataFrame<> destination;
+    REQUIRE(destination.try_append_column("old", error));
+    REQUIRE(destination.try_insert_row(0, {"discard"}, error));
+    REQUIRE(destination.try_at(0, error).try_field(0, error).try_assign("stale", error));
+
+    const bool mapped = GENERATE(false, true);
+    {
+        DataFrame<> source;
+        REQUIRE(source.try_append_column("id", error));
+        REQUIRE(source.try_append_column("name", error));
+        REQUIRE(source.try_insert_row(0, {"17", "Ada"}, error));
+        REQUIRE(source.try_insert_row(1, {"23", "Grace"}, error));
+        if (mapped) {
+            REQUIRE(source.try_column_view("id", error).try_erase(error));
+            REQUIRE(source.try_at(0, error).try_field(0, error).try_assign("Alice", error));
+        }
+        DataFrame<> moved(std::move(source));
+        destination = std::move(moved);
+    }
+
+    // An unedited cell must use the destination's backing even after the
+    // source is gone. A clean source must also retire the old edit state.
+    auto names = destination.try_column_view("name", error);
+    REQUIRE_FALSE(error);
+    REQUIRE(names.try_get_sv(0, error) == (mapped ? "Alice" : "Ada"));
+    REQUIRE(names.try_get_sv(1, error) == "Grace");
+    REQUIRE(names.try_field(1, error).try_assign("Hopper", error));
+    REQUIRE(destination.try_append_column("city", "Paris", error));
+    REQUIRE(destination.try_at(1, error).try_field("name", error).get_sv() == "Hopper");
+    REQUIRE_FALSE(error);
 }
 
 TEST_CASE("DataFrame JSON cache follows the visible schema after edits and moves",

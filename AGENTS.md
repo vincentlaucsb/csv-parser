@@ -2,7 +2,7 @@
 
 Architectural overview for AI assistants working with this codebase.
 
-> **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change. `CLAUDE.md` is only a compatibility shim that points here.
+> **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change.
 
 ## README guidance
 
@@ -153,6 +153,12 @@ with `checked_call` or `checked_dataframe` where practical. Keep field
 diagnostics on failure paths. Leave user exceptions, worker transport,
 cleanup and rethrows with the code that owns execution.
 
+Test failures through the public API first. Verify that the fixture reaches
+the intended operation. When a real dependency failure is unsafe or hard to
+reproduce, pass just that operation to an internal function as a callable.
+Keep the public API and production object layout unchanged. See
+[testing failure paths](tests/AGENTS.md#testing-failure-paths).
+
 Group related test files under `tests/<feature>/` when adding a suite or splitting
 a large translation unit. Keep fixtures used only by that group beside its tests.
 See [test organization](tests/AGENTS.md#test-organization) for the pattern.
@@ -181,10 +187,26 @@ Keep `include/external/classify_scalar.hpp` identical to its pinned upstream sou
    - **Consolidation:** If a `.cpp` would be under ~100 lines *and* the split causes excessive comment duplication between the two files, prefer a single `.hpp` with definitions marked `inline` (free functions and methods alike). These header definitions need unconditional `inline` for multi-translation-unit correctness. Do not consolidate just for brevity — only when duplication is the dominant cost.
 7. **Prefer LF (`\n`) line endings for tracked source, test, CMake, and Markdown files.** When you touch a file with mixed line endings, normalize the edited file to LF unless there is a file-specific reason not to. Avoid introducing mixed CRLF/LF endings in the same file.
 8. **Keep preprocessor directives flush left.** `#define`, `#if`, `#ifdef`, `#else`, and `#endif` should start at column 0. Code inside multi-line macros should be indented exactly as the equivalent non-macro code would be; do not add extra indentation just because it lives inside a macro body.
-9. **Keep constructor initializer lists in declaration order.** C++ initializes bases and members in declaration order, not initializer-list order. When adding or editing a constructor, order its initializer list to match the class declaration exactly so GCC/Clang `-Wreorder` stays clean and readers do not infer a false initialization dependency.
+9. **Share constructor initialization.** Put common defaults on member
+   declarations and use initializer lists for constructor-specific values.
+   Prefer C++11 delegating constructors when overloads repeat setup.
+   Keep explicit initializers in base and member declaration order, which
+   is the order C++ uses. This keeps GCC/Clang `-Wreorder` clean and makes
+   initialization dependencies clear.
 10. **Internal folder namespaces should match folder structure.** When adding or moving files under `include/internal/`, place their contents in the matching nested namespace when practical. For example, `include/internal/speculative/` maps to `csv::internals::speculative`, and `include/internal/parser/` maps to `csv::internals::parser`. Do not churn existing files solely for this rule unless the namespace move is part of an intentional architecture cleanup.
 11. **Do not accidentally pass large objects by value.** Use `const&` for observation, `&` for mutation, and `&&` / by-value-with-an-explicit-`std::move` for ownership transfer. If passing a large object by value is intentional, make the consuming semantics obvious at the call site or add a brief comment.
 12. **Choose iterator ownership to match the exposed value.** `CSVReader`, `DataFrameRow`, and `DataFrameColumn` retain cached proxies. `CSVRow` field iterators deliberately return short-lived `CSVField` values with independent lazy conversion caches; never introduce chunk-owned field-wrapper caches to preserve references. They capture the row span and retain its chunk, without retaining a pointer to a reusable `CSVRow`. Their legacy category is input, while C++20 iterator concepts support random access and standard reverse adaptors. Keep the small value-returning reverse iterator for C++11-17 compatibility. `CSVField` queries and ordinary conversions are logically const: only derived type/value caches are mutable; reads preserve text and interpretation. Explicit custom decimal interpretation stays non-const. See `docs/source/row_iterators.md` for lifetime and migration details.
+13. **Remove unused functions.** Delete internal functions once you verify
+    that no supported configuration uses them in production. If only a
+    test calls a library helper, remove the helper and cover the relevant
+    behavior through the public API. Keep test utilities in `tests/`.
+    **Check macro guards on both definitions and callers.** A GCC build
+    can miss a compatibility call guarded by `_MSC_VER`. Check the relevant
+    compilers, platforms, C++ standards and feature flags before acting on
+    a warning. Include template instantiations, overloads, callbacks and
+    macro expansions in the search. Preserve public APIs that downstream
+    code can call. The [local Cppcheck target](README.md#reviewing-unused-functions-locally)
+    can suggest candidates. A warning alone never justifies deletion.
 
 ### Rules for Comments
 When writing or revising prose comments, aim for about 70 characters of

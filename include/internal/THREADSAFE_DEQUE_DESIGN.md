@@ -8,17 +8,18 @@
 
 ## Signal Semantics (High-Level)
 
-Before diving into lock ordering, define the two key queue signals in parser terms:
+When a demand-driven queue runs dry, `CSVReader::request_rows()` checks
+`queue.is_waitable()` directly. A synchronous `ReaderQueue` has no shared
+deque and always returns false.
 
-- `is_waitable() == true`: A CSV parsing worker is currently active for this read cycle. More rows may still be pushed, so the consumer is allowed to wait.
-- `is_waitable() == false`: The current worker has finished pushing rows for this cycle and has published a terminal notification (`kill_all()`).
-
-Important nuance:
-
-- `is_waitable() == false` does **not** always mean global end-of-file by itself.
-- It means: no more rows will be pushed by the **current** active worker.
-- `CSVReader::read_row()` may schedule another read while the source has more input.
-- If parser EOF is true, then `is_waitable() == false` also implies no more CSV rows remain to be parsed.
+- **True** means a producer can still publish rows for this request.
+  The scheduler starts the thread before marking the queue waitable.
+  If launch fails, the consumer cannot get stuck waiting for that task.
+- **False** is the initial state and the state after `kill_all()` on
+  both success and failure. The worker may still be recording an
+  exception or releasing task captures. The reader joins the task,
+  checks for any last rows, then checks failures and source exhaustion
+  before it can schedule another window.
 
 ## Architectural Note: Consumer-Driven Pacing
 
@@ -30,6 +31,23 @@ The producer is intentionally not always running.
   needs more rows. Detaching a batch leaves the source cursor alone.
 - The reader holds at most one detached batch alongside the active window's
   output. Pending worker errors surface after earlier queued rows are consumed.
+
+## Batch publication and consumption
+
+`push_back` builds a one-element vector under the lock. `append_rows`
+ignores empty vectors. Both paths insert the vector under the mutex,
+add its row count to `size_`, clear the empty flag and check the
+notification threshold. A failed insert leaves the count unchanged.
+
+`drain_front` and the singleton path of `detach_front_batch` hold the
+same mutex while moving contiguous ranges. Each range advances the front
+cursor and reduces the unread count. Only an exhausted vector is removed.
+The drain sets the empty flag when the last unread item leaves the queue.
+
+For a chunk read, a front vector with multiple unread items transfers
+intact with its cursor. The caller applies the limit in the local FIFO.
+With just one unread item, the queue gathers at most the requested number
+of leading singletons, stopping before the next multi-item vector.
 
 ## Non-Consuming Row Lookahead
 
@@ -52,8 +70,8 @@ parser EOF; the queue peek does not require an atomic source-exhaustion flag.
 |------|----------------------|----------------------------|---------------------|
 | 1 | `empty()` check | | Fast-path queue visibility via `_is_empty` |
 | 2 | `is_waitable()` check | | If true, consumer may block; if false, consumer should not wait |
-| 3 | `wait()` | | Blocks until `data.size() >= notify_size` or `!is_waitable()` |
-| 4 | | `push_back(row)` | Producer appends rows and sets `_is_empty = false` |
+| 3 | `wait()` | | Blocks until `size_ >= _notify_size` or `!is_waitable()` |
+| 4 | | `append_rows()` | Producer publishes a vector and sets `_is_empty = false` |
 | 5 | | size-based `notify_all()` (when `size >= notify_size`) | Batch wake-up for throughput |
 | 6 | | `kill_all()` at end of worker cycle | Sets `_is_waitable = false` and terminal-notifies waiters |
 | 7 | `pop_front()` | | Consumer drains rows after wake-up |
@@ -72,7 +90,7 @@ void wait() {
 
     std::unique_lock<std::mutex> lock{ this->_lock };
     this->_cond.wait(lock, [this] {
-        return this->data.size() >= _notify_size || !this->is_waitable();
+        return this->size_ >= _notify_size || !this->is_waitable();
     });
     lock.unlock();
 }
@@ -80,7 +98,8 @@ void wait() {
 
 **Why atomic:** Cheap lockfree check to avoid lock contention when parser has already finished.
 
-**Invariant:** If `is_waitable() == false`, the producer will never push() again and a prior `notify_all()` was already called.
+**Invariant** — After `kill_all()`, the producer cannot push again
+until a new request marks the queue waitable.
 
 ---
 
@@ -192,14 +211,14 @@ The atomic store has memory ordering but does **not** prevent the lost-wakeup wi
 ```cpp
 ThreadSafeDeque(size_t notify_size = 100) : _notify_size(notify_size) {}
 
-// In push_back():
-if (this->data.size() >= _notify_size) {
+// In append_rows_locked():
+if (this->size_ >= _notify_size) {
     this->_cond.notify_all();
 }
 
 // In wait():
 this->_cond.wait(lock, [this] {
-    return this->data.size() >= _notify_size || !this->is_waitable();
+    return this->size_ >= _notify_size || !this->is_waitable();
 });
 ```
 
@@ -207,7 +226,7 @@ this->_cond.wait(lock, [this] {
 - CSV parser produces rows in 10MB chunks (~thousands of rows)
 - Without batching, every `push_back()` would wake the consumer
 - Context switching overhead would dominate
-- Default: wake every 100 rows (compromise between latency and throughput)
+- By default, each append with at least 100 unread items wakes waiters.
 
 **Small file edge case:**
 - CSV with 2 rows (< 100)
@@ -230,8 +249,8 @@ t=1:   Producer: scheduled read begins
        Producer: notify_all() → _is_waitable = true, signal
 
 t=2:   Producer: parser->next() reads and parses 2 rows
-       Producer: push_back(row1) → data.size() = 1 (< 100, no signal)
-       Producer: push_back(row2) → data.size() = 2 (< 100, no signal)
+       Producer: push_back(row1) → size_ = 1 (< 100, no signal)
+       Producer: push_back(row2) → size_ = 2 (< 100, no signal)
 
 t=3:   Producer: kill_all() -- ACQUIRES LOCK
        Producer: _is_waitable = false, notify_all()
@@ -258,8 +277,8 @@ t=5:   Consumer: pop_front() → returns row1
 3. **Empty Flag Accuracy:** `empty()` returns true iff deque is empty.
    - Requires: lock held during push/pop and flag update
 
-4. **No Double-Wake:** Notification happens exactly once per state transition.
-   - Requires: batching predicate or terminal condition
+4. **Readiness:** Waiters recheck the unread count and producer state
+   under the mutex after every wakeup, including repeated notifications.
 
 ---
 
@@ -273,7 +292,8 @@ t=5:   Consumer: pop_front() → returns row1
 | **Producer** | [csv_reader.hpp](csv_reader.hpp) | notify_all() at cycle start |
 | **Producer** | [csv_reader.cpp](csv_reader.cpp) | parser->next() push cycle |
 | **Producer** | [csv_reader.hpp](csv_reader.hpp) | kill_all() terminal signal |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | push_back() producer path |
+| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | push_back() and append_rows() publication |
+| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | drain_front() and detach_front_batch() consumption |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | pop_front() consumer path |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | try_copy_front() synchronized lookahead |
 | **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | wait() condition protocol |

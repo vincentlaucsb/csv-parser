@@ -36,6 +36,7 @@
 #endif
 #include "data_type.hpp"
 #include "../external/classify_scalar.hpp"
+#include "iterator.hpp"
 #include "json_converter.hpp"
 #include "raw_csv_data.hpp"
 
@@ -119,16 +120,6 @@ namespace csv {
             return CSVConversionError::None;
         }
 
-        // A classified bigint has no parsed payload. The long double overload preserves its cached zero.
-        template<typename T>
-        CSVConversionError assign_bigint(double, T&) noexcept {
-            return CSVConversionError::Overflow;
-        }
-
-        inline CSVConversionError assign_bigint(double parsed, long double& out) noexcept {
-            return assign_scalar(parsed, out);
-        }
-
         template<typename T>
         CSVConversionError convert_scalar(const CSVFieldScalar& value, T& out) noexcept {
             if (scalar_is_integer(value.type))
@@ -136,7 +127,7 @@ namespace csv {
             if (value.type == DataType::CSV_DOUBLE)
                 return assign_scalar(value.floating, out);
             if (value.type == DataType::CSV_BIGINT)
-                return assign_bigint(value.floating, out);
+                return CSVConversionError::Overflow;
             return CSVConversionError::NotANumber;
         }
 
@@ -172,11 +163,11 @@ namespace csv {
 
         template<class Policy, typename T>
         CSVConversionError convert_field_span_with_policy(csv::string_view text, T& out) noexcept {
-            // The classifier supplies a value only when it recognizes a scalar.
+            // The classifier reports CSV_BIGINT without supplying a numeric value.
             CSVConversionError error = CSVConversionError::NotANumber;
             const auto type = classify_field_span(text, CSVTypedOutput<T>{ out, error },
                 classify_scalar::policy_pack<Policy>{});
-            return type == DataType::CSV_BIGINT ? assign_bigint(0, out) : error;
+            return type == DataType::CSV_BIGINT ? CSVConversionError::Overflow : error;
         }
 
         template<typename T>
@@ -229,7 +220,7 @@ namespace csv {
             return std::string(this->sv);
         }
 
-        /** Returns the value casted to the requested type, performing type checking before.
+        /** Return the field as the requested type after checking the conversion.
         *
         *  \par Valid options for T
         *   - std::string or csv::string_view
@@ -241,6 +232,9 @@ namespace csv {
         *   - Converting non-numeric values to any numeric type
         *   - Converting floating point values to integers
         *   - Converting a large integer to a smaller type that will not hold it
+        *   - Converting a `CSV_BIGINT` to a numeric type, including `long double`.
+        *     Decimal integers outside the signed 64-bit range report overflow.
+        *     Use get_sv() to access their original digits.
         *
         *  @note    This method is capable of parsing scientific E-notation.
         *           See @ref scalar_conversions for more details.
@@ -345,11 +339,13 @@ namespace csv {
             return classify_scalar::parse_hex(this->sv.data(), this->sv.data() + this->sv.size(), parsedValue);
         }
 
-        /** Attempts to parse a decimal (or integer) value using the given symbol,
-         *  returning `true` if the value is numeric.
+        /** Parse a number into @p dVal using @p decimalSymbol as the decimal
+         *  separator. Return false and leave @p dVal unchanged on failure,
+         *  including when the field is classified as `CSV_BIGINT`.
          *
-         *  @note This method also updates this field's type
-         *
+         *  @note Reinterpreting a string or floating point field updates its
+         *        type to `CSV_DOUBLE` on success or `CSV_STRING` on failure.
+         *        The original text is preserved.
          */
         bool try_parse_decimal(long double& dVal, const char decimalSymbol = '.');
 
@@ -635,7 +631,8 @@ namespace csv {
          *  require references. C++20 iterator_concept supports random access, including
          *  standard reverse adaptors. Navigation never materializes a field wrapper.
          */
-        class iterator {
+        class iterator : public internals::value_iterator<iterator, CSVField> {
+            friend class internals::value_iterator<iterator, CSVField>;
         public:
             /** Temporary arrow proxy owning a field value, without a heap allocation.
              *  Its field borrows the same chunk storage as a dereferenced field.
@@ -650,41 +647,22 @@ namespace csv {
                 CSVField field_;
             };
 
-#ifndef DOXYGEN_SHOULD_SKIP_THIS
-            using value_type = CSVField;
-            using difference_type = std::ptrdiff_t;
-            using reference = CSVField;
-            using iterator_category = std::input_iterator_tag;
-#ifdef CSV_HAS_CXX20
-            using iterator_concept = std::random_access_iterator_tag;
-#endif
-#endif
             iterator() = default;
             iterator(const CSVRow* row, difference_type index) noexcept;
 
-            reference operator*() const;
             pointer operator->() const;
             reference operator[](difference_type n) const;
+            iterator& operator+=(difference_type n) noexcept { index_ += n; return *this; }
+            iterator& operator-=(difference_type n) noexcept { index_ -= n; return *this; }
 
-            iterator operator++(int) noexcept;
-            iterator& operator++() noexcept;
-            iterator operator--(int) noexcept;
-            iterator& operator--() noexcept;
-            iterator operator+(difference_type n) const noexcept;
-            iterator operator-(difference_type n) const noexcept;
-            iterator& operator+=(difference_type n) noexcept;
-            iterator& operator-=(difference_type n) noexcept;
-            difference_type operator-(const iterator& other) const noexcept;
-            friend iterator operator+(difference_type n, const iterator& it) noexcept;
-
-            bool operator==(const iterator& other) const noexcept;
-            bool operator!=(const iterator& other) const noexcept;
-            bool operator<(const iterator& other) const noexcept;
-            bool operator>(const iterator& other) const noexcept;
-            bool operator<=(const iterator& other) const noexcept;
-            bool operator>=(const iterator& other) const noexcept;
+            bool operator==(const iterator& other) const noexcept {
+                return index_ == other.index_ && data_ == other.data_ && data_start_ == other.data_start_
+                    && fields_start_ == other.fields_start_ && row_length_ == other.row_length_;
+            }
 
         private:
+            difference_type distance_from(const iterator& other) const noexcept { return index_ - other.index_; }
+
             internals::RawCSVDataPtr data_;
             size_t data_start_ = 0;
             const char* fields_start_ = nullptr;
@@ -696,47 +674,28 @@ namespace csv {
          *  temporary-field semantics as iterator, without a persistent field cache.
          *  Use this type in C++11-17: legacy std::reverse_iterator requires references.
          */
-        class reverse_iterator {
+        class reverse_iterator : public internals::value_iterator<reverse_iterator, CSVField> {
+            friend class internals::value_iterator<reverse_iterator, CSVField>;
         public:
-#ifndef DOXYGEN_SHOULD_SKIP_THIS
-            using value_type = iterator::value_type;
-            using difference_type = iterator::difference_type;
             using pointer = iterator::pointer;
-            using reference = iterator::reference;
-            using iterator_category = std::input_iterator_tag;
-#ifdef CSV_HAS_CXX20
-            using iterator_concept = std::random_access_iterator_tag;
-#endif
-#endif
+
             reverse_iterator() = default;
             explicit reverse_iterator(iterator base) noexcept;
 
-            reference operator*() const;
             pointer operator->() const;
-            reference operator[](difference_type n) const;
-
-            reverse_iterator operator++(int) noexcept;
-            reverse_iterator& operator++() noexcept;
-            reverse_iterator operator--(int) noexcept;
-            reverse_iterator& operator--() noexcept;
-            reverse_iterator operator+(difference_type n) const noexcept;
-            reverse_iterator operator-(difference_type n) const noexcept;
-            reverse_iterator& operator+=(difference_type n) noexcept;
-            reverse_iterator& operator-=(difference_type n) noexcept;
-            difference_type operator-(const reverse_iterator& other) const noexcept;
-            friend reverse_iterator operator+(difference_type n, const reverse_iterator& it) noexcept;
-
-            bool operator==(const reverse_iterator& other) const noexcept;
-            bool operator!=(const reverse_iterator& other) const noexcept;
-            bool operator<(const reverse_iterator& other) const noexcept;
-            bool operator>(const reverse_iterator& other) const noexcept;
-            bool operator<=(const reverse_iterator& other) const noexcept;
-            bool operator>=(const reverse_iterator& other) const noexcept;
+            reference operator[](difference_type n) const { return base_[-1 - n]; }
+            reverse_iterator& operator+=(difference_type n) noexcept { base_ -= n; return *this; }
+            reverse_iterator& operator-=(difference_type n) noexcept { base_ += n; return *this; }
+            bool operator==(const reverse_iterator& other) const noexcept { return base_ == other.base_; }
 
             /** The forward iterator one past the field this iterator produces. */
             iterator base() const noexcept;
 
         private:
+            difference_type distance_from(const reverse_iterator& other) const noexcept {
+                return other.base_ - base_;
+            }
+
             iterator base_;
         };
 
@@ -815,16 +774,6 @@ namespace csv {
     CONSTEXPR_14 csv::string_view CSVField::get<csv::string_view>() const {
         return this->sv;
     }
-
-    /** Retrieve this field's value as a long double */
-    template<>
-    inline long double CSVField::get<long double>() const {
-        if (!is_num())
-            internals::throw_conversion_error(CSVConversionError::NotANumber);
-
-        return this->numeric_value_as_long_double();
-    }
-
 #endif
 
     // Preserve the existing constexpr view-retrieval API.

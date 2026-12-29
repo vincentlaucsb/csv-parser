@@ -77,8 +77,9 @@ namespace csv {
 
     CSVRow::operator std::vector<std::string>() const {
         std::vector<std::string> ret;
+        ret.reserve(size());
         for (size_t i = 0; i < size(); i++)
-            ret.push_back(std::string(this->get_field(i)));
+            ret.emplace_back(this->get_field(i));
 
         return ret;
     }
@@ -130,33 +131,24 @@ namespace csv {
     }
 #endif
 
-    CSVField CSVRow::make_field(size_t index) const
-    {
-        const csv::string_view field = get_field(index);
-        if (data->has_field_scalars()) {
-            const size_t field_index = internals::Packed::load(this->fields_start - 4) + index;
-            return CSVField(field, data->field_scalars[field_index]);
+    namespace internals {
+        CSV_FORCE_INLINE CSVField packed_field(const char* record, size_t width, size_t index) {
+            CSV_DEBUG_ASSERT(index < width);
+            return CSVField(Packed::field(record, width, index), Packed::scalar(record, index));
         }
+    }
 
-        return CSVField(field);
+    CSVField CSVRow::make_field(size_t index) const {
+        return internals::packed_field(fields_start, row_length, index);
     }
 
     bool CSVField::try_parse_decimal(long double& dVal, const char decimalSymbol) {
-        // If field has already been parsed to empty, no need to do it aagin:
-        if (this->value_.type == DataType::CSV_NULL)
-                    return false;
-
-        if (this->value_.type == DataType::UNKNOWN)
-            this->get_value();
-
-        if (this->value_.type == DataType::CSV_NULL)
-            return false;
+        this->get_value();
 
         if (this->value_.type == DataType::CSV_STRING || this->value_.type == DataType::CSV_DOUBLE) {
             double parsed_value = 0;
             if (!classify_scalar::parse_float(this->sv.data(), this->sv.data() + this->sv.size(), parsed_value, decimalSymbol)) {
-                if (this->value_.type == DataType::CSV_DOUBLE)
-                    this->value_.type = DataType::CSV_STRING;
+                this->value_.type = DataType::CSV_STRING;
                 return false;
             }
 
@@ -164,16 +156,8 @@ namespace csv {
             this->value_.type = DataType::CSV_DOUBLE;
         }
 
-        // Integral types are not affected by decimalSymbol and need not be parsed again
-
-        // Either we already had an integral type before, or we we just got any numeric type now.
-        if (this->value_.type >= DataType::CSV_INT8 && this->value_.type <= DataType::CSV_DOUBLE) {
-            dVal = this->numeric_value_as_long_double();
-            return true;
-        }
-
-        // CSV_NULL or CSV_STRING, not numeric
-        return false;
+        // Integral fields keep their original classification for any separator.
+        return internals::convert_scalar(this->value_, dVal) == CSVConversionError::None;
     }
 
     bool CSVField::try_parse_timestamp(std::uint64_t& out) const noexcept {
@@ -228,182 +212,21 @@ namespace csv {
         : data_(row->data), data_start_(row->data_start),
           fields_start_(row->fields_start), row_length_(row->row_length), index_(index) {}
 
-    CSVRow::iterator::reference CSVRow::iterator::operator*() const {
-        // Reuse field access and eager-scalar handling with an immutable
-        // span snapshot. Never consult the source CSVRow: readers reuse that object.
-        const CSVRow snapshot(this->data_, this->data_start_, this->fields_start_, this->row_length_, 0);
-        return snapshot.make_field(static_cast<size_t>(this->index_));
-    }
-
     CSVRow::iterator::pointer CSVRow::iterator::operator->() const {
         return pointer(**this);
     }
 
     CSVRow::iterator::reference CSVRow::iterator::operator[](difference_type n) const {
-        return *(*this + n);
-    }
-
-    CSVRow::iterator& CSVRow::iterator::operator++() noexcept {
-        return *this += 1;
-    }
-
-    CSVRow::iterator CSVRow::iterator::operator++(int) noexcept {
-        iterator previous = *this;
-        ++(*this);
-        return previous;
-    }
-
-    CSVRow::iterator& CSVRow::iterator::operator--() noexcept {
-        return *this -= 1;
-    }
-
-    CSVRow::iterator CSVRow::iterator::operator--(int) noexcept {
-        iterator previous = *this;
-        --(*this);
-        return previous;
-    }
-
-    CSVRow::iterator CSVRow::iterator::operator+(difference_type n) const noexcept {
-        iterator result = *this;
-        result += n;
-        return result;
-    }
-
-    CSVRow::iterator& CSVRow::iterator::operator+=(difference_type n) noexcept {
-        this->index_ += n;
-        return *this;
-    }
-
-    CSVRow::iterator CSVRow::iterator::operator-(difference_type n) const noexcept {
-        iterator result = *this;
-        result -= n;
-        return result;
-    }
-
-    CSVRow::iterator& CSVRow::iterator::operator-=(difference_type n) noexcept {
-        this->index_ -= n;
-        return *this;
-    }
-
-    CSVRow::iterator::difference_type CSVRow::iterator::operator-(const iterator& other) const noexcept {
-        return this->index_ - other.index_;
-    }
-
-    CSVRow::iterator operator+(CSVRow::iterator::difference_type n, const CSVRow::iterator& it) noexcept {
-        return it + n;
-    }
-
-    bool CSVRow::iterator::operator==(const iterator& other) const noexcept {
-        return this->data_ == other.data_ && this->data_start_ == other.data_start_
-            && this->fields_start_ == other.fields_start_ && this->row_length_ == other.row_length_
-            && this->index_ == other.index_;
-    }
-
-    bool CSVRow::iterator::operator!=(const iterator& other) const noexcept {
-        return !(*this == other);
-    }
-
-    bool CSVRow::iterator::operator<(const iterator& other) const noexcept {
-        return this->index_ < other.index_;
-    }
-
-    bool CSVRow::iterator::operator>(const iterator& other) const noexcept {
-        return other < *this;
-    }
-
-    bool CSVRow::iterator::operator<=(const iterator& other) const noexcept {
-        return !(other < *this);
-    }
-
-    bool CSVRow::iterator::operator>=(const iterator& other) const noexcept {
-        return !(*this < other);
+        // The iterator already pins the chunk and captures the original
+        // span. Readers may reuse the source row between dereferences.
+        return internals::packed_field(fields_start_, row_length_, static_cast<size_t>(index_ + n));
     }
 
     CSVRow::reverse_iterator::reverse_iterator(iterator base) noexcept
         : base_(std::move(base)) {}
 
-    CSVRow::reverse_iterator::reference CSVRow::reverse_iterator::operator*() const {
-        return this->base_[-1];
-    }
-
     CSVRow::reverse_iterator::pointer CSVRow::reverse_iterator::operator->() const {
         return pointer(**this);
-    }
-
-    CSVRow::reverse_iterator::reference CSVRow::reverse_iterator::operator[](difference_type n) const {
-        return *(*this + n);
-    }
-
-    CSVRow::reverse_iterator& CSVRow::reverse_iterator::operator++() noexcept {
-        return *this += 1;
-    }
-
-    CSVRow::reverse_iterator CSVRow::reverse_iterator::operator++(int) noexcept {
-        reverse_iterator previous = *this;
-        ++(*this);
-        return previous;
-    }
-
-    CSVRow::reverse_iterator& CSVRow::reverse_iterator::operator--() noexcept {
-        return *this -= 1;
-    }
-
-    CSVRow::reverse_iterator CSVRow::reverse_iterator::operator--(int) noexcept {
-        reverse_iterator previous = *this;
-        --(*this);
-        return previous;
-    }
-
-    CSVRow::reverse_iterator CSVRow::reverse_iterator::operator+(difference_type n) const noexcept {
-        return reverse_iterator(this->base_ - n);
-    }
-
-    CSVRow::reverse_iterator& CSVRow::reverse_iterator::operator+=(difference_type n) noexcept {
-        this->base_ -= n;
-        return *this;
-    }
-
-    CSVRow::reverse_iterator CSVRow::reverse_iterator::operator-(difference_type n) const noexcept {
-        return reverse_iterator(this->base_ + n);
-    }
-
-    CSVRow::reverse_iterator& CSVRow::reverse_iterator::operator-=(difference_type n) noexcept {
-        this->base_ += n;
-        return *this;
-    }
-
-    CSVRow::reverse_iterator::difference_type
-    CSVRow::reverse_iterator::operator-(const reverse_iterator& other) const noexcept {
-        return other.base_ - this->base_;
-    }
-
-    CSVRow::reverse_iterator operator+(
-        CSVRow::reverse_iterator::difference_type n, const CSVRow::reverse_iterator& it) noexcept {
-        return it + n;
-    }
-
-    bool CSVRow::reverse_iterator::operator==(const reverse_iterator& other) const noexcept {
-        return this->base_ == other.base_;
-    }
-
-    bool CSVRow::reverse_iterator::operator!=(const reverse_iterator& other) const noexcept {
-        return !(*this == other);
-    }
-
-    bool CSVRow::reverse_iterator::operator<(const reverse_iterator& other) const noexcept {
-        return other.base_ < this->base_;
-    }
-
-    bool CSVRow::reverse_iterator::operator>(const reverse_iterator& other) const noexcept {
-        return other < *this;
-    }
-
-    bool CSVRow::reverse_iterator::operator<=(const reverse_iterator& other) const noexcept {
-        return !(other < *this);
-    }
-
-    bool CSVRow::reverse_iterator::operator>=(const reverse_iterator& other) const noexcept {
-        return !(*this < other);
     }
 
     CSVRow::iterator CSVRow::reverse_iterator::base() const noexcept {

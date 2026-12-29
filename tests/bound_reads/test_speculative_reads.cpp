@@ -1,4 +1,5 @@
 #include "fixtures.hpp"
+#include "../shared/reader_checks.hpp"
 
 #include <array>
 
@@ -116,7 +117,8 @@ TEST_CASE("Ordered bindings resume after speculative repair and across source wi
         CHECK(error.code == CSVErrorCode::ConversionFailed);
         CHECK(note == "normal padding across the input window");
         CHECK(id == bound_row_count - 1);
-        CHECK((reader.speculative_diagnostics().chunks > 0) == threaded);
+        if (threaded) csv_test::check_reader_path(reader, 2, csv_test::ParsePath::Speculative);
+        else csv_test::check_reader_path(reader, 1, csv_test::ParsePath::Local);
     });
 }
 
@@ -358,7 +360,12 @@ TEST_CASE("Typed readers preserve unread records after speculative repair",
 
         // Move again just before reading the repaired record.
         for (int i = past_preview; i < spanning_row; ++i) check_typed_row(initial, i);
+        CSVReader& alias = initial;
+        initial = std::move(alias);
+        CHECK(initial.n_rows() == static_cast<size_t>(spanning_row));
         CSVReader moved(std::move(initial));
+        csv_test::check_reader_path(initial, 1, csv_test::ParsePath::Local);
+        CHECK(moved.parse_worker_count() == 4);
         CHECK(moved.speculative_diagnostics().chunks == first_chunks);
 
         for (int i = spanning_row; i <= last_typed; ++i) check_typed_row(moved, i);

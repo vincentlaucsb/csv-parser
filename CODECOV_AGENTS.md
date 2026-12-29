@@ -84,6 +84,10 @@ Prefer the Codecov API over screenshots or visual inspection.
    - debug-only assertions
    - template/generated/noise lines
 
+   For a missed failure path, check whether an existing file or stream
+   fixture can reach the operation before recommending a stub. See
+   [testing failure paths](tests/AGENTS.md#testing-failure-paths).
+
 6. Do not chase 100% coverage mechanically.
 
    Recommend new tests only when they improve release confidence, protect a
