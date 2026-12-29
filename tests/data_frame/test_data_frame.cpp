@@ -1100,8 +1100,64 @@ TEST_CASE("DataFrame: document round trip across parser chunks", "[data_frame][d
 #endif
 
 #include "../shared/explicit_error_helpers.hpp"
+#include <iterator>
+#ifdef CSV_HAS_CXX20
+#include <ranges>
+#endif
 
 using namespace csv;
+
+namespace {
+    template<class Range, class Read>
+    void check_cached_proxy_iterator(Range& range, Read read) {
+        using Iterator = decltype(range.begin());
+        static_assert(std::is_same<typename std::iterator_traits<Iterator>::iterator_category,
+            std::input_iterator_tag>::value, "Cached proxies need input dispatch");
+#ifdef CSV_HAS_CXX20
+        static_assert(std::input_iterator<Iterator>);
+        static_assert(!std::forward_iterator<Iterator>);
+        static_assert(!std::ranges::bidirectional_range<Range>);
+        static_assert(!requires(Range& r) { std::views::reverse(r); });
+#endif
+        auto it = range.begin();
+        auto saved = *it;
+        REQUIRE(read(saved) == "Alice");
+        REQUIRE(std::distance(it, range.end()) == 3);
+        REQUIRE(range.end() - it == 3);
+        std::advance(it, 1);
+        REQUIRE(read(*it) == "Bob");
+        REQUIRE(read(saved) == "Alice");
+        // Explicit position arithmetic and direct decrement still work.
+        REQUIRE(read(*(it + 1)) == "Carol");
+        --it;
+        REQUIRE(read(*it) == "Alice");
+    }
+}
+
+TEST_CASE("DataFrame cached proxy iterators use input dispatch", "[data_frame]") {
+    CSVError error;
+    auto reader = try_parse("id,name\n1,Alice\n2,Bob\n3,Carol\n", error);
+    REQUIRE(reader);
+    auto frame = DataFrame<>::try_create(*reader, error);
+    REQUIRE(frame);
+    const auto& view = *frame;
+    const auto row_name = [&](const DataFrameRow<std::string>& row) {
+        return std::string(row.try_field("name", error).get_sv());
+    };
+    check_cached_proxy_iterator(*frame, row_name);
+    check_cached_proxy_iterator(view, row_name);
+#if CSV_EXCEPTIONS_ENABLED
+    const auto cell_name = [](const DataFrameCell& cell) {
+        return std::string(cell.get_sv());
+    };
+    auto column = frame->try_column_view("name", error);
+    REQUIRE_FALSE(error);
+    const auto const_column = view.try_column_view("name", error);
+    REQUIRE_FALSE(error);
+    check_cached_proxy_iterator(column, cell_name);
+    check_cached_proxy_iterator(const_column, cell_name);
+#endif
+}
 
 TEST_CASE("Explicit keyed DataFrames retain key and conversion failure categories", "[explicit_errors][data_frame]") {
     CSVError error;
