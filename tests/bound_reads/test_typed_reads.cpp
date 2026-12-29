@@ -58,6 +58,9 @@ namespace {
             int quantity = 0;
             row.try_field("ticker", error).try_get(symbol);
             row.try_field("quantity", error).try_get(quantity);
+#if CSV_EXCEPTIONS_ENABLED
+            if (quantity < 0) throw std::domain_error("Negative trade quantity");
+#endif
             return FactoryTrade{ symbol, quantity };
         }
     };
@@ -1036,6 +1039,69 @@ TEST_CASE("Factory batches distinguish invalid requests from terminal width erro
             CHECK(reader.n_rows() == 1);
         });
 }
+
+TEST_CASE("Factory batches keep records preceding a width error in the same batch",
+    "[typed_reads][factory][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    for_bound_sources("ticker,quantity\nGLD,12\nSLV\nOIL,30\n", format,
+        [](CSVReader& reader, CSVError& error) {
+            std::vector<FactoryTrade> trades;
+            SECTION("Checked read") {
+                CHECK_FALSE(reader.try_read_chunk(trades, 3, error));
+                CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+                CHECK(error.message() == "Line too short SLV");
+            }
+#if CSV_EXCEPTIONS_ENABLED
+            SECTION("Throwing read") {
+                CHECK_THROWS_WITH(reader.read_chunk(trades, 3), "Line too short SLV");
+            }
+#endif
+            REQUIRE(trades.size() == 1);
+            CHECK(trades.front().symbol == "GLD");
+            CHECK(trades.front().quantity == 12);
+            CHECK(reader.n_rows() == 1);
+        });
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Factory exceptions precede later CSV errors and leave following rows unread",
+    "[typed_reads][factory][explicit_errors]") {
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::THROW);
+    const bool valid_next = GENERATE(false, true);
+    std::string input = "ticker,quantity\nAAPL,100\nGLD,-12\n";
+    input += valid_next ? "OIL,30\nSLV\n" : "SLV\nOIL,30\n";
+    for_bound_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+        std::vector<FactoryTrade> trades;
+        SECTION("Checked read") {
+            REQUIRE_THROWS_MATCHES(reader.try_read_chunk(trades, 4, error),
+                std::domain_error, Catch::Matchers::Message("Negative trade quantity"));
+            CHECK_FALSE(error);
+        }
+        SECTION("Throwing read") {
+            REQUIRE_THROWS_MATCHES(reader.read_chunk(trades, 4),
+                std::domain_error, Catch::Matchers::Message("Negative trade quantity"));
+        }
+        REQUIRE(trades.size() == 1);
+        CHECK(trades.front().symbol == "AAPL");
+        CHECK(trades.front().quantity == 100);
+        // As in a single read, the factory consumes the row it rejects.
+        CHECK(reader.n_rows() == 2);
+        if (valid_next) {
+            REQUIRE(reader.try_read_chunk(trades, 1, error));
+            REQUIRE_FALSE(error);
+            REQUIRE(trades.size() == 1);
+            CHECK(trades.front().symbol == "OIL");
+            CHECK(trades.front().quantity == 30);
+        }
+        CHECK_FALSE(reader.try_read_chunk(trades, 1, error));
+        CHECK(error.code == CSVErrorCode::RowLengthMismatch);
+        CHECK(error.message() == "Line too short SLV");
+        CHECK(trades.empty());
+    });
+}
+#endif
 
 TEST_CASE("Rejected bindings leave the first record available", "[typed_reads][explicit_errors]") {
     for_bound_sources("id,quantity\n17,23\n", CSVFormat(), [](CSVReader& reader, CSVError& error) {

@@ -211,7 +211,9 @@ compile time. An explicit `bind_record` selects reflected members directly.
 ```mermaid
 flowchart LR
   T[Record type] --> F{Factory for this operation?}
-  F -->|from_csv_row| O[Ordinary CSVRow]
+  F -->|from_csv_row| O[Consume one accepted CSVRow]
+  O --> R[Construct on the caller thread]
+  R -->|More records requested| O
   F -->|to_csv_fields| W[Writer]
   F -->|no| C{Explicit record_traits?}
   C -->|yes| D[Declared columns]
@@ -223,6 +225,7 @@ flowchart LR
   click C "../../include/internal/reflection/traits.hpp"
   click M "../../include/internal/reflection/metadata.hpp"
   click D "../../include/internal/reflection/visitation.hpp"
+  click O "../../include/internal/csv_reader.hpp"
 ```
 
 ```mermaid
@@ -400,7 +403,7 @@ flowchart LR
 | Parallel void callback below 2 GiB | Compact spans | Unbounded scans | Local or ordered prefixes. File prefetch joins a window before delivery. |
 | Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Local or ordered prefixes, on demand |
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
-| Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
+| Read factory | Ordinary row passed to factory | Ordinary row path | The caller finishes each record before checking the next row. A failure preserves earlier results in the batch. |
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
 | Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |

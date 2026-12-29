@@ -243,7 +243,10 @@ The reader and writer share compile-time record discovery under
 
 - [traits.hpp](reflection/traits.hpp) checks factories and mappings.
   A static `from_csv_row` takes precedence for reading and consumes
-  ordinary rows. A const `to_csv_fields` takes precedence for writing.
+  ordinary rows. A batch uses the ordinary queue and calls the factory
+  on the caller thread after consuming each accepted row. If the factory
+  throws, earlier records stay in the output and the remaining rows
+  stay queued. A const `to_csv_fields` takes precedence for writing.
   Only a factory with `csv_header()` supplies a factory header.
 - Otherwise [visitation.hpp](reflection/visitation.hpp) calls
   `record_traits<T>::columns` in every supported standard. The order of
