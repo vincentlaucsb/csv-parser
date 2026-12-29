@@ -513,9 +513,9 @@ TEST_CASE("Explicit columns override annotations and preserve mapping order", "[
         CHECK(trade.name == "explicit \"first\" symbol");
         CHECK(trade.units == 12);
 #if CSV_EXCEPTIONS_ENABLED
-        // A positional selector has no name, so its header field is empty.
-        CHECK(csv::serialize<ExplicitTrade>(std::vector<ExplicitTrade>{trade}) ==
-            "ticker,\n\"explicit \"\"first\"\" symbol\",12\n");
+        const std::vector<ExplicitTrade> rows{trade};
+        CHECK_THROWS_AS(csv::serialize<ExplicitTrade>(rows), std::invalid_argument);
+        CHECK(csv::serialize<ExplicitTrade>(rows, false) == "\"explicit \"\"first\"\" symbol\",12\n");
 #endif
     });
 }
