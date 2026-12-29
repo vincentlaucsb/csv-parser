@@ -47,10 +47,17 @@ jobs:
     - name: Build JavaScript package for the playground
       uses: ./javascript/ci
 
+    - name: Build the indexed editor for the Quail CSV web app
+      working-directory: javascript
+      run: node scripts/viewer.mjs
+
     - name: Build JavaScript documentation
       run: python -m sphinx -W -b html javascript/docs docs/html/javascript
 
-    - name: Test the generated playground in Chromium
+    - name: Package the offline viewer at /csv-parser/web-viewer/
+      run: node javascript/scripts/package-viewer.mjs
+
+    - name: Test the generated site, playground and offline viewer in Chromium
       run: node javascript/tests/docs.mjs
 
     - name: Generate single header

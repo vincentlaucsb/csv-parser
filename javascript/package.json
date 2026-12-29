@@ -56,6 +56,7 @@
     "benchmark:node": "node --expose-gc benchmarks/node.mjs"
   },
   "devDependencies": {
+    "@tanstack/virtual-core": "3.22.3",
     "@types/node": "26.6.12",
     "csv-parse": "7.0.3",
     "esbuild": "0.28.2",

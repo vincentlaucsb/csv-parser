@@ -1,21 +1,10 @@
-@page csv_writing_guide CSV Writing Guide
+# CSV Writing Guide {#csv_writing_guide}
 
-# CSV Writing Guide
+Pass an output stream to `csv::make_csv_writer()` for CSV or
+`csv::make_tsv_writer()` for TSV. For a custom delimiter, use
+`csv::DelimWriter`.
 
-This page summarizes write-side APIs and practical usage patterns for emitting
-CSV/TSV data.
-
-## Core Writer APIs
-
-* `csv::make_csv_writer()`
-* `csv::make_tsv_writer()`
-* `csv::DelimWriter`
-
-Use `csv::make_csv_writer()` for comma-delimited output and
-`csv::make_tsv_writer()` for tab-delimited output.
-
-If you want buffered behavior, call `set_auto_flush(false)` on the writer
-instead of using a separate factory:
+Writing lots of rows? Call `set_auto_flush(false)` to buffer them.
 
 @code
 std::stringstream output;
@@ -37,17 +26,18 @@ conversion.
 
 ## Using `write_row()`
 
-The `write_row()` method can be used to write rows with arbitrary fields and mixed types without having to construct a container first.
+With `write_row()` you can mix strings and numbers in a row without
+building a container first.
 
 Through the magic of SFINAE, `write_row()` also supports any of the operations of `operator<<`.
 
 \snippet tests/test_write_csv.cpp CSV write_row Variadic Example
 
-## Writing mapped records
+## Writing mapped records {#writing_records}
 
-For a fully named `csv::record_traits` mapping, `write_record_header<Record>()`
-writes the names in binding order. `csv::serialize` writes this header
-automatically before the data rows.
+For a fully named [`csv::record_traits` mapping](@ref typed_record_reads),
+`write_record_header<Record>()` writes the names in binding order.
+`csv::serialize` writes this header automatically before the data rows.
 
 \snippet tests/test_write_csv.cpp Serialize example
 

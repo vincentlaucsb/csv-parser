@@ -7,6 +7,35 @@ function median(samples) {
     return (sorted[middle] + sorted[sorted.length - 1 - middle]) / 2;
 }
 
+async function measurements(name) {
+    const response = await fetch(new URL('./' + name + '.json', import.meta.url));
+    if (!response.ok) throw Error('Could not load ' + name);
+    return response.json();
+}
+
+async function showFileRace(panel) {
+    const report = await measurements('typing');
+    const runtime = panel.querySelector('[name=runtime]');
+    const file = panel.querySelector('[name=file]');
+    for (const { name, bytes } of report.results)
+        file.add(new Option(labels[name] + ' · ' + (bytes / 1e6).toFixed(1) + ' MB', name));
+    file.value = 'mixed';
+
+    const rows = [...panel.querySelectorAll('[data-series]')];
+    function draw() {
+        const dataset = report.results.find(result => result.name === file.value);
+        const times = rows.map(row => median(dataset[runtime.value][row.dataset.series]));
+        const longest = Math.max(...times);
+        rows.forEach((row, index) => {
+            row.querySelector('b').textContent = times[index].toFixed(1) + ' ms';
+            row.style.setProperty('--width', 100 * times[index] / longest + '%');
+        });
+    }
+    panel.addEventListener('change', draw);
+    draw();
+    panel.hidden = false;
+}
+
 function populate(panel, report) {
     const runtime = panel.dataset.runtime;
     const series = panel.hasAttribute('data-memory') ? [
@@ -57,14 +86,13 @@ function populate(panel, report) {
     return { data, plot };
 }
 
-async function start() {
+async function showGallery() {
     const charts = [];
     const environment = new Map();
     for (const [memory, name] of [[true, 'strings'], [false, 'typing']]) {
         const targets = Array.from(panels).filter(panel => panel.hasAttribute('data-memory') === memory);
         try {
-            const response = await fetch(new URL('./' + name + '.json', import.meta.url));
-            const report = await response.json();
+            const report = await measurements(name);
             const details = `${report.rounds} measured runs after ${report.warmups} warmups. ` +
                 `Node.js ${report.node} · Chromium ${report.chromium} · Papa Parse ${report.papa} · ${report.cpu} · ${report.os}`;
             environment.set(details, memory ? 'In-memory strings' : 'Files');
@@ -100,4 +128,13 @@ async function start() {
     compact.addEventListener('change', render);
     await render();
 }
-start();
+
+const race = document.querySelector('#file-race');
+if (race) {
+    showFileRace(race).catch(() => {
+        race.textContent = 'Could not load measurements. Try the benchmark gallery below.';
+        race.hidden = false;
+    });
+} else {
+    showGallery();
+}

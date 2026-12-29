@@ -1,19 +1,17 @@
-@page internal_architecture Internal Architecture
+# Internal Architecture {#internal_architecture}
 
-# Internal Architecture
-
-See the [workflow diagrams and dispatch matrix](../../docs/architecture/paths.md)
-for the versioned read paths and the [maintenance rules](AGENTS.md).
+See the [workflow diagrams and dispatch matrix](https://github.com/vincentlaucsb/csv-parser/blob/master/docs/architecture/paths.md)
+for the versioned read paths and the [maintenance rules](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/AGENTS.md).
 PR diagrams and performance tables compare master with the full PR head.
-[SIMD classification](simd/scan.hpp) feeds both the DFA skip and the
-[SIMD parser](simd/blocks.hpp) on AVX2, SSE2 and NEON builds. It scans
+[SIMD classification](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/simd/scan.hpp) feeds both the DFA skip and the
+[SIMD parser](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/simd/blocks.hpp) on AVX2, SSE2 and NEON builds. It scans
 two native vectors at a time. It skips ordinary text and searches only
 for quotes inside quoted spans. Line masks are extracted on demand.
-The scanner and [doubled-quote decoder](simd/quotes.hpp) share the
+The scanner and [doubled-quote decoder](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/simd/quotes.hpp) share the
 resolved dialect. The block parser calls the selected output policy
 directly. It returns the row offset, field count and first uncommitted
 byte to the scanner, which owns the state across chunks.
-Follow the [hot path guidance](AGENTS.md#hot-paths-and-indirection)
+Follow the [hot path guidance](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/AGENTS.md#hot-paths-and-indirection)
 when routing fields directly to the selected output policy.
 
 This document describes the high-level architecture of the CSV parser internals and how major classes interact.
@@ -49,7 +47,7 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Orchestrates parser lifecycle, worker cycle, and row retrieval.
   - Holds parser, queue, format, and terminal operational-error state.
 
-- [CSVReadScheduler](parser/scheduler.hpp)
+- [CSVReadScheduler](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/parser/scheduler.hpp)
   - Runs tasks inline by default. Only background readers allocate a
     coordinator when the driver resolves the format. Threadless builds
     omit the coordinator entirely.
@@ -77,9 +75,9 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - `DataFrame<Key, Storage>` selects storage at compile time. The default
     specialization keeps the resident implementation described below.
     `FrameAccess` delegates positional operations to the selected frame.
-    The [optional Document provider](../../extras/csv_document.hpp)
+    The [optional Document provider](https://github.com/vincentlaucsb/csv-parser/blob/master/extras/csv_document.hpp)
     supplies indexed pages, sparse edits and save operations. See
-    [indexed access and ownership](../../docs/architecture/paths.md#indexed-documents).
+    [indexed access and ownership](https://github.com/vincentlaucsb/csv-parser/blob/master/docs/architecture/paths.md#indexed-documents).
   - Batch-oriented facade over `CSVRow` objects with keyed access, sparse edit
     overlays, column views, and row-like writer compatibility.
   - Public types remain in namespace `csv`, while implementation headers are
@@ -107,7 +105,7 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - CSVScanner and CSVParserCore
   - The byte scanner owns DFA state, physical field count, and record offsets.
     It reports completed fields and records to a compile-time output policy.
-    Keep the tested byte transitions in the switch. The [DFA maintenance rule](../../AGENTS.md#protected-parser-dfa-loop)
+    Keep the tested byte transitions in the switch. The [DFA maintenance rule](https://github.com/vincentlaucsb/csv-parser/blob/master/AGENTS.md#protected-parser-dfa-loop)
     applies across serial and speculative reads.
   - CSVParserCore uses the row output policy to build owning CSVRow values. The bound
     output policy stages typed values for selected fields as the scanner
@@ -139,7 +137,7 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     at least two slices. The WebAssembly bridge enables the scanner
     and validator alone with `CSV_ENABLE_SPECULATIVE_SCAN`.
   - For packed rows, bound records and compact callback batches,
-    [parallel_for_ordered](parallel/indexed_task_pool.hpp) lets the
+    [parallel_for_ordered](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/parallel/indexed_task_pool.hpp) lets the
     coordinator validate and publish consecutive ready slices while
     other workers finish the window. It releases the pool mutex before
     validation and drains all workers before returning.
@@ -148,7 +146,7 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - The driver passes `CSVParseOrchestratorArgs` to the factory, which
     selects eager or lazy classification once. The factory and constructor
     borrow settings only during construction. See the
-    [constructor argument guidance](AGENTS.md#constructor-arguments).
+    [constructor argument guidance](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/AGENTS.md#constructor-arguments).
   - Chooses serial or speculative execution from the same format and window
     criteria for ordinary rows, bound records and compact callbacks.
     This is the sole window dispatch point. One-worker and short windows
@@ -177,7 +175,7 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 - ReaderQueue<CSVRow>
   - Owns a SingleThreadDeque for local rows and detached batches. Only a
     background coordinator needs a ThreadSafeDeque for producer handoff.
-  - [ThreadSafeDeque](thread_safe_deque.hpp) publishes singleton and
+  - [ThreadSafeDeque](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/thread_safe_deque.hpp) publishes singleton and
     vector batches through the same locked append. A chunk read detaches
     a vector with its cursor or gathers a bounded run of singletons using
     the same locked drain as `RowCollection::drain_front`.
@@ -255,19 +253,19 @@ Operationally:
 The reader and writer share compile-time record discovery under
 `csv::internals::reflection`. Public customizations remain in `csv`.
 
-- [traits.hpp](reflection/traits.hpp) checks factories and mappings.
+- [traits.hpp](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/reflection/traits.hpp) checks factories and mappings.
   A static `from_csv_row` takes precedence for reading and consumes
   ordinary rows. A batch uses the ordinary queue and calls the factory
   on the caller thread after consuming each accepted row. If the factory
   throws, earlier records stay in the output and the remaining rows
   stay queued. A const `to_csv_fields` takes precedence for writing.
   Only a factory with `csv_header()` supplies a factory header.
-- Otherwise [visitation.hpp](reflection/visitation.hpp) calls
+- Otherwise [visitation.hpp](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/reflection/visitation.hpp) calls
   `record_traits<T>::columns` in every supported standard. The order of
   the descriptors controls serialization. The header visitor checks
   every selector in the binding before emitting names. A positional
   selector rejects the header without affecting data row writes.
-- Without a specialization, [metadata.hpp](reflection/metadata.hpp)
+- Without a specialization, [metadata.hpp](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/reflection/metadata.hpp)
   discovers direct members in declaration order on reflection-capable
   C++26 builds. It skips `Transient` and uses `Rename` or the identifier.
   An explicit `bind_record` requests reflection directly and a call-site
@@ -339,17 +337,17 @@ driver's active input window. Files and streams both retain the input window
 until its queued records have drained. A mode switch resumes at the first
 unread record's offset in those bytes. A width error uses that same span.
 
-[Member callbacks](csv_callback.hpp) drain buffered ordinary rows before
+[Member callbacks](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/csv_callback.hpp) drain buffered ordinary rows before
 switching to direct scanning. A serial stop retains the driver suffix.
 On-demand callbacks can drain validated prefixes as they arrive. For
 void callbacks on large files the prefetch pipeline joins the current
 window, then starts the next window if available before draining the
 current queue.
-Parallel stops retain validated [callback batches](parser/callback_batch.hpp)
+Parallel stops retain validated [callback batches](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/parser/callback_batch.hpp)
 in the existing active queue slot without a binding plan. Another callback
 continues at the saved batch index. Switching consumers instead restores
 the resident input offset through the same hook used by bound reads.
-The [dispatch diagrams](../../docs/architecture/paths.md) describe the
+The [dispatch diagrams](https://github.com/vincentlaucsb/csv-parser/blob/master/docs/architecture/paths.md) describe the
 bounded and unbounded scanner paths and the limits on prefetching.
 
 Direct typed reads retain the latest record mapping on `CSVReader` and share
@@ -543,7 +541,7 @@ edit strategies symmetric.
 
 Current structural edit policy:
 
-- [Row and cell access](../../docs/architecture/paths.md#dataframe-storage)
+- [Row and cell access](https://github.com/vincentlaucsb/csv-parser/blob/master/docs/architecture/paths.md#dataframe-storage)
   uses one acquire load per backend selection inside `DataFrameStorage`.
   Null selects `CleanDataFrame`, which owns physical rows and names. A
   published `DirtyDataFrame` supplies visible names, sparse overlays and
@@ -558,8 +556,8 @@ Current structural edit policy:
 - Read-only column views: `data_frame::RowViewAccessor` reuses `CSVRow`'s decoded,
   trimmed field extraction without constructing a scalar-aware `CSVField`.
   Both backends use it for parsed values; dirty overlays retain their own lookup.
-  The measurements and rejected physical-column caching alternative are retained
-  in [data_frame/PERFORMANCE.md](data_frame/PERFORMANCE.md).
+  The [DataFrame column experiments](https://github.com/vincentlaucsb/csv-parser/tree/master/benchmarks/internal/data_frame)
+  cover these measurements and the rejected physical-column cache.
 - Row insert/erase: mutate `rows` and `keys_` directly and update the handler's
   row bindings and overlay slots because rows are the native storage unit.
 - Column insert: delegate validation, schema/key-column remapping, and rebuilding

@@ -449,7 +449,7 @@ TEST_CASE("Test Quoted Empty Single-Column Row", "[read_csv_empty_last_column]")
 }
 
 TEST_CASE( "Test Empty Field", "[read_empty_field]" ) {
-    // Per RFC 1480, escaped quotes should be doubled up
+    // Two quotes enclose an empty field.
     auto rows = "A,B,C\r\n" // Header row
                 "123,\"\",456\r\n"_csv;
 
@@ -459,9 +459,8 @@ TEST_CASE( "Test Empty Field", "[read_empty_field]" ) {
         vector<string>({ "123", "", "456" }) );
 }
 
-//! [Parse Example]
 TEST_CASE( "Test Escaped Quote", "[read_csv_quote]" ) {
-    // Per RFC 1480, escaped quotes should be doubled up
+    // RFC 4180 doubles a quote inside a quoted field.
     auto csv_string = GENERATE(as<std::string> {}, 
         (
             "A,B,C\r\n" // Header row
@@ -491,7 +490,6 @@ TEST_CASE( "Test Escaped Quote", "[read_csv_quote]" ) {
         }
     }
 }
-//! [Parse Example]
 
 //! [Parse Example]
 TEST_CASE( "Test leading and trailing escaped quote", "[read_csv_quote]" ) {

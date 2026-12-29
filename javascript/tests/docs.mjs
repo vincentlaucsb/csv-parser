@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inChromium } from './chromium.mjs';
+import { checkViewer, checkOffline } from './viewer.mjs';
 
 // Serve the built Pages subtree at the production prefix. An accidental
 // root-relative import would otherwise work locally and fail on Pages.
@@ -11,6 +12,16 @@ const prefix = '/csv-parser/javascript/';
 const files = Object.fromEntries(readdirSync(dir, { recursive: true })
     .filter(name => /\.(html|m?js|css|svg|webp|png|wasm|json)$/.test(name))
     .map(name => [prefix + name.split(sep).join('/'), join(dir, name)]));
+const app = '/csv-parser/web-viewer/';
+const viewer = join(dir, '../web-viewer');
+for (const name of readdirSync(viewer)) files[app + name] = join(viewer, name);
+files[app] = files[app + 'index.html'];
+
+function median(times) {
+    const samples = times.toSorted((a, b) => a - b);
+    assert.equal(samples.length, 6);
+    return ((samples[2] + samples[3]) / 2).toFixed(1);
+}
 
 await inChromium(async page => {
     const errors = [];
@@ -19,6 +30,23 @@ await inChromium(async page => {
     await page.goto(new URL(prefix + 'index.html', page.url()).href);
     assert.equal(await page.locator('h1').innerText(), 'Quail CSV');
     assert.ok(await page.locator('.quail-art img').evaluate(img => img.naturalWidth > 0));
+    const viewerURL = await page.getByRole('link', { name: 'Open viewer' }).evaluate(link => link.href);
+    assert.equal(viewerURL, new URL(app, page.url()).href);
+    const race = page.locator('#file-race');
+    await race.waitFor();
+    const report = JSON.parse(readFileSync(new URL('../benchmarks/typing.json', import.meta.url)));
+    assert.deepEqual(await race.locator('li span').allTextContents(),
+        ['Papa Parse', 'Quail CSV · 1 thread', 'Quail CSV · 4 workers']);
+    assert.equal(await race.locator('[name=file]').inputValue(), 'mixed');
+    assert.equal(await race.locator('[name=runtime]').inputValue(), 'browser');
+    for (const runtime of ['browser', 'node']) {
+        await race.locator('[name=runtime]').selectOption(runtime);
+        for (const dataset of report.results) {
+            await race.locator('[name=file]').selectOption(dataset.name);
+            const times = ['papaTyped', 'native1', 'native4'].map(key => median(dataset[runtime][key]) + ' ms');
+            assert.deepEqual(await race.locator('li b').allTextContents(), times);
+        }
+    }
     const home = page.url();
     await page.goto(new URL('integration.html', home).href);
     const single = await page.locator('a[download="single.js"]').getAttribute('href');
@@ -36,11 +64,7 @@ await inChromium(async page => {
         assert.deepEqual(await stringsInMemory.locator('tbody th').allTextContents(),
             ['Quail off', 'Papa off', 'Native', 'Compat', 'Papa on']);
         const medians = ['off', 'papaText', 'native', 'papaparse', 'papaTyped'].flatMap(key =>
-            memory.results.map(dataset => {
-                const samples = dataset[runtime][key].toSorted((a, b) => a - b);
-                assert.equal(samples.length, 6);
-                return ((samples[2] + samples[3]) / 2).toFixed(1);
-            }));
+            memory.results.map(dataset => median(dataset[runtime][key])));
         assert.deepEqual(await stringsInMemory.locator('tbody td').allTextContents(), medians);
         const panel = page.locator('#' + runtime + '-typed');
         const svg = panel.locator('div > svg');
@@ -65,6 +89,9 @@ await inChromium(async page => {
     assert.equal(await page.locator('.comparison .bar').count(), 104);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.goto(home);
+    await race.waitFor();
+    assert.ok(await race.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok(await page.locator('#csv-cases').evaluate(el => el.scrollWidth <= el.clientWidth));
     const wasm = page.waitForResponse(r => r.url().endsWith('.wasm'));
     await page.getByRole('link', { name: 'Open playground' }).click();
     assert.ok((await wasm).url().includes(prefix + '_static/'));
@@ -125,6 +152,7 @@ await inChromium(async page => {
     });
     await page.locator('#status.error').waitFor();
     assert.ok(await page.isDisabled('#copy'));
+    assert.equal(await page.locator('#status a').evaluate(link => link.href), viewerURL);
     await page.click('#reset');
     await page.setViewportSize({ width: 375, height: 800 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -134,6 +162,15 @@ await inChromium(async page => {
     await page.reload();
     assert.ok((await fallback).ok());
     await output.getByText('Ojai, CA').waitFor();
+    await page.goto(new URL('viewer.html', home).href);
+    assert.equal(await page.getByRole('link', { name: 'Open Quail CSV' }).evaluate(link => link.href), viewerURL);
+    // Exercise lazy loading and intercept the scalar worker before caching.
+    const isolated = await page.context().browser().newContext({ serviceWorkers: 'block' });
+    const sheet = await isolated.newPage();
+    sheet.on('pageerror', error => errors.push(error.message));
+    await checkViewer(sheet, viewerURL);
+    await isolated.close();
+    await checkOffline(page, viewerURL);
     assert.deepEqual(errors, []);
-    console.log('JavaScript docs and playground passed');
+    console.log('JavaScript docs, playground and viewer passed');
 }, join(dir, '_static'), files);

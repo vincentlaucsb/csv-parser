@@ -8,23 +8,52 @@ artifacts include both MIT licenses. Do not check in `dist` or tarballs.
 
 ## Preview the documentation
 
-Build the package first. The documentation ships the same modules and
-WebAssembly binaries as the npm tarball. From the repository root, run
+Build the package first. The playground uses the same modules and
+WebAssembly binaries as the npm tarball. The [web app](web-viewer/)
+also needs an indexed editor build and the Playwright Chromium installation
+used by the package tests. From the repository root, run
 
 ```sh
 python -m pip install -r python/docs/requirements.txt
+(cd javascript && node scripts/viewer.mjs)
 python -m sphinx -W -b html javascript/docs docs/html/javascript
+node javascript/scripts/package-viewer.mjs
 node javascript/tests/docs.mjs
 python javascript/scripts/preview.py
 ```
 
-Open http://127.0.0.1:4873/javascript/ and follow **Open playground**.
-The smoke test uses the same Playwright Chromium installation as the
-package tests. Rebuild the package and rerun Sphinx after engine changes.
-The Pages workflow publishes the site under `/csv-parser/javascript/`.
+Open the [playground](http://127.0.0.1:4873/javascript/playground.html)
+and the [viewer](http://127.0.0.1:4873/web-viewer/). Pages publishes
+the docs under `/csv-parser/javascript/` and the installable app under
+`/csv-parser/web-viewer/`.
 The comparisons page loads the checked-in string and file reports and a local
 copy of svgplot-wasm. See [benchmark instructions](benchmarks/README.md)
 to refresh the report and README charts.
+
+The viewer runs `csv::IndexedCSV` in a dedicated Web Worker. The worker
+reads slices of the local file through WORKERFS and keeps edits in the
+index. [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer)
+chooses which rows and columns [the grid](web-viewer/grid.js) renders.
+The worker reads a little farther ahead so most scrolls can reuse cells
+already in memory.
+
+A five-million-row sheet at 38 pixels per row would be 190 million
+pixels tall. [Each axis](web-viewer/scroll.js) maps the native scroll
+track to a moving window of up to 4,096 measurements. Fixed cell sizes
+let us reuse those measurements when you jump to a distant row.
+
+Save assembles a Blob from unchanged file slices and rewritten rows.
+Rebuild the viewer after changing the C++ editor. The viewer and its
+bundled copy of `@tanstack/virtual-core` stay outside the npm package.
+
+Rerun `package-viewer.mjs` after changing the app or rebuilding either
+WebAssembly module. It assembles `docs/html/web-viewer/`, generates launcher
+icons from the Quail artwork and versions the service worker cache from
+the packaged files. List new runtime assets there so they're available
+offline. Keep user files and edits out of the cache. Close all viewer tabs
+and reopen the app to pick up an updated worker. The Chromium test visits
+the site at its Pages prefix, clears the HTTP cache, disconnects the
+network and checks an edited download.
 
 ## Standalone import
 

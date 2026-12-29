@@ -1,6 +1,4 @@
-@page scalar_conversions Scalar Conversion Reference
-
-# Scalar Conversion Reference
+# Scalar Conversion Reference {#scalar_conversions}
 
 CSVField conversions use the same scalar classification policy as
 [classify_scalar](https://github.com/vincentlaucsb/classify_scalar), a
@@ -116,7 +114,7 @@ with `df[0][1].get<Priority>()` in an exceptions-enabled build. The field
 still classifies as `CSV_STRING` for `"high"`. This customization does not
 register a new `DataType` or extend the separate record binding path.
 
-### Reading a signed 128-bit integer with Boost.Int128
+### Reading a signed 128-bit integer with Boost.Int128 {#boost_int128}
 
 For an ID such as `18446744073709551617` (2⁶⁴ + 1), converting through a
 `double` loses the last bit. Read the original decimal digits with `get_sv()`

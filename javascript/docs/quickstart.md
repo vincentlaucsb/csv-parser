@@ -85,3 +85,4 @@ Open `http://127.0.0.1:8000/` and select a UTF-8 CSV file.
 
 Using a bundler? See [How to import and use Quail CSV](integration.md). To experiment
 without installing anything, open the [playground](playground.md).
+For a whole spreadsheet, <a href="../web-viewer/">open the CSV viewer and editor</a>.

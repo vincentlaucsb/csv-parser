@@ -324,7 +324,7 @@ namespace csv {
          *   `CSVRow` and `CSVField`.
          *
          * **Example:**
-         * \snippet tests/test_read_csv.cpp CSVField Example
+         * \snippet tests/test_read_csv_file.cpp CSVField Example
          */
 #if CSV_EXCEPTIONS_ENABLED
         bool read_row(CSVRow &row);

@@ -274,8 +274,25 @@ TEST_CASE("Bound reads share the inferred header and ordinary row cursor", "[bou
 }
 
 #if CSV_EXCEPTIONS_ENABLED
+namespace {
+    const char quick_start_trades[] = "price,symbol,quantity\n189.25,AAPL,10\n422.50,MSFT,5\n";
+}
+
+TEST_CASE("Iterate over trades in the Quick Start", "[read_ints_iter]") {
+    for_bound_sources(quick_start_trades, CSVFormat::guess_csv(),
+        [](CSVReader& reader, CSVError&) {
+            //! [Iterator trade total]
+            double total = 0;
+            for (const auto& row : reader) {
+                total += row["price"].get<double>() * row["quantity"].get<int>();
+            }
+            //! [Iterator trade total]
+            CHECK(total == 4005);
+        });
+}
+
 TEST_CASE("Selected trade columns fill local variables in the Quick Start", "[bound_reads]") {
-    for_bound_sources("price,symbol,quantity\n189.25,AAPL,10\n422.50,MSFT,5\n", CSVFormat(),
+    for_bound_sources(quick_start_trades, CSVFormat(),
         [](CSVReader& reader, CSVError&) {
             //! [Local trade variables]
             double unit_price = 0;
@@ -549,12 +566,12 @@ TEST_CASE("Reflected bound reads resolve reordered members and a renamed header"
             BoundTrade trade;
             auto binding = reader.try_bind_record(error, trade,
                 csv::rename<^^BoundTrade::price>("Unit Price ($)"));
+            //! [Reflected trade header override]
             REQUIRE_FALSE(error);
             REQUIRE(reader.try_read_row(binding, error));
             CHECK(trade.id == 12);
             CHECK(trade.price == 8.75);
             CHECK(trade.symbol == "GLD");
-            //! [Reflected trade header override]
         });
 }
 #endif

@@ -98,6 +98,8 @@ hide-toc: true
 <script type="module" src="_static/playground.js"></script>
 ```
 
+Got a bigger file? <a href="../web-viewer/">Open it in the CSV viewer and editor</a>.
+
 Choose **Typing modes** to compare [native and Papa Parse conversion](typing.md).
 **Header row** uses the first record as object keys. The CSV output
 uses the [writer](io.md), so quoting, number formatting and line endings

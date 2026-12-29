@@ -9,6 +9,10 @@ for ETL-style workflows where users need to scan large CSV files, filter rows,
 extract selected columns, materialize NumPy arrays, or write cleaned CSV output
 without routing every job through pandas or pyarrow.
 
+Want to check a file before you import it?
+[Open it in Quail CSV](https://vincentlaucsb.github.io/csv-parser/web-viewer/).
+You can edit cells and save a copy right in your browser.
+
 The package is named `fastpycsv`; it does not replace or shadow Python's stdlib
 `csv` module.
 

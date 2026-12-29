@@ -1,6 +1,4 @@
-@page no_exceptions No-exceptions and Godot integration
-
-# No-exceptions and Godot integration
+# No-exceptions and Godot integration {#no_exceptions}
 
 The explicit-error APIs work with C++11 and later, with compiler exceptions
 enabled or disabled. Parsing, DataFrames, serialization, and writing share
@@ -170,7 +168,7 @@ Throwing constructors, `CSVField::get<T>()`, throwing convenience accessors,
 and CSVReader iteration, including `rows<T>()`, are unavailable when exceptions
 are disabled. Use the checked operations and explicit row/batch reads. For a
 mapped record, `try_read_row(record, error)` uses `csv::record_traits` or the
-compiler's enabled C++26 reflection support. See @ref high_performance_etl.
+compiler's enabled C++26 reflection support. See @ref customizing_reflection.
 The corresponding convenience APIs retain their exception categories when
 exceptions are enabled.
 

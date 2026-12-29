@@ -8,8 +8,13 @@ C++ scanner and writer as precompiled WebAssembly, with TypeScript declarations
 and zero runtime dependencies.
 
 [Documentation](https://vincentlaucsb.github.io/csv-parser/javascript/) ·
+[CSV viewer and editor](https://vincentlaucsb.github.io/csv-parser/web-viewer/) ·
 [Interactive playground](https://vincentlaucsb.github.io/csv-parser/javascript/playground.html) ·
 [TypeScript API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html)
+
+Open the viewer and drop in your biggest CSV. Fix a typo, save a copy
+and [take Quail offline](https://vincentlaucsb.github.io/csv-parser/javascript/viewer.html#take-it-offline).
+Your file stays on your device.
 
 ## Installation
 

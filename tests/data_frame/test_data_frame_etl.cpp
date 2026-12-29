@@ -166,6 +166,7 @@ TEST_CASE("DataFrame ETL: chunk_parallel_apply uses the common path", "[data_fra
 TEST_CASE("DataFrame ETL: column_parallel_apply sees edited values", "[data_frame][etl]") {
     auto input = make_people_stream();
     CSVReader reader(input);
+    //! [Summarize edited columns]
     DataFrame<> frame(reader, "id", DataFrameOptions::DuplicateKeyPolicy::KEEP_FIRST);
 
     frame["1"]["name"] = "Alicia";
@@ -193,6 +194,7 @@ TEST_CASE("DataFrame ETL: column_parallel_apply sees edited values", "[data_fram
             }
         }
     );
+    //! [Summarize edited columns]
 
     REQUIRE(summaries.size() == 3);
     REQUIRE(summaries[0].first_value == "1");
@@ -238,7 +240,6 @@ TEST_CASE("DataFrame ETL: column_parallel_apply selected columns use matching st
 }
 
 TEST_CASE("DataFrame ETL: read_chunk batch bridge can coerce null-ish values on selected columns", "[data_frame][etl]") {
-    //! [High Performance ETL Batch Bridge Example]
     std::istringstream input(
         "id,name,title,responsibilities\n"
         "1,Ada,,Makes sure the framework can fit one more config file into your repo\n"
@@ -257,6 +258,7 @@ TEST_CASE("DataFrame ETL: read_chunk batch bridge can coerce null-ish values on 
     std::vector<CSVRow> rows;
     REQUIRE(reader.read_chunk(rows, 10));
 
+    //! [High Performance ETL Batch Bridge Example]
     DataFrame<> batch(std::move(rows));
 
     // You can edit the DataFrame before processing
@@ -283,7 +285,7 @@ TEST_CASE("DataFrame ETL: read_chunk batch bridge can coerce null-ish values on 
     std::vector<std::vector<std::string>> coalesced(selected_columns.size());
     DataFrameExecutor executor(2);
 
-    // Perform null-coalescing on selected columns in parallel
+    // Give each selected column its own output vector.
     batch.column_parallel_apply(executor, selected_columns,
         [&read_only_batch, &normalize_nullish, &coalesced, title_index](DataFrame<>::column_type column) {
             auto& resolved_values = coalesced[column.index() == title_index ? 0 : 1];
@@ -295,6 +297,7 @@ TEST_CASE("DataFrame ETL: read_chunk batch bridge can coerce null-ish values on 
             }
         }
     );
+    //! [High Performance ETL Batch Bridge Example]
 
     const std::vector<std::string> expected_titles = {
         "Developer Experience Engineer",
@@ -329,7 +332,6 @@ TEST_CASE("DataFrame ETL: read_chunk batch bridge can coerce null-ish values on 
     REQUIRE(batch[0]["title"].get<std::string>() == "Developer Experience Engineer");
     REQUIRE(batch[2]["responsibilities"].get<std::string>() == "Keeps preview deployments alive through sheer caffeine density");
     REQUIRE(batch[7]["responsibilities"].get<std::string>().empty());
-    //! [High Performance ETL Batch Bridge Example]
 }
 
 TEST_CASE("DataFrame ETL: column_parallel_apply without states sees edited values", "[data_frame][etl]") {

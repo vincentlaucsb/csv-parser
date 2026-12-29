@@ -1,6 +1,4 @@
-@page row_iterators Field Iteration and Lifetimes
-
-# Field Iteration and Lifetimes
+# Field Iteration and Lifetimes {#row_iterators}
 
 `CSVRow` iterators produce `CSVField` values. A field is a small wrapper around
 existing CSV text and an independent, lazy conversion cache. Iterating does not

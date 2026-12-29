@@ -26,6 +26,14 @@ function message(text, error = false) {
     status.classList.toggle('error', error);
 }
 
+function tooLarge() {
+    message('The playground takes up to 256 KiB. ', true);
+    const link = document.createElement('a');
+    link.href = '../web-viewer/';
+    link.textContent = 'Open a larger file in the viewer.';
+    status.append(link);
+}
+
 function clearOutput() {
     result = undefined;
     output.replaceChildren();
@@ -124,7 +132,7 @@ function parse() {
         'const rows = csv.parse(input, ' + JSON.stringify(settings, null, 2) + ');',
     ].join('\n');
     if (!engine) return message('Loading WebAssembly…');
-    if (!fileBytes && new Blob([input.value]).size > limit) return message('Input exceeds 256 KiB.', true);
+    if (!fileBytes && new Blob([input.value]).size > limit) return tooLarge();
     try {
         // A textarea normalizes CRLF and CR even inside quoted fields.
         // Preserve original bytes until the user edits the displayed text.
@@ -213,7 +221,7 @@ byId('file').onchange = async event => {
     const request = ++revision;
     clearTimeout(timer);
     clearOutput();
-    if (file.size > limit) return message('File exceeds 256 KiB. Choose a smaller file.', true);
+    if (file.size > limit) return tooLarge();
     try {
         const bytes = await file.arrayBuffer();
         if (request !== revision) return;

@@ -128,11 +128,13 @@ using namespace csv;
 
 TEST_CASE("Checked map serialization preserves explicit empty subsets", "[explicit_errors]") {
     // Full-map and explicit-subset overloads must keep their distinct empty-subset semantics.
+    //! [Checked string input]
     CSVError error;
     auto reader = try_parse("left,right\n3,7\n", error);
     REQUIRE(reader);
     CSVRow row;
     REQUIRE(reader->try_read_row(row, error));
+    //! [Checked string input]
     REQUIRE(row.try_to_unordered_map(error).size() == 2);
     REQUIRE_FALSE(error);
     REQUIRE(row.try_to_unordered_map(error, {}).empty());

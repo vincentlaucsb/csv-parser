@@ -15,7 +15,8 @@ export async function inChromium(run, dist = 'dist', files = {}) {
         const url = request.url.split('?')[0];
         if (url === '/') return response.end('<!doctype html><meta charset="utf-8">');
         if (!routes.has(url)) return response.writeHead(404).end();
-        response.setHeader('Content-Type', url.endsWith('.html') ? 'text/html;charset=utf-8'
+        response.setHeader('Content-Type', url.endsWith('.html') || url.endsWith('/') ? 'text/html;charset=utf-8'
+            : url.endsWith('.webmanifest') ? 'application/manifest+json'
             : url.endsWith('.css') ? 'text/css'
             : url.endsWith('.svg') ? 'image/svg+xml'
             : url.endsWith('.webp') ? 'image/webp'

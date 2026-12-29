@@ -1,6 +1,4 @@
-@page csv_field_journey Journey of a CSV Field
-
-# Journey of a CSV Field
+# Journey of a CSV Field {#csv_field_journey}
 
 This document follows one field from source bytes to user-facing `CSVField`.
 It is intentionally a narrative debugging guide, not a component inventory.

@@ -47,3 +47,6 @@ JavaScript memory, which can still occupy the calling thread.
 There is no streaming iterator. JS string and WASM32 memory limits apply.
 For a large dataset, measure peak memory with your actual row shape before
 increasing concurrency.
+
+Just want to browse a file or fix a few cells? The <a href="../web-viewer/">web viewer</a>
+uses the C++ indexed editor to read rows as you scroll.
