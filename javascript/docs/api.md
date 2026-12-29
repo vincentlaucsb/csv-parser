@@ -4,6 +4,24 @@ The package exports the `createCSV` function and its TypeScript types.
 `createCSV(): Promise<CSV>` initializes one engine. The methods below
 belong to the returned `CSV` instance.
 
+## Compatibility in 1.x
+
+`quail-csv` and `quail-csv/single` expose the same methods and types.
+The documented options, defaults, return shapes and error classes are
+part of the v1 API. A breaking change to that contract needs a new major
+version. Worker counts in automatic mode, batch sizes and the layout of
+internal files can change. Use the package imports in your code.
+
+### Upgrading from 0.1
+
+Both imports work as before. Check for two changes when writing CSV.
+
+- A row needs at least one field. `csv.unparse([[]])` throws a `TypeError`.
+  Use `[['']]` for one blank cell and `[]` for no rows.
+- If the first field starts with a literal U+FEFF, Quail quotes it.
+  You get the character back when you read the file. A byte order mark
+  at the start of an input file is still skipped.
+
 ## Reading
 
 | Call | Input | Return |
@@ -69,7 +87,13 @@ Synchronous calls throw. Await asynchronous calls inside the same
 
 - `SyntaxError` covers malformed quotes, duplicate headers and inconsistent
   widths in object mode.
-- `TypeError` covers unsupported inputs, options and inconsistent record keys.
-- `RangeError` covers invalid worker counts and WASM allocation limits.
+- `TypeError` covers invalid UTF-8, unsupported inputs or options, rows
+  with no fields and inconsistent record keys.
+- `RangeError` covers invalid worker counts and failure to allocate the
+  WebAssembly input buffer.
 - File I/O errors propagate to the caller. A changed Node.js file or an
   overlapping operation also raises an error.
+
+Check the error class in code. The message can change, and a byte offset
+in a quote error points to the batch being parsed. [Worker reads](workers.md)
+may split that file into different batches.

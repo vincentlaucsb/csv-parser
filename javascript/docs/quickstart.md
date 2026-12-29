@@ -1,8 +1,7 @@
 # Getting started
 
-`quail-csv` is an experimental ES module. Each
-`createCSV()` call loads an independent WebAssembly instance. Reuse it
-across imports to avoid paying the startup cost again.
+Quail CSV is an ES module. Each `createCSV()` call loads an independent
+WebAssembly instance. Reuse it across imports to pay that cost just once.
 
 ## Install with npm
 
@@ -11,7 +10,9 @@ npm install quail-csv
 ```
 
 The package includes the compiled parser and TypeScript declarations.
-For an unpublished version, install a local tarball as described below.
+We test the [v1 API](api.md) on Node.js 22, 24 and 26
+and in Chromium, Firefox and WebKit. See [browser integration](integration.md)
+if you're using Vite or Webpack.
 
 ## Build a local preview
 
@@ -30,7 +31,7 @@ In your application's directory, install the resulting tarball. Adjust the
 path to match the location printed by `npm pack`.
 
 ```sh
-npm install ../csv-parser/javascript/quail-csv-0.1.1.tgz
+npm install ../csv-parser/javascript/quail-csv-1.0.0.tgz
 ```
 
 The tarball includes both WASM binaries. Your application does not need a

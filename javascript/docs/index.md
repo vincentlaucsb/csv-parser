@@ -28,7 +28,7 @@ hide-toc: true
 
 ## From text to records
 
-Install the [experimental package](quickstart.md) with `npm install quail-csv`.
+[Install Quail CSV](quickstart.md) with `npm install quail-csv`.
 
 ```js
 import { createCSV } from 'quail-csv';

@@ -6,6 +6,29 @@ from this directory. The production build uses the canonical headers from
 `../include` and the repository's pinned fast_float implementation. Release
 artifacts include both MIT licenses. Do not check in `dist` or tarballs.
 
+## Test the v1 API
+
+Run `npm test` after `npm run build`. The Node tests use the public imports,
+including real worker threads. Playwright runs Chromium and checks the
+standalone module with Vite and Webpack. To run the same SIMD and scalar
+comparisons across all three browser engines, use
+
+```sh
+npx playwright install chromium firefox webkit --only-shell
+npm run test:runtimes
+```
+
+The [seeded record generator](tests/records.mjs) gives the writer, workers
+and browser tests a common set of inputs. Keep failing seeds in test names.
+If a generated case turns up a bug, add the smallest example you can
+find alongside it. A parallel test needs to check that workers actually
+returned results. A serial retry can hide a broken parallel path.
+
+CI runs the same build on Node.js 22, 24 and 26. `npm run test:package`
+installs the tarball into clean consumers and checks the exports, types,
+worker reads and browser assets. Keep the [compatibility notes](docs/api.md)
+and package README in sync with user-visible changes.
+
 ## Preview the documentation
 
 Build the package first. The playground uses the same modules and
@@ -113,7 +136,8 @@ loading. A broken asset URL or compilation failure is reported to the caller.
    non-owning field views and a memory sink with auto-flush disabled. For
    custom dialects, a reversible byte permutation maps the two syntax bytes
    to the writer's template arguments and back, leaving CR, LF and UTF-8 intact.
-   All quoting and escaping come from `CSVWriter`.
+   `CSVWriter` quotes and escapes fields. The bridge also protects a
+   literal U+FEFF in the first field from being read as a file BOM.
 6. WASM memory growth detaches old JS views. Reacquire views after calls that
    may allocate. Temporary input is freed in `finally`. The module retains
    batch vector and output capacities for reuse. Strings and Blobs take

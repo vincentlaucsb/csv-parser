@@ -24,5 +24,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./javascript/ci
-      - run: npm test
+      - name: Test Node.js 26, Chromium and browser bundles
+        run: npm test
+        working-directory: javascript
+      - name: Compare SIMD and scalar reads in Firefox and WebKit
+        working-directory: javascript
+        run: |
+          npx playwright install --with-deps firefox webkit
+          npm run test:runtimes -- firefox webkit
+
+      # Test the same compiled package without rebuilding Emscripten or
+      # installing development dependencies on each consumer runtime.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm run test:node
+        working-directory: javascript
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm run test:node
         working-directory: javascript

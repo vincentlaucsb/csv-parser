@@ -44,9 +44,14 @@ newlines. A very long record may require a larger slice. Serial reads
 load the entire input. Both paths construct the complete result in
 JavaScript memory, which can still occupy the calling thread.
 
-There is no streaming iterator. JS string and WASM32 memory limits apply.
-For a large dataset, measure peak memory with your actual row shape before
+There is no streaming iterator. Quail reserves up to three bytes per UTF-16
+code unit for a string input. Passing UTF-8 bytes avoids that reservation.
+A single input buffer must fit below 2 GiB, and the parser needs room for
+its own data too. Measure peak memory with your actual row shape before
 increasing concurrency.
+
+`dispose()` releases workers. To let the runtime reclaim the main WebAssembly
+heap after an unusually large job, drop the last reference to the instance.
 
 Just want to browse a file or fix a few cells? The <a href="../web-viewer/">web viewer</a>
 uses the C++ indexed editor to read rows as you scroll.

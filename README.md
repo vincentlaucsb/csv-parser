@@ -582,8 +582,9 @@ This library is available on the Bazel Central Registry. To use it:
 
 ### JavaScript Bindings
 
-[`quail-csv` on npm](https://www.npmjs.com/package/quail-csv) brings the C++
+[Quail CSV](https://www.npmjs.com/package/quail-csv) brings the C++
 parser and writer to browsers and Node.js as precompiled WebAssembly.
+Both `quail-csv` and `quail-csv/single` share the [v1 API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html).
 Try the [playground](https://vincentlaucsb.github.io/csv-parser/javascript/playground.html),
 [open the CSV viewer and editor](https://vincentlaucsb.github.io/csv-parser/web-viewer/)
 or see the [JavaScript documentation](https://vincentlaucsb.github.io/csv-parser/javascript/)
