@@ -63,6 +63,72 @@ TEST_CASE("Appending the first data row respects the original header terminator"
     CHECK(saved_bytes(saved) == "id,name" + (ending.empty() ? "\n" : ending) + "1,sample" + ending);
 }
 
+TEST_CASE("The first inserted row stays separate from a quoted header at EOF") {
+    FileGuard input("tests/data/document-open-header.csv");
+    FileGuard saved("tests/data/document-open-header-saved.csv");
+    const bool preamble = GENERATE(false, true);
+    const std::string prefix = preamble ? "\xef\xbb\xbfReport\r\nid;" : "id;";
+    const char quote = preamble ? '\'' : '"';
+    const auto suffix = GENERATE_COPY(as<std::string>{}, "", "\n", "\r", "\r\n",
+        std::string(2, quote), std::string(1, quote));
+    CAPTURE(preamble, suffix);
+    write_fixture(input, prefix + quote + "name" + suffix);
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.header_row(preamble ? 1 : 0).try_delimiter(';', error));
+    REQUIRE(format.try_quote(quote, error));
+    auto doc = csv::Document::try_create(input.filename, error, format);
+    REQUIRE(doc);
+    const Fields labels = doc->columns();
+    const Values expected{{"1", "new;value"}};
+    REQUIRE(doc->try_insert_row(0, expected.front(), error));
+    auto rebased = doc->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    CHECK(values(rebased->try_read_rows(0, 1, error)) == expected);
+    REQUIRE_FALSE(error);
+    auto reopened = csv::Document::try_create(saved.filename, error, format);
+    REQUIRE(reopened);
+    CHECK(reopened->columns() == labels);
+    check_saved_rows(saved, format, expected);
+}
+
+TEST_CASE("A missing header must not consume the first inserted data row") {
+    FileGuard input("tests/data/document-no-header-record.csv");
+    FileGuard saved("tests/data/document-no-header-record-saved.csv");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.header_row(0).try_delimiter(',', error));
+    format.variable_columns(csv::VariableColumnPolicy::KEEP);
+    const auto prefix = GENERATE(as<std::string>{}, "", "\xef\xbb\xbf");
+    write_fixture(input, prefix);
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    const Fields row = GENERATE(Fields{}, Fields{"1", "new"});
+    REQUIRE(file->try_insert_row(0, row, error));
+    auto rebased = file->try_write_and_open(saved.filename, error);
+    REQUIRE(rebased);
+    CHECK(values(rebased->try_read_rows(0, 1, error)) == Values{row});
+    REQUIRE_FALSE(error);
+    check_saved_rows(saved, format, {row});
+}
+
+TEST_CASE("A missing preamble or header cannot turn an inserted row into metadata") {
+    FileGuard input("tests/data/document-short-preamble.csv");
+    FileGuard saved("tests/data/document-short-preamble-saved.csv");
+    write_fixture(input, "report\n");
+    csv::CSVFormat format;
+    csv::CSVError error;
+    REQUIRE(format.header_row(GENERATE(1, 2)).try_delimiter(',', error));
+    auto file = csv::IndexedCSV::try_open(input.filename, error, format);
+    REQUIRE(file);
+    REQUIRE(file->try_insert_row(0, {"first", "row"}, error));
+    CHECK_FALSE(file->try_write(saved.filename, error));
+    CHECK(error.code == csv::CSVErrorCode::InvalidFormat);
+    CHECK_FALSE(std::ifstream(saved.filename).good());
+    CHECK(file->try_read_cell(0, 1, error) == "row");
+    CHECK_FALSE(error);
+}
+
 TEST_CASE("Moving the EOF row preserves balanced quotes and repairs an open quote") {
     FileGuard input("tests/data/indexed-unclosed-eof.csv");
     FileGuard saved("tests/data/indexed-unclosed-reordered.csv");

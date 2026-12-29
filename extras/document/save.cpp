@@ -114,6 +114,35 @@ namespace indexed {
         const SaveObserver& progress) const {
         auto source = indexed::open_source(source_path);
         if (!source) return indexed::read_failed(error);
+
+        // A header can end at EOF inside a quoted field, even if its last
+        // byte is a newline. Before adding the first row, check the same
+        // quote state used when moving an unterminated data record.
+        const bool first_data = records.empty() && order.size() && format.get_header() >= 0;
+        const size_t bom_size = bom ? 3u : 0u;
+        bool close_header = false;
+        if (first_data) {
+            size_t start = bom_size;
+            if (format.get_header() > 0) {
+                // Locate the header without retaining the whole preamble.
+                auto probe = format;
+                probe.header_row(format.get_header() - 1).threading(false);
+                auto header_reader = CSVReader::try_open(source_path, error, probe);
+                if (!header_reader) return false;
+                CSVRow header;
+                if (!header_reader->try_read_row(header, error)) {
+                    if (error) return false;
+                    return internals::fail_static(error, CSVErrorCode::InvalidFormat,
+                        "Cannot append data after a preamble with no header record.");
+                }
+                start = header.byte_offset();
+            }
+            if (quoting && start < prefix_size) {
+                Page unused;
+                if (!parse_window(start, prefix_size, unused, &close_header, error)) return false;
+            }
+        }
+
         auto output = indexed::create_output(destination);
         if (!output) {
             return internals::fail(error, CSVErrorCode::OpenFailed,
@@ -168,23 +197,24 @@ namespace indexed {
             rebased->width = (std::max)(rebased->width, static_cast<size_t>(width));
         };
 
-        const bool prefix_has_record = prefix_size > (bom ? 3u : 0u);
+        const bool prefix_has_record = prefix_size > bom_size;
         bool terminal_separator = true;
         if (!records.empty()) {
             terminal_separator = records.back().end() != source_size;
         } else if (prefix_has_record) {
             char last = '\0';
             if (!read_at(prefix_size - 1, &last, 1)) return false;
-            terminal_separator = last == '\r' || last == '\n';
+            terminal_separator = !close_header && (last == '\r' || last == '\n');
         }
         if (!copy(0, prefix_size)) return false;
-        if (prefix_has_record) {
-            if (records.empty() && !terminal_separator && order.size()) {
-                if (!put(newline.data(), newline.size())) return false;
-                pending_cr = newline == "\r";
-            } else if (!track_separator(prefix_size - 1, prefix_size)) {
-                return false;
-            }
+        if (close_header && !put(&quote, 1)) return false;
+        // An empty file with header_row(0) needs an empty header record
+        // of its own. Otherwise the next reader consumes the first edit.
+        if (first_data && (!prefix_has_record || !terminal_separator)) {
+            if (!put(newline.data(), newline.size())) return false;
+            pending_cr = newline == "\r";
+        } else if (prefix_has_record && !track_separator(prefix_size - 1, prefix_size)) {
+            return false;
         }
         if (rebased) {
             rebased->records.reserve(order.size());

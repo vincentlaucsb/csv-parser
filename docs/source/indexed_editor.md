@@ -69,6 +69,12 @@ for headerless files do not persist. For a separate export using a
 writer's own dialect, `writer << frame` writes the full visible header
 and all visible cells, including missing fields as empty values.
 
+When adding the first data row to a header-only file, the editor closes
+an unfinished quoted header field before writing the row separator.
+With `header_row(0)`, an empty or BOM-only file gets an empty header
+record. If the configured header follows a preamble and is missing, the
+save reports `InvalidFormat` before creating a destination.
+
 Both exception modes support `Document::try_create(path, error,
 format)`, `try_at()`, `try_field()`, `try_assign()`, `try_n_rows()`,
 `try_write()` and the other checked methods. Check `CSVError` after
