@@ -1,4 +1,4 @@
-<svg aria-label="Load, edit and save a CSV. csv-parser, 1 worker, load 0.85 s, total 2.41 s, 4.11× speedup vs. rapidcsv for the full round trip. csv-parser, 12 workers, load 0.40 s, total 1.96 s, 5.05× speedup vs. rapidcsv for the full round trip. rapidcsv, 1 thread, load 3.60 s, total 9.92 s" class="ranked-chart ranked-theme-auto" height="545.0" role="img" viewBox="0.0 0.0 800.0 545.0" width="800.0" xmlns="http://www.w3.org/2000/svg">
+<svg aria-label="Load, edit and save a CSV. csv-parser, 1 worker, load 0.85 s, total 2.77 s, 3.97× speedup vs. rapidcsv for the full round trip. csv-parser, 12 workers, load 0.42 s, total 2.85 s, 3.85× speedup vs. rapidcsv for the full round trip. rapidcsv, 1 thread, load 3.62 s, total 10.97 s" class="ranked-chart ranked-theme-auto" height="545.0" role="img" viewBox="0.0 0.0 800.0 545.0" width="800.0" xmlns="http://www.w3.org/2000/svg">
 	<style type="text/css">
 		<![CDATA[
 			.ranked-chart {
@@ -73,30 +73,32 @@
 	<text class="speedup" font-size="14" font-weight="700" text-anchor="end" x="780.0" y="88.0">Speedup vs. rapidcsv for the full round trip</text>
 	<line class="ranked-grid" x1="54.0" x2="780.0" y1="485.0" y2="485.0" />
 	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="490.0">0</text>
-	<line class="ranked-grid" x1="54.0" x2="780.0" y1="404.4" y2="404.4" />
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="409.4">2.5</text>
-	<line class="ranked-grid" x1="54.0" x2="780.0" y1="323.7" y2="323.7" />
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="328.7">5</text>
-	<line class="ranked-grid" x1="54.0" x2="780.0" y1="243.1" y2="243.1" />
-	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="248.1">7.5</text>
-	<rect class="load" height="27.6" width="148.0" x="101.0" y="457.4" />
-	<rect class="save" height="50.2" width="148.0" x="101.0" y="407.2" />
-	<text class="total" font-size="18" font-weight="700" text-anchor="middle" x="175.0" y="397.2">2.41 s total</text>
-	<text class="load-label" font-size="15" font-weight="700" text-anchor="middle" x="175.0" y="476.2">0.85 s</text>
+	<line class="ranked-grid" x1="54.0" x2="780.0" y1="412.1" y2="412.1" />
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="417.1">2.5</text>
+	<line class="ranked-grid" x1="54.0" x2="780.0" y1="339.1" y2="339.1" />
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="344.1">5</text>
+	<line class="ranked-grid" x1="54.0" x2="780.0" y1="266.2" y2="266.2" />
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="271.2">7.5</text>
+	<line class="ranked-grid" x1="54.0" x2="780.0" y1="193.2" y2="193.2" />
+	<text class="ranked-muted" font-size="14" text-anchor="end" x="43.0" y="198.2">10</text>
+	<rect class="load" height="24.7" width="148.0" x="101.0" y="460.3" />
+	<rect class="save" height="55.9" width="148.0" x="101.0" y="404.3" />
+	<text class="total" font-size="18" font-weight="700" text-anchor="middle" x="175.0" y="394.3">2.77 s total</text>
+	<text class="load-label" font-size="15" font-weight="700" text-anchor="middle" x="175.0" y="477.6">0.85 s</text>
 	<text class="reader" font-size="17" font-weight="700" text-anchor="middle" x="175.0" y="509.0">csv-parser</text>
 	<text class="ranked-muted" font-size="15" text-anchor="middle" x="175.0" y="529.0">1 worker</text>
-	<text class="speedup" font-size="24" font-weight="700" text-anchor="middle" x="175.0" y="368.2">4.11×</text>
-	<rect class="load" height="13.1" width="148.0" x="343.0" y="471.9" />
-	<rect class="save" height="50.3" width="148.0" x="343.0" y="421.6" />
-	<text class="total" font-size="18" font-weight="700" text-anchor="middle" x="417.0" y="411.6">1.96 s total</text>
-	<text class="ranked-muted" font-size="15" font-weight="700" text-anchor="middle" x="417.0" y="501.0">0.40 s</text>
+	<text class="speedup" font-size="24" font-weight="700" text-anchor="middle" x="175.0" y="365.3">3.97×</text>
+	<rect class="load" height="12.2" width="148.0" x="343.0" y="472.8" />
+	<rect class="save" height="71.0" width="148.0" x="343.0" y="401.9" />
+	<text class="total" font-size="18" font-weight="700" text-anchor="middle" x="417.0" y="391.9">2.85 s total</text>
+	<text class="ranked-muted" font-size="15" font-weight="700" text-anchor="middle" x="417.0" y="501.0">0.42 s</text>
 	<text class="reader" font-size="17" font-weight="700" text-anchor="middle" x="417.0" y="519.0">csv-parser</text>
 	<text class="ranked-muted" font-size="15" text-anchor="middle" x="417.0" y="538.0">12 workers</text>
-	<text class="speedup" font-size="24" font-weight="700" text-anchor="middle" x="417.0" y="382.6">5.05×</text>
-	<rect class="load" height="116.0" width="148.0" x="585.0" y="369.0" />
-	<rect class="save" height="204.0" width="148.0" x="585.0" y="165.0" />
-	<text class="total" font-size="18" font-weight="700" text-anchor="middle" x="659.0" y="155.0">9.92 s total</text>
-	<text class="load-label" font-size="15" font-weight="700" text-anchor="middle" x="659.0" y="432.0">3.60 s</text>
+	<text class="speedup" font-size="24" font-weight="700" text-anchor="middle" x="417.0" y="362.9">3.85×</text>
+	<rect class="load" height="105.6" width="148.0" x="585.0" y="379.4" />
+	<rect class="save" height="214.4" width="148.0" x="585.0" y="165.0" />
+	<text class="total" font-size="18" font-weight="700" text-anchor="middle" x="659.0" y="155.0">10.97 s total</text>
+	<text class="load-label" font-size="15" font-weight="700" text-anchor="middle" x="659.0" y="437.2">3.62 s</text>
 	<text class="reader" font-size="17" font-weight="700" text-anchor="middle" x="659.0" y="509.0">rapidcsv</text>
 	<text class="ranked-muted" font-size="15" text-anchor="middle" x="659.0" y="529.0">1 thread</text>
 </svg>
