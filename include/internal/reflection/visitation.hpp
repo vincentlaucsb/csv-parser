@@ -71,10 +71,17 @@ namespace csv { namespace internals { namespace reflection {
     template<class Fn>
     struct RecordHeaderVisitor {
         Fn& fn;
+        bool& all_named;
 
         template<class... Owner, class... T>
         void operator()(const RecordColumn<Owner, T>&... columns) const {
-            // An index-only selector contributes an empty header field.
+            // Check the entire binding before emitting even the first name.
+            for (bool named : std::initializer_list<bool>{columns.selection.named...}) {
+                if (!named) {
+                    all_named = false;
+                    return;
+                }
+            }
             (void)std::initializer_list<int>{ (fn(csv::string_view(columns.selection.name)), 0)... };
         }
 
@@ -92,20 +99,23 @@ namespace csv { namespace internals { namespace reflection {
     }
 
     template<class Record, bool ForcePrivate, class Fn>
-    void for_each_record_header_impl(Fn& fn, std::true_type) {
+    bool for_each_record_header_impl(Fn& fn, std::true_type) {
         // A factory record carries headers only via a static csv_header().
         for (csv::string_view name : Record::csv_header()) fn(name);
+        return true;
     }
 
     template<class Record, bool ForcePrivate, class Fn>
-    void for_each_record_header_impl(Fn& fn, std::false_type) {
-        visit_columns<Record, ForcePrivate>(RecordHeaderVisitor<Fn>{fn});
+    bool for_each_record_header_impl(Fn& fn, std::false_type) {
+        bool all_named = true;
+        visit_columns<Record, ForcePrivate>(RecordHeaderVisitor<Fn>{fn, all_named});
+        return all_named;
     }
 
-    // Visit each mapped header of `Record` in binding order.
+    // Return false without visiting any names for a positional mapping.
     template<class Record, bool ForcePrivate = false, class Fn>
-    void for_each_record_header(Fn&& fn) {
-        for_each_record_header_impl<Record, ForcePrivate>(fn,
+    bool for_each_record_header(Fn&& fn) {
+        return for_each_record_header_impl<Record, ForcePrivate>(fn,
             std::integral_constant<bool, uses_record_write_factory<Record>()>());
     }
 }}}

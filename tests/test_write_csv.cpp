@@ -1251,13 +1251,16 @@ TEST_CASE("Checked writers reject failed and borrowed close operations", "[expli
 
 // ---- Typed record serialization: the inverse of csv::deserialize ----
 
-#if CSV_EXCEPTIONS_ENABLED
 namespace {
     struct WriteTrade {
         std::string symbol;
         int quantity;
     };
 
+    struct IndexedTrade { int quantity, price; };
+    struct MixedTrade { int quantity, price; };
+
+#if CSV_EXCEPTIONS_ENABLED
     // Factory record: owns its field production and supplies a static header.
     struct WriteWrapped {
         std::string name;
@@ -1268,6 +1271,7 @@ namespace {
         }
         static std::vector<std::string> csv_header() { return { "name", "score" }; }
     };
+#endif
 }
 
 template<>
@@ -1278,6 +1282,69 @@ struct csv::record_traits<WriteTrade> {
             csv::column("quantity", &WriteTrade::quantity));
     }
 };
+
+template<>
+struct csv::record_traits<IndexedTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column(1, &IndexedTrade::price), csv::column(0, &IndexedTrade::quantity));
+    }
+};
+
+template<>
+struct csv::record_traits<MixedTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("price", &MixedTrade::price), csv::column(0, &MixedTrade::quantity));
+    }
+};
+
+TEMPLATE_TEST_CASE("Record headers reject positional columns before writing",
+    "[serialize][writer]", IndexedTrade, MixedTrade) {
+    std::ostringstream output;
+    auto writer = csv::make_csv_writer(output);
+    writer.set_auto_flush(false);
+    writer.write_row("prior", 9);
+    CSVError error;
+    SECTION("Checked header") {
+        REQUIRE_FALSE(writer.write_record_header<TestType>(error));
+        REQUIRE(error.code == CSVErrorCode::InvalidArgument);
+    }
+#if CSV_EXCEPTIONS_ENABLED
+    SECTION("Throwing header") {
+        REQUIRE_THROWS_AS(writer.write_record_header<TestType>(), std::invalid_argument);
+    }
+#endif
+    // A failed mixed header must leave no prefix in the pending batch.
+    REQUIRE(output.str().empty());
+    writer.write_record(TestType{12, 47});
+    REQUIRE(writer.write_record_header<WriteTrade>(error));
+    REQUIRE_FALSE(error);
+    REQUIRE(writer.try_flush(error));
+    REQUIRE(output.str() == "prior,9\n47,12\nticker,quantity\n");
+}
+
+TEST_CASE("Checked record headers report stream failures", "[serialize][writer]") {
+    FailingWriteBuffer buffer;
+    std::ostream output(&buffer);
+#if CSV_EXCEPTIONS_ENABLED
+    output.exceptions(GENERATE(std::ios::goodbit, std::ios::badbit));
+#endif
+    auto writer = csv::make_csv_writer(output);
+    CSVError error;
+    REQUIRE_FALSE(writer.write_record_header<WriteTrade>(error));
+    REQUIRE(error.code == CSVErrorCode::WriteFailed);
+}
+
+#if CSV_EXCEPTIONS_ENABLED
+TEMPLATE_TEST_CASE("serialize requires names only when generating a header",
+    "[serialize]", IndexedTrade, MixedTrade) {
+    const std::vector<TestType> rows{{12, 47}, {30, 51}};
+    std::ostringstream output;
+    REQUIRE_THROWS_AS(csv::serialize(output, rows), std::invalid_argument);
+    REQUIRE(output.str().empty());
+    REQUIRE(csv::serialize<TestType>(rows, false) == "47,12\n51,30\n");
+}
 
 TEST_CASE("serialize writes record_traits records with a header", "[serialize]") {
     std::vector<WriteTrade> trades{ {"GLD", 12}, {"SLV", 30} };

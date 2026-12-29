@@ -516,13 +516,29 @@ namespace internals {
             return finish_record();
         }
 
-        /** Write the header row (mapped column names) for `Record`. */
+        /** Write the mapped column names in binding order.
+         *  An index-only or mixed name/index mapping returns false with
+         *  InvalidArgument before any header bytes are buffered. Stream
+         *  failures report WriteFailed as for try_write_row().
+         */
+        template<typename Record,
+            csv::enable_if_t<internals::reflection::record_write_has_header<Record>(), int> = 0>
+        bool write_record_header(CSVError& error) {
+            return checked_operation(error, [this, &error]() {
+                return this->write_record_header_impl<Record, false>(error);
+            });
+        }
+
+#if CSV_EXCEPTIONS_ENABLED
+        /** Write the header row for `Record`. Throws std::invalid_argument
+         *  before writing if any column is selected by index.
+         */
         template<typename Record,
             csv::enable_if_t<internals::reflection::record_write_has_header<Record>(), int> = 0>
         DelimWriter& write_record_header() {
-            write_record_header_fields<Record, false>();
-            return finish_record();
+            return write_record_header_unchecked<Record, false>();
         }
+#endif
 
         /** Write one reflected record, forcing serialization of non-public members.
          *
@@ -544,8 +560,7 @@ namespace internals {
         DelimWriter& write_record_header_forced() {
             static_assert(internals::supports_record_write<Record, true>(),
                 "write_record_header_forced requires a reflected record (no record_traits or factory).");
-            write_record_header_fields<Record, true>();
-            return finish_record();
+            return write_record_header_unchecked<Record, true>();
         }
 
 #ifdef CSV_HAS_CXX20
@@ -931,15 +946,36 @@ namespace internals {
             }
         };
 
-        // Shared header emission for write_record_header[_forced].
+        // Keep the unchecked stream contract for custom streams without fail().
         template<typename Record, bool ForcePrivate>
-        void write_record_header_fields() {
+        DelimWriter& write_record_header_unchecked() {
+            CSVError error;
+            write_record_header_impl<Record, ForcePrivate>(error);
+#if CSV_EXCEPTIONS_ENABLED
+            internals::throw_error(error);
+#else
+            // Forced reflection always supplies names. Only explicit traits
+            // can contain a positional selector that needs error reporting.
+            static_assert(!internals::reflection::has_record_traits<Record>::value,
+                "Use write_record_header<Record>(error) for record_traits without exceptions.");
+#endif
+            return *this;
+        }
+
+        template<typename Record, bool ForcePrivate>
+        bool write_record_header_impl(CSVError& error) {
             bool first = true;
-            internals::reflection::for_each_record_header<Record, ForcePrivate>([&](csv::string_view name) {
+            auto append_name = [&](csv::string_view name) {
                 if (!first) batch_buffer_.push_back(Delim);
                 first = false;
                 write_escaped_field(name);
-            });
+            };
+            if (!internals::reflection::for_each_record_header<Record, ForcePrivate>(append_name)) {
+                return internals::fail_static(error, CSVErrorCode::InvalidArgument,
+                    "Writing a record header requires a name for every mapped column.");
+            }
+            finish_record();
+            return true;
         }
 
         /** Append a mapped record's fields in binding order without ending the row.
@@ -1253,7 +1289,9 @@ namespace internals {
      *  `Record` maps its fields through a `to_csv_fields()` member, a
      *  csv::record_traits specialization, or C++26 reflection (honoring
      *  [[=csv::Rename]] and [[=csv::Transient]]). Pass `write_header = false` to
-     *  emit data rows only.
+     *  emit data rows only. If a header is requested and any record_traits
+     *  column is selected by index, throws std::invalid_argument before
+     *  writing the header or any records.
      */
     template<bool ForcePrivate = false, class OutputStream, class Records>
     void serialize(OutputStream& out, const Records& records, bool write_header = true) {

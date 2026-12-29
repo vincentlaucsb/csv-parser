@@ -256,8 +256,9 @@ The reader and writer share compile-time record discovery under
   Only a factory with `csv_header()` supplies a factory header.
 - Otherwise [visitation.hpp](reflection/visitation.hpp) calls
   `record_traits<T>::columns` in every supported standard. The order of
-  the descriptors controls serialization. A positional selector emits
-  an empty header field.
+  the descriptors controls serialization. The header visitor checks
+  every selector in the binding before emitting names. A positional
+  selector rejects the header without affecting data row writes.
 - Without a specialization, [metadata.hpp](reflection/metadata.hpp)
   discovers direct members in declaration order on reflection-capable
   C++26 builds. It skips `Transient` and uses `Rename` or the identifier.

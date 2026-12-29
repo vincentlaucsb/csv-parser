@@ -257,7 +257,10 @@ flowchart LR
   C -->|no, eligible C++26 type| M[Reflected members]
   D --> B[Reader mapping]
   M --> B
-  D --> W
+  D -->|Data fields in binding order| W
+  D -->|Header requested| H{All selectors named?}
+  H -->|Yes| W
+  H -->|No| E[InvalidArgument before buffering]
   M -->|Direct values or static names| W
   click C "../../include/internal/reflection/traits.hpp"
   click M "../../include/internal/reflection/metadata.hpp"
@@ -452,7 +455,8 @@ flowchart LR
 | Document save | Copy clean byte ranges or stream projected pages | Finish indexing, reindex projected output on reopen | Caller, synchronous progress |
 | Document writer export | Header and visible fields with padded short rows | Resolve complete schema before export | Caller, bounded page cache |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |
-| Ordinary writer | Escaped bytes | None | Caller |
+| Mapped record header | Escaped names after validating all selectors | None | Caller |
+| Writer data rows | Escaped bytes | None | Caller |
 
 [Serialization](../../include/internal/csv_writer.hpp) buffers a range
 until record-boundary drains or the final flush. DataFrame output visits
