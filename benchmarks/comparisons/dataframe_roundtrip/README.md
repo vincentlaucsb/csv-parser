@@ -6,9 +6,9 @@ These are median wall times in seconds. Each run records both times.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 0.95 | 2.56 |
-| csv-parser, 12 workers | 0.42 | 1.95 |
-| rapidcsv, 1 thread | 3.77 | 10.30 |
+| csv-parser, 1 worker | 0.85 | 2.41 |
+| csv-parser, 12 workers | 0.40 | 1.96 |
+| rapidcsv, 1 thread | 3.60 | 9.92 |
 
 ![Seconds to load an editable document and to complete the full round trip](../../../docs/assets/dataframe-roundtrip.svg)
 
@@ -34,7 +34,7 @@ Throughput counts input bytes once per round trip.
 ## Desktop measurements
 
 Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
-C++20 driver and library at `808b2da5` with AVX2,
+C++20 driver and library at `95664b2a` with AVX2,
 rapidcsv `e6f23a07`, Google Benchmark 1.8.5. One warmup and six measured
 passes per case covered all six execution orders. Each process timed one
 iteration. The 12-worker loads processed 87 speculative chunks.
