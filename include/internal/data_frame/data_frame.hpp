@@ -435,6 +435,10 @@ namespace csv {
          * Extract all values from a column with type conversion.
          * Accounts for edited values in the overlay.
          *
+         * For csv::string_view, returned views borrow live frame storage.
+         * Do not retain them across frame destruction, structural mutation,
+         * overwriting or erasing those cells, or concurrent mutation.
+         *
          * @tparam T Target type for conversion (default: std::string)
          * @throws std::out_of_range if column is not found
          */
@@ -481,6 +485,12 @@ namespace csv {
             return error ? column_type() : column_type(this, index);
         })
 
+        /** Checked column conversion.
+         *
+         *  For csv::string_view, returned views borrow live frame storage.
+         *  Do not retain them across frame destruction, structural mutation,
+         *  overwriting or erasing those cells, or concurrent mutation.
+         */
         template<typename T = std::string>
         std::vector<T> try_column(const std::string& name, CSVError& error) const {
             const auto view = this->try_column_view(name, error);

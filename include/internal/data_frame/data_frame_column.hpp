@@ -69,6 +69,13 @@ namespace csv {
             if (!this->require_valid(error) || !frame_) return {};
             return csv::string_view(frame_->columns()[col_index_]);
         }
+        /** Materialize this column as a vector of converted values.
+         *
+         *  For csv::string_view, returned views borrow live frame storage
+         *  (raw row buffers or sparse edit overlay entries). Do not retain
+         *  them across frame destruction, structural mutation, overwriting
+         *  or erasing those cells, or concurrent mutation.
+         */
         template<typename T = std::string>
         std::vector<T> try_to_vector(CSVError& error) const {
             std::vector<T> values;
@@ -76,14 +83,8 @@ namespace csv {
             const size_t count = this->size();
             values.reserve(count);
             for (size_t i = 0; i < count; ++i) {
-                auto cell = this->try_field(i, error);
-                if (error) return values;
                 T value{};
-                CSVConversionError conversion;
-                if (!cell.try_get(value, conversion)) {
-                    internals::fail_static(error, CSVErrorCode::ConversionFailed, csv_conversion_error_message(conversion));
-                    return values;
-                }
+                if (!this->try_read_value(i, value, error)) return values;
                 values.push_back(std::move(value));
             }
             return values;
@@ -141,7 +142,12 @@ namespace csv {
             });
         }
 
-        /** Materialize this column as a vector of converted values. */
+        /** Materialize this column as a vector of converted values.
+         *
+         *  For csv::string_view, returned views borrow live frame storage.
+         *  Do not retain them across frame destruction, structural mutation,
+         *  overwriting or erasing those cells, or concurrent mutation.
+         */
         template<typename T = std::string>
         std::vector<T> to_vector() const {
             return internals::checked_dataframe([&](CSVError& error) {
@@ -203,6 +209,25 @@ namespace csv {
         DataFrameCell make_cell(size_t row_index) const {
             validate_access(row_index);
             return frame_->make_cell(row_index, col_index_, false);
+        }
+
+        template<typename T>
+        bool try_read_value(size_t row_index, T& value, CSVError& error) const {
+            auto cell = this->try_field(row_index, error);
+            if (error) return false;
+            CSVConversionError conversion;
+            if (!cell.try_get(value, conversion)) {
+                internals::fail_static(error, CSVErrorCode::ConversionFailed, csv_conversion_error_message(conversion));
+                return false;
+            }
+            return true;
+        }
+
+        // Return overlay-backed or raw-row views directly so they do not
+        // dangle after a temporary DataFrameCell is destroyed.
+        bool try_read_value(size_t row_index, csv::string_view& value, CSVError& error) const {
+            value = this->try_get_sv(row_index, error);
+            return !error;
         }
 
         bool require_valid(CSVError& error) const {
