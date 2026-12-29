@@ -124,6 +124,11 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Parallel parsing needs threads, a pool with multiple workers and
     at least two slices. The WebAssembly bridge enables the scanner
     and validator alone with `CSV_ENABLE_SPECULATIVE_SCAN`.
+  - For packed rows, bound records and compact callback batches,
+    [parallel_for_ordered](parallel/indexed_task_pool.hpp) lets the
+    coordinator validate and publish consecutive ready slices while
+    other workers finish the window. It releases the pool mutex before
+    validation and drains all workers before returning.
 
 - parser/orchestrator.hpp
   - The driver passes `CSVParseOrchestratorArgs` to the factory, which
@@ -318,6 +323,10 @@ unread record's offset in those bytes. A width error uses that same span.
 
 [Member callbacks](csv_callback.hpp) drain buffered ordinary rows before
 switching to direct scanning. A serial stop retains the driver suffix.
+On-demand callbacks can drain validated prefixes as they arrive. For
+void callbacks on large files the prefetch pipeline joins the current
+window, then starts the next window if available before draining the
+current queue.
 Parallel stops retain validated [callback batches](parser/callback_batch.hpp)
 in the existing active queue slot without a binding plan. Another callback
 continues at the saved batch index. Switching consumers instead restores
@@ -360,9 +369,12 @@ and decoded rows can coexist with lower peak memory. A file known to fit in the
 full budget stays in a single window. If the first record exceeds
 that request, `read_window()` retries at the full limit. Bound reads and
 explicit byte requests keep their own window sizes. Setting
-`chunk_size()` explicitly fixes the total window size. Speculative workers parse
-adjacent slices of that window and repair cross-slice records by extending a
-view into the same input. File readers remap from the first incomplete record.
+`chunk_size()` explicitly fixes the total window size. For packed rows,
+bound records and compact callbacks, speculative slices are capped at
+5,000,000 bytes (`CSV_CHUNK_SIZE_DEFAULT / 2`). This cap leaves the source
+budget and single-worker reads unchanged. The coordinator joins records
+across adjacent slices by extending a view into the same input. File
+readers remap from the first incomplete record.
 Stream readers retain that tail, move it to the start of a reusable buffer when
 no bound views still refer to it, and fill the remaining space directly from the
 stream. An unknown-length stream limits initial demand to at most 10 MB

@@ -143,9 +143,7 @@ flowchart LR
   E -->|multiple workers and slices| S[Split and speculate]
   E -->|otherwise| L
   S --> W[Indexed workers]
-  W -->|bound or compact| B[Finish generation]
-  W -->|packed rows ready prefix| V
-  B --> V[Validate in order]
+  W -->|consecutive ready slices| V[Validate in source order]
   V -->|wrong initial state| R[Repair slice]
   R --> J[Join fragments]
   V --> J
@@ -155,9 +153,11 @@ flowchart LR
   O -->|packed or bound chunks| T[Detach vector or gather singletons]
   T --> F
   F --> C[Caller drains]
-  O -->|single pop or compact callback| C
+  O -->|single pop or on-demand callback| C
+  O -->|callback prefetch| K[Join current window]
+  K --> C
   C -->|on demand| Q
-  O -->|eligible callback prefetch| D
+  K -->|prefetch one more window| D
   click H "../../include/internal/parser/driver.cpp"
   click D "../../include/internal/parser/scheduler.hpp"
   click E "../../include/internal/parser/orchestrator.hpp"
@@ -166,6 +166,7 @@ flowchart LR
   click V "../../include/internal/speculative/validator.hpp"
   click O "../../include/internal/thread_safe_deque.hpp"
   click T "../../include/internal/reader_queue.hpp"
+  click K "../../include/internal/csv_callback.hpp"
 ```
 
 The driver resolves background handoff independently of splitting. A
@@ -179,19 +180,28 @@ The orchestrator resolves the worker count once. Disabled threading and
 known sources below the size threshold use one worker. For streams of
 unknown length, the bytes seen so far must reach the threshold before a
 window can split. One-worker reads and windows that fit in one slice
-stay local, including a short final window. For split windows the output
-type selects ordered prefix release or a single barrier per window.
+stay local, including a short final window.
+
+For eligible windows the splitter divides the larger of the requested
+byte count and the resident input size by the worker count, rounding up.
+It caps each slice at 5,000,000 bytes (`CSV_CHUNK_SIZE_DEFAULT / 2`).
+Two workers can therefore parse a 20 MB window in four slices. The
+source budget still determines how much input can back a single record.
 
 For each slice, the scanner checks quote boundaries and record counts
 before estimating the odds of starting inside a quote. Near ties use the
 shorter maximum record length. The first slice always begins at a known
 record boundary. The validator repairs any incorrect guess before release.
 
-Packed workers signal readiness under the pool mutex. The coordinator
-validates the contiguous prefix in order, releasing the lock for seam
-repair and handoff. Exceptions drain workers before captured state dies.
-Compact batches skip a discarded speculative row with a starting index.
-Bound and compact workers still complete a generation before validation.
+For packed rows, bound records and compact callback batches, the
+[task pool](../../include/internal/parallel/indexed_task_pool.hpp) keeps
+one readiness byte per slice. Workers mark completed slices under the
+pool mutex. The coordinator takes each contiguous prefix in source order
+and unlocks before validation, seam repair and queue handoff. Later
+slices can still be running. Out-of-order results stay in their original
+slots until the preceding slices are ready. Compact batches skip a
+discarded speculative row by advancing their starting index. The pool
+drains workers before returning or propagating an exception.
 
 ## Native binding
 
@@ -282,18 +292,21 @@ flowchart LR
   Q[Reader queue] -->|pending rows first| D[Caller drains validated batches]
   Q -->|needs input| S[Existing coordinator]
   S --> W{Split window}
-  W -->|yes| V[Workers then validate and repair seams]
+  W -->|yes| V[Validate ready prefixes and repair seams]
   W -->|no| L[Local compact scan]
   L --> B[CallbackBatch with input owner and decoded bytes]
   V --> B
-  B --> D
-  B -->|eligible void callback| P[Prefetch at most one more window]
+  B -->|on demand| D
+  B -->|eligible void callback| H[Join current window]
+  H --> D
+  H -->|more input| P[Prefetch at most one more window]
   P --> W
   D -->|false| J[Join producer and retain unread suffix]
   J -->|another callback| Q
   J -->|ordinary or bound read| O[Restore first unread offset in resident bytes]
   click S "../../include/internal/parser/scheduler.hpp"
   click B "../../include/internal/parser/callback_batch.hpp"
+  click H "../../include/internal/csv_callback.hpp"
   click O "../../include/internal/csv_reader.cpp"
 ```
 
@@ -319,10 +332,13 @@ flowchart LR
 Serial callbacks start with 16 inline field views and can grow. Stoppable
 serial callbacks scan bounded prefixes. Parallel compact batches store four
 32-bit values per row and two per field. The high offset bit selects decoded
-storage. Absolute source offsets use the slice base. Only void callbacks
-on files larger than the configured budget can overlap delivery with one
-additional window. Streams and callbacks returning `bool` or `CSVError`
-request work on demand. All callbacks run on the caller in source order.
+storage. Absolute source offsets use the slice base. On-demand callbacks
+can consume validated prefixes while workers finish the current window.
+For void callbacks on files larger than the configured budget,
+`RowVisitor::pipeline` joins the current window before draining its
+queue. It can overlap delivery with production of one additional window.
+Streams and callbacks returning `bool` or `CSVError` request work on
+demand. All callbacks run on the caller in source order.
 Cancellation and exceptions join the coordinator before destroying queues.
 
 ## Traversal state and lifetime
@@ -381,12 +397,12 @@ flowchart LR
 | Buffered rows before callback dispatch | Borrow existing packed rows | Already scanned | Caller |
 | Serial void callback | Direct views | Unbounded scans | Caller |
 | Serial bool or CSVError callback | Direct views | Bounded DFA only | Caller |
-| Parallel void callback below 2 GiB | Compact spans | Unbounded scans | Local or window barrier, eligible file prefetch |
-| Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Local or window barrier, on demand |
+| Parallel void callback below 2 GiB | Compact spans | Unbounded scans | Local or ordered prefixes. File prefetch joins a window before delivery. |
+| Parallel bool or CSVError callback below 2 GiB | Compact spans | Unbounded scans | Local or ordered prefixes, on demand |
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | Factory on caller |
-| Dense native record | Typed fields | Bypassed on success | Caller or background staging, barrier for multiple slices |
-| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, barrier for multiple slices |
+| Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
+| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |

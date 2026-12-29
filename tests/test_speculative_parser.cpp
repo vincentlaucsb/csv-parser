@@ -1,5 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include "internal/csv_row.hpp"
+#include "internal/parser/callback_batch.hpp"
 #include "internal/parser/mmap.hpp"
 #include "internal/parser/stream.hpp"
 #include "internal/speculative/parallel_parser.hpp"
@@ -535,62 +536,97 @@ TEST_CASE("Speculative validator carries split rows across chunks without record
     REQUIRE(output[1][1] == "alpha beta gamma");
     REQUIRE(output[1][2] == "ok");
 }
+#endif
+#endif
 
+#if CSV_ENABLE_THREADS
 namespace {
     std::shared_ptr<parallel::IndexedTaskPool> worker_pool(size_t workers) {
         return std::make_shared<parallel::IndexedTaskPool>(workers);
     }
 
+    template<class Queue, class Config = ColNamesPtr>
     struct PrefixSink {
-        std::vector<CSVRow> rows;
+        Queue rows;
+        Config config{};
         std::mutex mutex;
         std::condition_variable ready;
-        bool timed_out = false;
+        bool saw_prefix = false;
     };
 
-    void csv_append_rows(PrefixSink& sink, std::vector<CSVRow>&& rows) {
+    template<class Queue, class Config, class Payload>
+    void csv_append_rows(PrefixSink<Queue, Config>& sink, Payload&& rows) {
         std::lock_guard<std::mutex> lock(sink.mutex);
-        csv::internals::csv_append_rows(sink.rows, std::move(rows));
+        using csv::internals::csv_append_rows;
+        csv_append_rows(sink.rows, std::move(rows));
         sink.ready.notify_one();
     }
 
-    struct PausingParser : ChunkParserCore {
-        PausingParser(const ParseFlagMap& flags, const WhitespaceMap& whitespace, PrefixSink* sink)
-            : ChunkParserCore(flags, whitespace), sink_(sink) {}
+    // The split leaves the second record's terminator in the delayed slice.
+    constexpr size_t first_slice_size = sizeof("a,1\nb,2") - 1;
 
-        using ChunkParserCore::parse_chunk;
+    template<class Parser, class Sink>
+    struct PausingParser : Parser {
+        PausingParser(const ParseFlagMap& flags, const WhitespaceMap& whitespace, Sink* sink)
+            : Parser(flags, whitespace, sink->config), sink_(sink) {}
+
+        template<class Payload>
         ParserChunkResult parse_chunk(csv::string_view text, std::shared_ptr<void> owner,
-                                      std::vector<CSVRow>& rows, const ParserChunkOptions& options) {
-            if (options.source_start == 7) {
+                                      Payload& rows, const ParserChunkOptions& options) {
+            if (options.source_start == first_slice_size) {
+                // Only publication lets this slice proceed. A regression to
+                // waiting for the full window would otherwise deadlock here.
                 std::unique_lock<std::mutex> lock(sink_->mutex);
-                sink_->timed_out = !sink_->ready.wait_for(lock, std::chrono::seconds(3),
+                sink_->saw_prefix = sink_->ready.wait_for(lock, std::chrono::seconds(3),
                     [this] { return !sink_->rows.empty(); });
             }
-            return ChunkParserCore::parse_chunk(text, std::move(owner), rows, options);
+            return Parser::parse_chunk(text, std::move(owner), rows, options);
         }
 
-        PrefixSink* sink_;
+        Sink* sink_;
     };
+
+    template<class Parser, class Payload, class Sink>
+    void check_prefix_release(Sink& sink, const char* input) {
+        const auto flags = make_parse_flags(',', '"');
+        auto bytes = std::make_shared<std::string>(input);
+        const auto chunks = make_speculative_parse_chunks(*bytes, bytes, first_slice_size, SpeculativeScanner(flags));
+        ParallelChunkParser<PausingParser<Parser, Sink>, Payload, Sink*> parser(
+            flags, WhitespaceMap(), worker_pool(2), &sink);
+        const auto result = parser.parse_chunks(chunks, sink);
+        REQUIRE(result.chunks_processed == 2);
+        REQUIRE(sink.saw_prefix);
+    }
 }
 
 TEST_CASE("Parallel parser releases the validated prefix before a later slice finishes",
           "[speculative][parallel][ordered]") {
-    const auto flags = internals::make_parse_flags(',', '"');
-    auto bytes = std::make_shared<std::string>("a,1\nb,2\nc,3\n");
-    const auto chunks = make_speculative_parse_chunks(*bytes, bytes, 7, SpeculativeScanner(flags));
-    PrefixSink sink;
-    ParallelChunkParser<PausingParser, std::vector<CSVRow>, PrefixSink*> parser(
-        flags, WhitespaceMap(), worker_pool(2), &sink);
-    const auto result = parser.parse_chunks(chunks, sink);
+    SECTION("Packed rows") {
+        PrefixSink<std::vector<CSVRow>> sink;
+        check_prefix_release<ChunkParserCore, std::vector<CSVRow>>(sink, "a,1\nb,2\nc,3\n");
+        REQUIRE(sink.rows.size() == 3);
+        CSVError error;
+        CHECK(sink.rows[0].try_field(0, error) == "a");
+        CHECK(sink.rows[1].try_field(1, error) == "2");
+        CHECK(sink.rows[2].try_field(0, error) == "c");
+    }
 
-    REQUIRE(result.chunks_processed == 2);
-    REQUIRE_FALSE(sink.timed_out);
-    REQUIRE(sink.rows.size() == 3);
-    REQUIRE(sink.rows[0][0] == "a");
-    REQUIRE(sink.rows[1][1] == "2");
-    REQUIRE(sink.rows[2][0] == "c");
+    SECTION("Compact callback batches") {
+        PrefixSink<CallbackQueue> sink;
+        check_prefix_release<CSVScanner<CallbackOutput>, CallbackBatch>(sink, "a,1\nb,2\nc,3\n");
+        std::vector<std::string> records;
+        while (!sink.rows.empty()) {
+            const auto batch = sink.rows.take();
+            for (size_t i = batch.first; i < batch.rows.size(); ++i) {
+                const auto& row = batch.rows[i];
+                records.emplace_back(batch.input.data() + row.start, row.length);
+            }
+        }
+        CHECK(records == std::vector<std::string>{"a,1", "b,2", "c,3"});
+    }
 }
 
+#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("ParallelCSVParser repairs speculative worker output in order", "[raw_csv_parse][speculative][parallel]") {
     const auto parse_flags = internals::make_parse_flags(',', '"');
     const auto ws_flags = internals::WhitespaceMap();
@@ -936,6 +972,8 @@ TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[
     REQUIRE(rows[1][1].get<std::string>() == padding);
     REQUIRE(rows[1][2] == "done");
 }
+#endif
+
 namespace {
     struct TypedTestRecord {
         std::shared_ptr<void>* backing() noexcept { return &owner; }
@@ -943,6 +981,7 @@ namespace {
         csv::string_view borrowed;
         std::string text;
         int number = -1;
+        CSVConversionError number_error = CSVConversionError::None;
         size_t width = 0;
         size_t source_offset = 0;
         size_t raw_length = 0;
@@ -963,12 +1002,35 @@ namespace {
                 row.text.assign(text.data(), text.size());
                 row.borrowed = text;
             }
-            if (slot == 1) convert_field_span(text, row.number);
+            if (slot == 1) row.number_error = convert_field_span(text, row.number);
         }
     };
 
     using TypedTestParallelParser = ParallelChunkParser<
         BoundChunkParser<TypedTestPlan, TypedTestRecord>, std::vector<TypedTestRecord>, const TypedTestPlan*>;
+}
+
+TEST_CASE("Bound records keep conversion errors in order when a later slice pauses",
+          "[speculative][parallel][ordered][bound_reads]") {
+    const bool first_bad = GENERATE(false, true);
+    const TypedTestPlan plan{{0, 1}, {}};
+    PrefixSink<std::vector<TypedTestRecord>, const TypedTestPlan*> sink;
+    sink.config = &plan;
+    check_prefix_release<BoundChunkParser<TypedTestPlan, TypedTestRecord>, std::vector<TypedTestRecord>>(
+        sink, first_bad ? "a,x\nb,2\nc,3\n" : "a,1\nb,2\nc,x\n");
+    REQUIRE(sink.rows.size() == 3);
+    // The helper has released its own reference to the input.
+    for (const auto& row : sink.rows) {
+        REQUIRE(row.owner);
+        CHECK(row.borrowed == csv::string_view(row.text));
+    }
+    CHECK(sink.rows[0].text == "a");
+    CHECK(sink.rows[1].text == "b");
+    CHECK(sink.rows[2].text == "c");
+    CHECK(sink.rows[1].number == 2);
+    CHECK(sink.rows[first_bad ? 0 : 2].number_error == CSVConversionError::NotANumber);
+    CHECK(sink.rows[first_bad ? 0 : 2].number == -1);
+    CHECK(sink.rows[first_bad ? 2 : 0].number == (first_bad ? 3 : 1));
 }
 
 TEST_CASE("Typed speculative repair preserves serial values and record boundaries", "[raw_csv_parse][speculative]") {
@@ -1019,7 +1081,11 @@ TEST_CASE("Typed speculative repair preserves serial values and record boundarie
         REQUIRE(rows.size() == 1);
         REQUIRE(rows[0].size() == row.width);
         REQUIRE(rows[0].byte_offset() == row.source_offset);
-        if (row.width > 1) REQUIRE(rows[0][1] == csv::string_view(row.text));
+        if (row.width > 1) {
+            CSVError error;
+            REQUIRE(rows[0].try_field(1, error) == csv::string_view(row.text));
+            REQUIRE_FALSE(error);
+        }
     }
     REQUIRE(released.empty());
 }
@@ -1057,6 +1123,7 @@ TEST_CASE("Speculative fragment repair retains a blank record at a window bounda
 
 #endif
 
+#if CSV_EXCEPTIONS_ENABLED
 TEST_CASE("StreamParser stays serial when runtime threading is disabled", "[raw_csv_parse][stream]") {
     std::stringstream input(
         "a,b,c\n"

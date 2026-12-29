@@ -240,7 +240,10 @@ namespace csv {
                 }
                 // A short request may reuse a larger preview or retained tail.
                 const size_t window_size = std::max(budget, window.bytes.size());
-                return window_size / worker_count_ + (window_size % worker_count_ != 0);
+                const size_t share = window_size / worker_count_ + (window_size % worker_count_ != 0);
+                // Split large shares so an idle worker can take another slice
+                // without reducing the input available for a long record.
+                return (std::min)(share, CSV_CHUNK_SIZE_DEFAULT / 2);
             }
 
             template<typename Parser, typename Output>

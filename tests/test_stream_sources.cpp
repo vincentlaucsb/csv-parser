@@ -784,9 +784,10 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
             if (consumed == 0) retained = rows.front();
             for (const auto& row : rows) {
                 size_t id = 0;
-                if (!row.try_field(0, error).try_get(id) || id != first_id + consumed) {
-                    CAPTURE(id, consumed);
-                    FAIL("Source reads must preserve the order of buffered records");
+                if (!row.try_field(0, error).try_get(id) || id != first_id + consumed ||
+                    row.byte_offset() != header.size() + consumed * row_bytes) {
+                    CAPTURE(id, consumed, row.byte_offset());
+                    FAIL("Source reads must preserve the order and offsets of buffered records");
                 }
                 ++consumed;
             }
@@ -819,10 +820,10 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
 #if CSV_ENABLE_THREADS
         const auto chunks = reader.speculative_diagnostics().chunks;
         CHECK(chunks > 0);
-        // At 10 MB, both backends split two full windows into two slices
-        // each. The remaining 2 to 2.5 MB must finish locally, including the
-        // unterminated final record, without starting a one-slice job.
-        if (fixed_budget == internals::CSV_CHUNK_SIZE_DEFAULT) CHECK(chunks == 4);
+        // Two workers split one automatic 20 MB window into four slices
+        // or two fixed 10 MB windows into two slices each. Both paths
+        // finish the remaining 2 to 2.5 MB and unterminated row locally.
+        if (budget >= internals::CSV_CHUNK_SIZE_DEFAULT) CHECK(chunks == 4);
 #endif
     };
 

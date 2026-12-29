@@ -193,16 +193,9 @@ namespace csv {
                     CSV_DEBUG_ASSERT(worker < this->worker_parsers_.size());
                     parsed[index] = this->parse_chunk_with(this->worker_parsers_[worker], chunks[index]);
                 };
-                // Only packed rows consistently benefit from waking the
-                // coordinator for each ready prefix. Bound records and
-                // compact batches keep a single barrier per window.
-                IF_CONSTEXPR (std::is_same<Payload, std::vector<CSVRow>>::value) {
-                    this->task_pool_->parallel_for_ordered(chunks.size(), parse, release);
-                }
-                else {
-                    this->task_pool_->parallel_for(chunks.size(), parse);
-                    for (size_t i = 0; i < parsed.size(); ++i) release(i);
-                }
+                // Validate each ready prefix in source order while workers
+                // finish later slices. Only the coordinator touches the sink.
+                this->task_pool_->parallel_for_ordered(chunks.size(), parse, release);
                 validator.finish(finish);
 
                 result.repair_count = validator.repair_count();
