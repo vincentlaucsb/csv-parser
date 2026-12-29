@@ -1232,7 +1232,70 @@ TEST_CASE("Document accepts borrowed column names when a scan discovers wider ro
     }
 }
 
+TEST_CASE("Document rejects invalid ranges and edits without losing rows or columns") {
+    FileGuard input("tests/data/document-rejected-edits.csv");
+    write_fixture(input, "id,name\n1,Ada\n2,Bob\n");
+    csv::CSVError error;
+    auto doc = csv::Document::try_create(input.filename, error);
+    REQUIRE(doc);
+    const auto limit = (std::numeric_limits<size_t>::max)();
+    CHECK(doc->try_read_rows(1, limit, error).empty());
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK_FALSE(doc->try_at(limit, error).is_valid());
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK(doc->available_rows() == 0);
+
+    const csv::Document& read_only = *doc;
+    auto row = read_only.try_at(0, error);
+    REQUIRE_FALSE(error);
+    CHECK_FALSE(row.try_erase(error));
+    CHECK(error.code == csv::CSVErrorCode::ReadOnlyProxy);
+    const auto& view = row;
+    CHECK(view.try_field("missing", error).get_sv().empty());
+    CHECK(error.code == csv::CSVErrorCode::ColumnNotFound);
+    CHECK(view.try_field(2, error).get_sv().empty());
+    CHECK(error.code == csv::CSVErrorCode::IndexOutOfBounds);
+    CHECK(view.try_field("name", error).get_sv() == "Ada");
+    REQUIRE_FALSE(error);
+
+    CHECK_FALSE(doc->try_rename_column(1, "", error));
+    CHECK(error.code == csv::CSVErrorCode::InvalidArgument);
+    CHECK_FALSE(doc->try_append_column("id", error));
+    CHECK(error.code == csv::CSVErrorCode::InvalidArgument);
+    CHECK(doc->columns() == Fields{"id", "name"});
+    REQUIRE(doc->try_erase_column(1, error));
+    CHECK_FALSE(doc->try_erase_column(0, error));
+    CHECK(error.code == csv::CSVErrorCode::InvalidArgument);
+    CHECK(doc->columns() == Fields{"id"});
+    CHECK(values(doc->try_read_rows(0, 2, error)) == Values{{"1"}, {"2"}});
+    REQUIRE_FALSE(error);
+    REQUIRE(doc->try_at(0, error).try_erase(error));
+    CHECK(values(doc->try_read_rows(0, 2, error)) == Values{{"2"}});
+    CHECK_FALSE(error);
+}
+
 #if CSV_EXCEPTIONS_ENABLED
+TEST_CASE("Document keeps cell edits attached to reordered rows through export") {
+    FileGuard input("tests/data/document-reorder.csv");
+    FileGuard output("tests/data/document-reorder-out.csv");
+    write_fixture(input, "id,name,tag\n1,A,x\n2,B,y\n3,C,z\n4,D,w\n");
+    csv::Document doc(input.filename);
+    REQUIRE(doc.advance(2) == 2);
+    doc.set_cell(1, 1, "B, edited");
+    doc.move_row(1, 3);
+    doc.swap_rows(0, 2);
+    doc.erase_row(1);
+    REQUIRE(doc[1].erase());
+    doc.erase_column(2);
+    const auto row = doc.at(1);
+    CHECK(row[0].get_sv() == "2");
+    CHECK(row["name"].get_sv() == "B, edited");
+    const Values expected{{"4", "D"}, {"2", "B, edited"}};
+    CHECK(values(doc.read_rows(0, 4)) == expected);
+    doc.write(output.filename);
+    check_saved_rows(output, csv::CSVFormat(), expected);
+}
+
 TEST_CASE("Document keeps newly discovered columns when a save observer throws") {
     FileGuard input("tests/data/frame-observer.csv");
     FileGuard output("tests/data/frame-observer-output.csv");
