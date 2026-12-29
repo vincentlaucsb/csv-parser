@@ -1,79 +1,25 @@
 #include <catch2/catch_all.hpp>
 #include "csv.hpp"
-#include "shared/file_guard.hpp"
+#include "shared/reader_sources.hpp"
 
 #include <sstream>
 #include <string>
 #include <vector>
 
-#if !defined(__EMSCRIPTEN__)
-#include <fstream>
-#endif
-
 using namespace csv;
 
-namespace {
-#if !defined(__EMSCRIPTEN__)
-    void write_file(const std::string& filename, const std::string& content) {
-        std::ofstream out(filename, std::ios::binary);
-        out << content;
-    }
-#endif
-
-    std::vector<size_t> row_offsets(CSVReader& reader) {
-        std::vector<size_t> offsets;
-        for (auto& row : reader) {
-            offsets.push_back(row.byte_offset());
-        }
-        return offsets;
-    }
-}
-
 TEST_CASE("CSVRow byte_offset reports source offsets", "[csv_row][offsets]") {
-#if !defined(__EMSCRIPTEN__)
-    SECTION("mmap LF rows") {
-        FileGuard cleanup("./tests/data/tmp_row_offsets_lf.csv");
-        write_file(cleanup.filename, "a,b\n1,2\n3,4\n");
+    const auto check_offsets = [](const std::string& bytes, const std::vector<size_t>& expected) {
+        csv_test::for_reader_sources(bytes, CSVFormat().header_row(0), [&](CSVReader& reader, CSVError&) {
+            std::vector<size_t> offsets;
+            for (auto& row : reader) offsets.push_back(row.byte_offset());
+            REQUIRE(offsets == expected);
+        });
+    };
 
-        CSVFormat format;
-        format.header_row(0);
-        CSVReader reader(cleanup.filename, format);
-
-        REQUIRE(row_offsets(reader) == std::vector<size_t>{ 4, 8 });
-    }
-
-    SECTION("mmap CRLF rows") {
-        FileGuard cleanup("./tests/data/tmp_row_offsets_crlf.csv");
-        write_file(cleanup.filename, "a,b\r\n1,2\r\n3,4\r\n");
-
-        CSVFormat format;
-        format.header_row(0);
-        CSVReader reader(cleanup.filename, format);
-
-        REQUIRE(row_offsets(reader) == std::vector<size_t>{ 5, 10 });
-    }
-
-    SECTION("mmap quoted multiline rows") {
-        FileGuard cleanup("./tests/data/tmp_row_offsets_multiline.csv");
-        write_file(cleanup.filename, "a,b\n\"x\ny\",2\nz,3\n");
-
-        CSVFormat format;
-        format.header_row(0);
-        CSVReader reader(cleanup.filename, format);
-
-        REQUIRE(row_offsets(reader) == std::vector<size_t>{ 4, 12 });
-    }
-#endif
-
-    SECTION("stream rows") {
-        std::stringstream input("a,b\n1,2\n3,4\n");
-        CSVFormat format;
-        format.header_row(0);
-        CSVReader reader(input, format);
-
-        REQUIRE(row_offsets(reader) == std::vector<size_t>{ 4, 8 });
-    }
-
+    SECTION("LF rows") { check_offsets("a,b\n1,2\n3,4\n", {4, 8}); }
+    SECTION("CRLF rows") { check_offsets("a,b\r\n1,2\r\n3,4\r\n", {5, 10}); }
+    SECTION("Quoted multiline rows") { check_offsets("a,b\n\"x\ny\",2\nz,3\n", {4, 12}); }
     SECTION("default row") {
         CSVRow row;
         REQUIRE(row.byte_offset() == 0);
@@ -135,7 +81,7 @@ TEST_CASE("CSVRow byte_offset survives speculative chunk repair", "[csv_row][off
 #if !defined(__EMSCRIPTEN__)
     SECTION("Memory-mapped file") {
         FileGuard cleanup("./tests/data/tmp_row_offsets_speculative.csv");
-        write_file(cleanup.filename, content);
+        csv_test::write_fixture(cleanup, content);
         CSVReader reader(cleanup.filename, format);
         validate(reader);
     }

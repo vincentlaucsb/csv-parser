@@ -12,31 +12,35 @@ The completed profile or two maps remain live when the timer stops.
 
 | Reader | Quoted profile | Payroll profile | Quoted frequencies | Payroll frequencies |
 |---|---:|---:|---:|---:|
-| csv-parser, 1 worker | 641.5 | 743.6 | 327.0 | 434.2 |
-| csv-parser, 4 workers | 1339.8 | 1633.9 | 574.0 | 796.8 |
-| csv-parser, 12 workers | 1383.9 | 1466.1 | 642.2 | 871.7 |
-| Apache Arrow C++, 1 worker | 382.7 | 408.4 | 469.1 | 509.5 |
-| Apache Arrow C++, 4 workers | 847.7 | 747.6 | 624.2 | 655.5 |
-| Apache Arrow C++, 12 workers | 824.3 | 717.7 | 611.0 | 636.4 |
-| rust-csv | 503.4 | 556.5 | 372.6 | 438.8 |
-| libzsv compat | 593.9 | 567.0 | 482.7 | 442.1 |
-| fast-cpp-csv-parser | — | — | 393.0 | 414.4 |
-| Glaze | 115.1 | 126.1 | 105.9 | 122.2 |
-| CSVRow control, 1 worker | 459.4 | 596.2 | — | — |
-| CSVRow control, 4 workers | 757.5 | 1049.7 | — | — |
-| CSVRow control, 12 workers | 921.1 | 1186.3 | — | — |
+| csv-parser, 1 worker | 759.6 | 939.4 | 344.6 | 479.8 |
+| csv-parser, 4 workers | 1386.9 | 1513.8 | 693.9 | 980.1 |
+| csv-parser, 12 workers | 1490.2 | 1637.7 | 732.3 | 995.8 |
+| Apache Arrow C++, 1 worker | 444.7 | 424.5 | 492.7 | 551.8 |
+| Apache Arrow C++, 4 workers | 891.5 | 785.5 | 674.5 | 678.4 |
+| Apache Arrow C++, 12 workers | 811.9 | 744.7 | 683.4 | 691.0 |
+| rust-csv | 577.2 | 612.9 | 417.1 | 535.1 |
+| libzsv compat | 659.8 | 579.2 | 485.0 | 514.7 |
+| fast-cpp-csv-parser | — | — | 399.1 | 452.8 |
+| Glaze | 125.6 | 140.6 | 115.5 | 131.9 |
+| CSVRow control, 1 worker | 508.2 | 653.6 | — | — |
+| CSVRow control, 4 workers | 846.7 | 1073.8 | — | — |
+| CSVRow control, 12 workers | 955.3 | 1434.3 | — | — |
 
 The first three rows use ordered callbacks for profiles and named
 bindings for frequencies. The final three rows repeat the profiles with
 owning rows. All aggregations run on one consumer thread. See the
 [storage comparison](compact/README.md) for the cost of retaining rows.
 
-The callback had the highest median for both profiles at each worker
-count. Arrow led the one-worker frequency runs. At twelve workers the
-quoted frequency timings overlapped. Throughput ranged from 609 to 655
-MB/s for csv-parser and 582 to 654 MB/s for Arrow across four runs.
-The payroll file was short enough that the twelve-worker CSVRow control
-processed only eight speculative chunks.
+The ordered callback had the highest median throughput on both profiles
+at every worker count. On payroll it peaked at 1,637.7 MB/s with
+twelve workers, compared with 1,434.3 MB/s for the CSVRow control.
+Both processed 15 speculative chunks on payroll and 87 on the quoted
+file.
+
+Arrow led both frequency tests with one worker. With twelve workers on
+the quoted file, csv-parser processed 709.0–756.4 MB/s and Arrow processed
+632.1–692.8 MB/s. On payroll, csv-parser's median rose from 980.1 MB/s
+with four workers to 995.8 MB/s with twelve. The two ranges overlapped.
 
 - [Quoted results](results/quoted.json) cover 5,000,000 records, eight columns
   and 431,812,901 bytes. The longest decoded record was 85 bytes. There were
@@ -99,7 +103,7 @@ research](../all_columns_checksum/README.md).
 
 ## Reproduce
 
-We measured the library at `808b2da5` on Windows 11, Intel i5-12400
+We measured the library at `4ebfda30` on Windows 11, Intel i5-12400
 (6 cores, 12 logical processors), WD40EZAZ HDD and MSVC 19.51 x64
 Release with AVX2. The Glaze-enabled driver uses C++23 and the library
 uses C++20. Peers were Apache Arrow 24.0.0, rust-csv 1.4.0 with rustc

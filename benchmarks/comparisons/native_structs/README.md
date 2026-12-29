@@ -37,7 +37,7 @@ vector and copies each decoded note into an owning string. It releases
 the Arrow table before returning the vector. String null inference and
 UTF-8 validation are disabled. Quoted line breaks are enabled.
 
-All samples were recorded together with csv-parser `808b2da5` on an
+All samples were recorded together with csv-parser `4ebfda30` on an
 i5-12400 with a WD40EZAZ HDD. The Glaze-enabled driver used MSVC 19.51
 x64 Release, AVX2 and C++23 with the C++20 library. The other peers
 were rustc 1.95.0, rust-csv 1.4.0, Glaze v7.5.0 and fast-cpp-csv-parser
@@ -63,20 +63,21 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 2.884 | 0.758 | 0.723–0.815 | 4.7% |
-| Apache Arrow C++, 12 workers | 3.377 | 0.647 | 0.564–0.657 | 6.2% |
-| csv-parser, 4 workers | 3.528 | 0.620 | 0.554–0.753 | 11.3% |
-| Apache Arrow C++, 4 workers | 3.869 | 0.565 | 0.476–0.630 | 10.0% |
-| Apache Arrow C++, 1 thread | 6.128 | 0.357 | 0.316–0.367 | 6.0% |
-| rust-csv, 1 thread | 6.665 | 0.328 | 0.306–0.349 | 5.4% |
-| csv-parser, 1 thread | 6.736 | 0.325 | 0.295–0.346 | 6.4% |
-| libzsv compat, 1 thread | 6.947 | 0.315 | 0.268–0.342 | 9.1% |
-| fast-cpp-csv-parser, 1 thread | 7.647 | 0.286 | 0.238–0.306 | 9.9% |
-| Glaze, 1 thread | 10.464 | 0.209 | 0.168–0.245 | 14.3% |
+| csv-parser, 12 workers | 2.622 | 0.834 | 0.742–1.090 | 18.0% |
+| csv-parser, 4 workers | 3.084 | 0.709 | 0.654–0.837 | 9.5% |
+| Apache Arrow C++, 12 workers | 3.640 | 0.601 | 0.549–0.657 | 7.6% |
+| Apache Arrow C++, 4 workers | 3.663 | 0.597 | 0.479–0.650 | 11.0% |
+| Apache Arrow C++, 1 thread | 6.269 | 0.349 | 0.326–0.385 | 6.1% |
+| libzsv compat, 1 thread | 6.325 | 0.346 | 0.304–0.348 | 6.7% |
+| rust-csv, 1 thread | 6.939 | 0.315 | 0.299–0.324 | 3.8% |
+| csv-parser, 1 thread | 7.055 | 0.310 | 0.280–0.336 | 6.6% |
+| fast-cpp-csv-parser, 1 thread | 7.804 | 0.280 | 0.273–0.285 | 1.7% |
+| Glaze, 1 thread | 9.248 | 0.236 | 0.221–0.239 | 3.8% |
 
-Arrow had the lower median time with one worker. At four workers the
-ranges overlapped. With twelve workers csv-parser completed all five
-collections in less time than Arrow's fastest run at that setting.
+Arrow had the lowest median time with one thread. At both four and
+twelve workers, csv-parser completed all five collections in less time
+than Arrow's fastest run at the same worker count. At four workers the
+gap between the two throughput ranges was just 4.4 MB/s.
 
 The throughput CV is the sample standard deviation divided by the mean
 across the five repetitions. Previous measurements used iterator collection.

@@ -37,6 +37,9 @@ TEST_CASE("IndexedTaskPool skips zero-task generations", "[indexed_task_pool]") 
         ++calls;
     });
 
+#if CSV_ENABLE_THREADS
+    pool.parallel_for_ordered(0, [&](size_t, size_t) { ++calls; }, [&](size_t) { ++calls; });
+#endif
     REQUIRE(calls == 0);
 }
 
@@ -61,8 +64,9 @@ TEST_CASE("IndexedTaskPool propagates task exceptions and remains reusable", "[i
 }
 
 #if CSV_ENABLE_THREADS
-TEST_CASE("Ordered tasks drain failures and reuse the same workers", "[indexed_task_pool][ordered]") {
-    IndexedTaskPool pool(3);
+TEST_CASE("Ordered tasks drain failures and reuse the same pool", "[indexed_task_pool][ordered]") {
+    // A one-worker pool runs both the tasks and their releases on the caller.
+    IndexedTaskPool pool(GENERATE(size_t(1), size_t(3)));
     const auto noop = [](size_t, size_t) {};
     REQUIRE_THROWS_AS(pool.parallel_for_ordered(32, [](size_t, size_t index) {
         if (index == 0) throw std::runtime_error("worker");

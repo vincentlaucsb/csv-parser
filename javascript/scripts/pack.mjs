@@ -13,7 +13,6 @@ assert.equal(pack.name, pkg.name);
 assert.equal(pack.version, pkg.version);
 assert.deepEqual(pack.files.map(f => f.path).sort(), [
     'package.json', 'LICENSE', 'README.md', 'dist/index.js', 'dist/single.js', 'dist/index.d.ts', 'dist/LICENSE-fast_float',
-    'dist/editor.js', 'dist/editor.d.ts', 'dist/editor_wasm.mjs',
     ...['engine', 'pool', 'worker'].flatMap(target => ['dist/' + target + '.js', 'dist/' + target + '.d.ts']),
     ...['simd', 'scalar'].flatMap(target => ['dist/' + target + '.mjs', 'dist/' + target + '.wasm']),
 ].sort());
@@ -45,8 +44,7 @@ for (const target of ['node', 'browser']) {
             ].join('\n'));
             execFileSync(process.execPath, ['consumer.mjs'], { cwd, stdio: 'inherit' });
             copyFileSync('tests/node-workers.test.mjs', join(cwd, 'node-workers.test.mjs'));
-            copyFileSync('tests/editor.test.mjs', join(cwd, 'editor.test.mjs'));
-            execFileSync(process.execPath, ['--test', 'node-workers.test.mjs', 'editor.test.mjs'], { cwd, stdio: 'inherit' });
+            execFileSync(process.execPath, ['--test', 'node-workers.test.mjs'], { cwd, stdio: 'inherit' });
         } else {
             execFileSync(process.execPath, ['tests/browser.mjs', join(root, 'dist')], { stdio: 'inherit' });
         }

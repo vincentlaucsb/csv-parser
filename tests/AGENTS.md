@@ -36,10 +36,14 @@ When adding, removing, or renaming a utility in `tests/shared/`, update this tab
 | File | Purpose |
 |------|---------|
 | `shared/file_guard.hpp` | RAII temp-file cleanup — **use this for every temp file** |
+| `shared/binary_fixture.hpp` | Write exact fixture bytes and check opening, writing and closing |
+| `shared/reader_sources.hpp` | Run the same checks on a mapped file, a seekable stream and a non-seekable stream |
+| `shared/reader_checks.hpp` | Check the worker count independently of whether any windows split |
 | `shared/float_test_cases.hpp` | Shared floating-point edge-case data |
 | `shared/generated_file.hpp` | Memoized generated-file fixture for expensive Catch2 `SECTION` matrices |
 | `shared/explicit_error_helpers.hpp` | Compiler-mode assertion and shared 500K-row fixtures for checked API cases |
 | `shared/copy_test_data.cmake` | Serialized MSVC post-build fixture copying for IDE debugging |
+| `shared/non_seekable_stream.hpp` | Forward-only stream and buffer for testing reads without seeking |
 | `shared/timeout_helper.hpp` | Timeout wrapper for race/stress tests to prevent hangs |
 
 #### FileGuard — RAII temp file cleanup
@@ -92,6 +96,33 @@ excluded from CTest runs when `ENABLE_CODE_COVERAGE=ON`. Repeated timing-sensiti
 loops add little line coverage and can exceed their deadlines under coverage
 instrumentation. Keep focused regression tests untagged so coverage still
 exercises the underlying behavior.
+
+#### Testing Failure Paths
+
+1. Start with a real input or an existing stream interface. Check which
+   operation fails. A missing file at open exercises `OpenFailed`. To
+   exercise `MappingFailed`, open a file larger than the preview, let
+   `FileGuard` remove it, then read past the buffered rows. See
+   [the mmap regression test](test_error_handling.cpp).
+2. When a meaningful failure is hard to reproduce, consider passing the
+   operation to a small internal function template. Use the real operation
+   in production and a local lambda in the test. Keep error handling,
+   cleanup and retry decisions in the production code. Avoid global hooks,
+   resource exhaustion and invalid private state.
+3. Check the observable outcome, including the error code, relevant
+   context and what happens on the next call. Exercise checked paths in
+   both exception modes and guard tests that throw.
+
+Keep a one-off callable beside its assertions. Move it to a header only
+when multiple test files need the same behavior. Use a feature fixture
+for one suite and `tests/shared/` for reuse across features.
+
+For small inputs with identical expectations, use `for_reader_sources`
+and keep the expected values in the test. A large matrix can select
+`ReaderSources::FileAndNonSeekable`. Keep source-specific setup local
+when a test needs to control a stream or move a file. For split-window
+tests, `check_reader_path` distinguishes worker availability from actual
+speculation. Check exact chunk or repair counts directly when relevant.
 
 #### Tests Should Expose Bugs, Not Assert Them
 
@@ -291,12 +322,11 @@ TEST_CASE("Multithreaded parsing", "[threading]") {
   
 - **test_csv_row_json.cpp**: JSON export functionality
 
-- **test_data_frame.cpp**: General DataFrame API and structural operations
-
-- **test_data_frame_dirty.cpp**: Clean/dirty transitions, edit preservation,
-  proxy visibility, and structural composition regressions
-
-- **test_data_frame_etl.cpp**: DataFrame batch processing and parallel editing
+- **[data_frame/](data_frame/)** groups the DataFrame suite.
+  `test_data_frame.cpp` covers the API and structural operations.
+  `test_data_frame_dirty.cpp` covers clean/dirty transitions, edit
+  preservation, proxy visibility and structural composition.
+  `test_data_frame_etl.cpp` covers batch processing and parallel editing.
 
 ### Key Patterns
 

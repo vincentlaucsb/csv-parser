@@ -1,14 +1,14 @@
 # Load, edit and save with DataFrame and rapidcsv
 
-On five million quoted records, **csv-parser finished editing and saving the
-document before rapidcsv finished loading it**, even with one parser worker.
-These are median wall times in seconds. Each run records both times.
+On five million quoted records, **twelve workers cut the median load time
+roughly in half**. Editing, saving and cleanup took longer in those runs,
+so a single worker had the shortest median round trip. Times are in seconds.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 0.95 | 2.56 |
-| csv-parser, 12 workers | 0.42 | 1.95 |
-| rapidcsv, 1 thread | 3.77 | 10.30 |
+| csv-parser, 1 worker | 0.85 | 2.77 |
+| csv-parser, 12 workers | 0.42 | 2.85 |
+| rapidcsv, 1 thread | 3.62 | 10.97 |
 
 ![Seconds to load an editable document and to complete the full round trip](../../../docs/assets/dataframe-roundtrip.svg)
 
@@ -34,18 +34,24 @@ Throughput counts input bytes once per round trip.
 ## Desktop measurements
 
 Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
-C++20 driver and library at `808b2da5` with AVX2,
+C++20 driver and library at `4ebfda30` with AVX2,
 rapidcsv `e6f23a07`, Google Benchmark 1.8.5. One warmup and six measured
 passes per case covered all six execution orders. Each process timed one
 iteration. The 12-worker loads processed 87 speculative chunks.
-Single-worker loads ran synchronously. All three cases were re-measured
-together for this refresh.
-[All timings and verification hashes](results/desktop-split.json)
+Single-worker loads ran synchronously. The table and chart show the
+[first full run](results/desktop-split.json).
+
+We [repeated all six orders](results/desktop-split-repeat.json) because
+time after loading varied across runs. The median loads were 0.88 s with
+one worker, 0.43 s with twelve and 3.75 s with rapidcsv. The respective
+round trips took 3.53 s, 3.79 s and 11.79 s. Both runs show a similar
+benefit from parallel loading. The full round-trip ranges overlap for
+the two csv-parser configurations.
 
 The standard quoted input was 431,812,901 bytes. Outside the timer the
 runner uses Python's CSV codec to construct the edited first record. It
 includes the original header and every remaining input byte in the expected
-SHA-256. All 21 saved files, including warmups, matched that reference
+SHA-256. All 42 saved files, including warmups, matched that reference
 (431,812,885 bytes). The byte check relies on the writers preserving the
 generator's CRLF and quoting on Windows.
 

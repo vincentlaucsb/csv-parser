@@ -71,15 +71,11 @@ namespace indexed {
 
     CSVRow IndexedStorage::project(const CSVRow& row, size_t index, data_frame::RowStorageBuilder& output,
         CSVError& error) const {
-        const bool inserted = editor_->try_is_inserted(index, error);
-        if (error) return {};
         const auto edits = editor_->try_changed_columns(index, error);
         if (error) return {};
-        size_t source_width = row.size();
-        if (!inserted && !edits.empty()) {
-            source_width = editor_->try_read_original_row(index, error).size();
-            if (error) return {};
-        }
+        // Editing a later slot pads earlier gaps even in inserted rows.
+        // Only a base value or an explicit edit overrides a default.
+        const size_t source_width = edits.empty() ? row.size() : editor_->base_field_count(index);
 
         // Avoid filling a short record's trailing holes when a changed
         // column further right is hidden or moved to the left.
@@ -92,14 +88,14 @@ namespace indexed {
         output.begin_row(width);
         for (size_t i = 0; i < width; ++i) {
             const auto& slot = layout_[i];
-            if (slot.physical >= row.size() || (slot.added && !inserted &&
-                !std::binary_search(edits.begin(), edits.end(), slot.physical))) {
+            if (slot.physical >= source_width &&
+                !std::binary_search(edits.begin(), edits.end(), slot.physical)) {
                 output.append_field(csv::string_view(slot.default_value));
             } else {
                 output.append_field(data_frame::RowViewAccessor::view(row, slot.physical));
             }
         }
-        return output.finish_row(error);
+        return output.finish_row(error, row.byte_offset());
     }
 
     IndexedStorage::Page IndexedStorage::try_read_rows(size_t offset, size_t count, CSVError& error) const {
@@ -122,7 +118,7 @@ namespace indexed {
         if (!require_row(index, error)) return {};
         auto row = editor_->try_read_row(index, error);
         if (error || !projected_) return row;
-        data_frame::RowStorageBuilder output(names_, row.byte_offset());
+        data_frame::RowStorageBuilder output(names_);
         return project(row, index, output, error);
     }
 
@@ -146,6 +142,9 @@ namespace indexed {
     }
 
     bool IndexedStorage::try_insert_row(size_t slot, const std::vector<std::string>& values, CSVError& error) {
+        // Arguments may borrow columns(). Retain those names across any
+        // scan that might discover a wider row and replace the schema.
+        const auto keep_names = names_;
         if (!ensure(slot, error)) return false;
         if (slot > available_rows()) return out_of_range(error);
         if (!data_frame::validate_row(values, n_cols(), error)) return false;
@@ -176,6 +175,7 @@ namespace indexed {
 
     bool IndexedStorage::try_insert_column(size_t column, const std::string& name,
         const std::string& value, CSVError& error) {
+        const auto keep_names = names_;
         if (!ensure((std::numeric_limits<size_t>::max)(), error)) return false;
         if (column > n_cols()) return out_of_range(error);
         if (!valid_name(name, error)) return false;
@@ -190,6 +190,7 @@ namespace indexed {
     }
 
     bool IndexedStorage::try_append_column(const std::string& name, const std::string& value, CSVError& error) {
+        const auto keep_names = names_;
         if (!ensure((std::numeric_limits<size_t>::max)(), error)) return false;
         return try_insert_column(n_cols(), name, value, error);
     }
@@ -221,21 +222,32 @@ namespace indexed {
     }
 
     bool IndexedStorage::try_write(const std::string& path, CSVError& error) {
+        const auto keep_names = names_;
         if (!ensure((std::numeric_limits<size_t>::max)(), error)) return false;
         return projected_ ? write_projected(path, error) : editor_->try_write(path, error);
     }
 
     std::unique_ptr<IndexedCSV> IndexedStorage::save_and_reopen(const std::string& path, CSVError& error,
         const SaveObserver& progress) {
-        if (!projected_) {
-            auto saved = editor_->try_write_and_open(path, error, progress);
-            widen();
-            return saved;
+        const auto keep_names = names_;
+        bool indexed;
+        CSV_TRY {
+            indexed = editor_->finish_scan(SaveStage::Indexing, progress, error);
         }
-        const bool indexed = editor_->finish_scan(SaveStage::Indexing, progress, error);
+        CSV_CATCH((...), {
+            // An observer can interrupt a scan after it discovered wider
+            // rows. Keep those slots available for edits and a later save.
+            widen();
+            throw;
+        })
         widen();
-        if (!indexed || !write_projected(path, error, progress)) return nullptr;
+        if (!indexed) return nullptr;
+        if (!projected_) return editor_->try_write_and_open(path, error, progress);
+        if (!write_projected(path, error, progress)) return nullptr;
         auto resolved = format_;
+        // A wider edited row can change header inference. Reopen using
+        // the exact header boundary and delimiter we just wrote.
+        resolved.header_row(editor_->header_row());
         if (!resolved.try_delimiter(delimiter(), error)) return nullptr;
         auto saved = IndexedCSV::try_open(path, error, resolved);
         if (!saved) return nullptr;

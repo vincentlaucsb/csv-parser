@@ -12,9 +12,6 @@
 namespace csv {
     namespace internals {
         namespace data_frame {
-            // Concrete backend identity only: deliberately no virtual functions.
-            struct RowBackend {};
-
             struct CellBinding {
                 const RowOverlay* overlay;
                 size_t physical_column;
@@ -64,9 +61,9 @@ namespace csv {
             /** Shared lossless owned-row construction for insertion and materialization. */
             class RowStorageBuilder {
             public:
-                explicit inline RowStorageBuilder(ConstColNamesPtr names, size_t source_start = 0)
+                explicit inline RowStorageBuilder(ConstColNamesPtr names)
                 {
-                    arena_.reset(names, source_start, false, 4096);
+                    arena_.reset(names, 0, 4096);
                 }
 
                 inline void begin_row(size_t fields) {
@@ -81,13 +78,15 @@ namespace csv {
                     arena_.commit(count_++, value.size());
                 }
 
-                inline CSVRow finish_row(CSVError& error) {
+                // Reordered rows can share a block while pointing into
+                // unrelated parts of the source file.
+                inline CSVRow finish_row(CSVError& error, size_t source_offset = 0) {
                     const auto record = arena_.finish(count_);
                     if (!record) {
                         packed_row_too_large(error);
                         return {};
                     }
-                    return CSVRow(arena_.owner(), 0, record, count_, 0);
+                    return CSVRow(arena_.owner(), source_offset, record, count_, 0);
                 }
 
                 static inline CSVRow make_row(const std::vector<std::string>& values, ConstColNamesPtr names, CSVError& error) {
@@ -121,7 +120,7 @@ namespace csv {
                 }
 
             private:
-                PackedWriter arena_;
+                PackedWriter<false> arena_;
                 size_t count_ = 0;
             };
         }

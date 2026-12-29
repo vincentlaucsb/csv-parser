@@ -9,7 +9,7 @@
 #include <sstream>
 #include <catch2/catch_all.hpp>
 #include "csv.hpp"
-#include "shared/file_guard.hpp"
+#include "shared/binary_fixture.hpp"
 #include "shared/generated_file.hpp"
 
 using namespace csv;
@@ -18,11 +18,6 @@ using std::string;
 
 namespace {
     const std::string UTF8_BOM = "\xEF\xBB\xBF";
-
-    void write_binary_file(const std::string& filename, const std::string& data) {
-        std::ofstream out(filename, std::ios::binary);
-        out.write(data.data(), static_cast<std::streamsize>(data.size()));
-    }
 
     /** Run `validate` against the same bytes through the mmap and stream constructors. */
     template<typename Validate>
@@ -34,7 +29,7 @@ namespace {
     ) {
         SECTION("mmap path") {
             FileGuard cleanup(filename);
-            write_binary_file(filename, data);
+            csv_test::write_fixture(cleanup, data);
             CSVReader reader(filename, format);
             validate(reader);
         }
@@ -54,7 +49,7 @@ namespace {
     ) {
         SECTION("mmap path") {
             FileGuard cleanup(filename);
-            write_binary_file(filename, data);
+            csv_test::write_fixture(cleanup, data);
             REQUIRE_THROWS_WITH(CSVReader(filename, format), Catch::Matchers::ContainsSubstring(encoding));
         }
 
@@ -150,11 +145,7 @@ TEST_CASE("Unicode BOM handling", "[read_unicode_bom]") {
     SECTION("File input rejects UTF-16 before parsing corrupted rows") {
         const std::string filename = "./tests/data/tmp_utf16_bom.csv";
         FileGuard cleanup(filename);
-        {
-            std::ofstream out(filename, std::ios::binary);
-            const std::string data("\xFF\xFE" "A\0,\0B\0\n\0", 10);
-            out.write(data.data(), static_cast<std::streamsize>(data.size()));
-        }
+        csv_test::write_fixture(cleanup, std::string("\xFF\xFE" "A\0,\0B\0\n\0", 10));
 
         REQUIRE_THROWS_WITH(CSVReader(filename), Catch::Matchers::ContainsSubstring("UTF-16"));
     }
@@ -350,7 +341,7 @@ TEST_CASE("guess_format() sees through a UTF-8 BOM", "[read_unicode_bom]") {
     SECTION("UTF-8 BOM") {
         const std::string filename = "./tests/data/tmp_guess_format_bom.csv";
         FileGuard cleanup(filename);
-        write_binary_file(filename, UTF8_BOM + "A|B|C\n1|2|3\n4|5|6\n");
+        csv_test::write_fixture(cleanup, UTF8_BOM + "A|B|C\n1|2|3\n4|5|6\n");
 
         const auto guessed = guess_format(filename);
         REQUIRE(guessed.delim == '|');
@@ -361,7 +352,7 @@ TEST_CASE("guess_format() sees through a UTF-8 BOM", "[read_unicode_bom]") {
     SECTION("UTF-16 is rejected") {
         const std::string filename = "./tests/data/tmp_guess_format_utf16.csv";
         FileGuard cleanup(filename);
-        write_binary_file(filename, std::string("\xFF\xFE" "A\0,\0B\0\n\0", 10));
+        csv_test::write_fixture(cleanup, std::string("\xFF\xFE" "A\0,\0B\0\n\0", 10));
 
         REQUIRE_THROWS_WITH(guess_format(filename), Catch::Matchers::ContainsSubstring("UTF-16"));
     }
@@ -1009,19 +1000,34 @@ using namespace csv;
 TEST_CASE("Internal BOM detection reports encoding errors", "[explicit_errors][read_unicode_bom]") {
     CSVError error(CSVErrorCode::ReadFailed, "previous failure");
     bool utf8_bom = true;
+    SECTION("Empty, partial and mismatched prefixes clear an earlier error") {
+        const auto bytes = GENERATE(csv::string_view(), csv::string_view("\xFF", 1),
+            csv::string_view("\xEF\xBB", 2), csv::string_view("\xEF\xBB\0", 3),
+            csv::string_view("\0\0\xFE", 3), csv::string_view("\0\0\xFE\0", 4));
+        REQUIRE(internals::get_bom_skip(bytes, utf8_bom, error) == 0);
+        REQUIRE_FALSE(error);
+        REQUIRE_FALSE(utf8_bom);
+    }
     SECTION("UTF-8 clears an earlier error") {
-        REQUIRE(internals::get_bom_skip(csv::string_view("\xEF\xBB\xBF" "A,B\n", 7), utf8_bom, error) == 3);
+        const auto bytes = GENERATE(csv::string_view("\xEF\xBB\xBF", 3),
+            csv::string_view("\xEF\xBB\xBF" "A,B\n", 7));
+        utf8_bom = false;
+        REQUIRE(internals::get_bom_skip(bytes, utf8_bom, error) == 3);
         REQUIRE_FALSE(error);
         REQUIRE(utf8_bom);
     }
     SECTION("UTF-16") {
-        REQUIRE(internals::get_bom_skip(csv::string_view("\xFF\xFE" "A\0", 4), utf8_bom, error) == 0);
+        const auto bytes = GENERATE(csv::string_view("\xFF\xFE", 2), csv::string_view("\xFE\xFF", 2),
+            csv::string_view("\xFF\xFE\0", 3), csv::string_view("\xFF\xFE" "A\0", 4),
+            csv::string_view("\xFF\xFE\0\x01", 4));
+        REQUIRE(internals::get_bom_skip(bytes, utf8_bom, error) == 0);
         REQUIRE(error.code == CSVErrorCode::UnsupportedEncoding);
         REQUIRE(error.context.find("UTF-16") != std::string::npos);
         REQUIRE_FALSE(utf8_bom);
     }
     SECTION("UTF-32") {
-        REQUIRE(internals::get_bom_skip(csv::string_view("\x00\x00\xFE\xFF", 4), utf8_bom, error) == 0);
+        const auto bytes = GENERATE(csv::string_view("\xFF\xFE\0\0", 4), csv::string_view("\0\0\xFE\xFF", 4));
+        REQUIRE(internals::get_bom_skip(bytes, utf8_bom, error) == 0);
         REQUIRE(error.code == CSVErrorCode::UnsupportedEncoding);
         REQUIRE(error.context.find("UTF-32") != std::string::npos);
         REQUIRE_FALSE(utf8_bom);

@@ -9,7 +9,7 @@ namespace csv {
             /** Direct parsed-row backend and stable physical backing for editing.
              * First-edit promotion never moves or destroys this storage.
              */
-            class CleanDataFrame : public RowBackend {
+            class CleanDataFrame {
             public:
                 CleanDataFrame() = default;
                 CleanDataFrame(const CleanDataFrame&) = delete;
@@ -22,16 +22,10 @@ namespace csv {
                 inline std::vector<CSVRow>& rows() noexcept { return rows_; }
                 inline const std::vector<CSVRow>& rows() const noexcept { return rows_; }
                 inline size_t n_cols() const noexcept { return names_->size(); }
-                inline const RowOverlay* find_edits(size_t) const noexcept { return nullptr; }
 
                 inline CellBinding bind(size_t, size_t column) const {
                     validate_column(column, n_cols());
                     return CellBinding{nullptr, column};
-                }
-
-                inline csv::string_view view(size_t row, size_t column) const {
-                    validate_column(column, n_cols());
-                    return RowViewAccessor::view(rows_[row], column);
                 }
 
                 inline CSVRow make_inserted_row(const std::vector<std::string>& row, CSVError& error) const {

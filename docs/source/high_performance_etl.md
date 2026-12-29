@@ -230,7 +230,7 @@ Use it when you want to:
 - run `group_by()`, `column()`, or `column_parallel_apply()` on just the rows
   in the current chunk
 
-\snippet tests/test_data_frame_etl.cpp High Performance ETL Batch Bridge Example
+\snippet tests/data_frame/test_data_frame_etl.cpp High Performance ETL Batch Bridge Example
 
 The example above shows a very common ETL shape:
 
@@ -275,7 +275,7 @@ This is usually the shortest path for:
 This example counts nonempty cells across the whole input. Each column keeps
 its own accumulator between batches.
 
-\snippet tests/test_data_frame_etl.cpp Chunked Column Summary
+\snippet tests/data_frame/test_data_frame_etl.cpp Chunked Column Summary
 
 ## Choosing Between `read_chunk()` and `chunk_parallel_apply()`
 

@@ -87,7 +87,7 @@ namespace csv {
 
         this->parser = std::move(parser_impl);
         records.reset(new internals::ReaderQueue<CSVRow>(resolved.background));
-        read_scheduler_.set_threading_enabled(resolved.background);
+        read_scheduler_ = internals::CSVReadScheduler(resolved.background);
         this->parser->set_output(*records);
         this->initial_read();
     }
@@ -276,10 +276,6 @@ namespace csv {
     }
 
     bool CSVReader::try_read_chunk(std::vector<CSVRow>& out, size_t max_rows, CSVError& error) {
-        out.clear();
-        if (!validate_chunk_size(max_rows, error)) return false;
-        if (active_plan_ || active_queue_) finish_special_read();
-
         const auto prepare = [&out, max_rows](size_t count) {
             const size_t needed = out.size() + count;
             if (out.capacity() < needed) {
@@ -288,20 +284,18 @@ namespace csv {
                 out.reserve(std::max(needed, out.capacity() + growth));
             }
         };
-        const auto append = [this, &out](CSVRow row) {
-            if (accept_ordinary_row(row)) {
-                out.push_back(std::move(row));
-                ++_n_rows;
-            }
-            return !error_;
-        };
-        drain_reader_chunks(*records, [this] { parser->next_rows(); },
-            out, max_rows, prepare, append);
-
-        error = error_;
-        return !error && !out.empty();
+        return read_ordinary_chunk(out, max_rows, error, prepare,
+            [&out](CSVRow&& row) { out.push_back(std::move(row)); });
     }
 #if CSV_EXCEPTIONS_ENABLED
+    CSVReader::iterator CSVReader::begin() {
+        return rows().begin();
+    }
+
+    CSV_CONST CSVReader::iterator CSVReader::end() const noexcept {
+        return {};
+    }
+
     bool CSVReader::has_next_row() {
         return internals::checked_call([&](CSVError& error) { return try_has_next_row(error); });
     }

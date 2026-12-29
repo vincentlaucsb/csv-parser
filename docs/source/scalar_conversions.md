@@ -56,7 +56,7 @@ The enum values are:
 | --- | --- |
 | `None` | Conversion succeeded. |
 | `NotANumber` | The field is not compatible with the requested target type. |
-| `Overflow` | The parsed value does not fit in the requested target type. |
+| `Overflow` | The value exceeds the target range or the numeric input is a `CSV_BIGINT`. |
 | `FloatToInt` | A floating point field was requested as an integral type. |
 | `NegativeToUnsigned` | A negative value was requested as an unsigned type. |
 
@@ -74,7 +74,7 @@ floating point values, booleans, and timestamps.
 | Empty field | `CSV_NULL` | Empty `csv::string_view` values are treated as null fields. |
 | Non-scalar text | `CSV_STRING` | Strings such as phone numbers stay strings instead of being partly parsed. |
 | Integer | `CSV_INT8`, `CSV_INT16`, `CSV_INT32`, or `CSV_INT64` | The smallest signed width that can hold the value is used. |
-| Integer outside `int64_t` | `CSV_BIGINT` | The value remains numeric for schema inference but is not narrowed into `long long`. |
+| Decimal integer outside `int64_t` | `CSV_BIGINT` | The field remains numeric for schema inference. Numeric conversion reports overflow. |
 | Hex integer | Integer DataType | `data_type()` and csv::CSVField::get() require the `0x` prefix for hex classification. |
 | Floating point | `CSV_DOUBLE` | Includes scientific notation. |
 | Boolean | `CSV_BOOL` | `true` and `false`, case-insensitive. |
@@ -88,6 +88,12 @@ floating point values, booleans, and timestamps.
 Integral conversions preserve range checks. Overflow, float-to-int conversion,
 and negative-to-unsigned conversion are rejected instead of relying on C++'s
 native cast behavior.
+
+An integer such as `9223372036854775808` exceeds the signed 64-bit
+range. Its original digits remain available through `get_sv()`.
+Requesting an integral or floating point value, including `long double`,
+reports `CSVConversionError::Overflow`. Both `try_get` and
+`try_parse_decimal` return `false` and preserve the destination.
 
 csv::CSVField::get() accepts hexadecimal integers when the field uses the `0x`
 prefix. csv::CSVField::try_parse_hex() accepts hexadecimal values with or
@@ -123,8 +129,10 @@ but not split the exponent marker from its exponent.
 
 csv::CSVField::try_parse_decimal() exists for CSV files that use a decimal
 separator other than `.`. This is commonly needed for comma-decimal values such
-as `3,14`. It produces a `long double` and keeps the normal field classification
-visible on the CSVField.
+as `3,14`. It writes a `long double` on success. When reinterpreting a string
+or floating point field, it sets the type to `CSV_DOUBLE` on success and
+`CSV_STRING` on failure. Integer fields keep their classification. The
+original text remains available through `get_sv()`.
 
 \snippet tests/test_csv_field.cpp CSVField Decimal Separator Conversion
 

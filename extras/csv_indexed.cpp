@@ -394,6 +394,11 @@ namespace csv {
         CSVRow original(size_t id, CSVError& error, size_t requested = 1) const {
             if (id >= inserted_tag) return empty_original;
             if (id < cache_first || id - cache_first >= cache.size()) {
+                // Sequential single-row reads, including CSVWriter exports,
+                // can reuse a bounded page of already indexed records.
+                if (requested == 1 && !cache.empty() && id == cache_first + cache.size()) {
+                    requested = page_records;
+                }
                 if (!load_cache(id, requested, error)) return {};
             }
             if (scan_cache) scan_cache_used = true;
@@ -425,7 +430,7 @@ namespace csv {
             if (error) return {};
             const auto edit = edits.find(id);
             if (edit == edits.end()) return row;
-            internals::data_frame::RowStorageBuilder builder(names, row.byte_offset());
+            internals::data_frame::RowStorageBuilder builder(names);
             builder.begin_row(edit->second.fields);
             size_t bytes = 0;
             for (size_t column = 0; column < edit->second.fields; ++column) {
@@ -437,7 +442,7 @@ namespace csv {
                 builder.append_field(value);
                 bytes += value.size();
             }
-            return builder.finish_row(error);
+            return builder.finish_row(error, row.byte_offset());
         }
 
         Page read_page(size_t offset, size_t count, bool original_values, CSVError& error) const {
@@ -583,6 +588,11 @@ namespace csv {
     char IndexedCSV::quote() const noexcept { return state_->quoting ? state_->quote : '\0'; }
     bool IndexedCSV::has_bom() const noexcept { return state_->bom; }
     const std::string& IndexedCSV::newline() const noexcept { return state_->newline; }
+    int IndexedCSV::header_row() const noexcept { return state_->format.get_header(); }
+
+    size_t IndexedCSV::base_field_count(size_t row) const {
+        return state_->base_fields(state_->order.at(row));
+    }
 
     size_t IndexedCSV::try_field_count(size_t row, CSVError& error) const {
         error.clear();
@@ -767,7 +777,7 @@ namespace csv {
     bool internals::indexed::IndexedStorage::write_projected(
         const std::string& path, CSVError& error, const SaveObserver& progress) const {
         const auto& state = *editor_->state_;
-        if (state.format.get_header() > 0 || !format_.get_col_names().empty()) {
+        if (editor_->header_row() > 0 || !format_.get_col_names().empty()) {
             return fail_static(error, CSVErrorCode::UnsupportedOperation,
                 "Structural saves require a first-record header or no header");
         }
@@ -786,7 +796,7 @@ namespace csv {
             first = false;
             return put(encoded.data(), encoded.size());
         };
-        if (state.format.get_header() >= 0) {
+        if (editor_->header_row() >= 0) {
             // Late wide records create placeholder names, not header cells.
             // Preserve explicitly supplied trailing empty fields.
             auto labels = columns();

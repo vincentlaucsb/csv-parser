@@ -113,6 +113,8 @@ namespace csv {
 
     private:
         friend class internals::indexed::IndexedStorage;
+        size_t base_field_count(size_t row) const;
+        int header_row() const noexcept;
         bool finish_scan(SaveStage stage, const SaveObserver& progress, CSVError& error);
         IndexedCSV();
         struct State;

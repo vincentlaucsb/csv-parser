@@ -7,76 +7,62 @@
 #include "csv.hpp"
 #include "shared/file_guard.hpp"
 #include "shared/generated_file.hpp"
+#include "shared/reader_sources.hpp"
 
 using namespace csv;
 
 #ifndef __EMSCRIPTEN__
 namespace {
-    std::string make_crlf_split_csv(size_t chunk_size) {
-        // Arrange bytes so row1 ends with '\r' at chunk boundary and '\n' in next chunk:
-        // [ ... <chunk_size - 1> = '\r' ][ <chunk_size> = '\n' ]
-        const size_t first_field_len = chunk_size - 3;
-
-        std::string csv_text;
-        csv_text.reserve(chunk_size + 64);
-        csv_text.append(first_field_len, 'X');
-        csv_text += ",B\r\n";
-        csv_text += "C,D\r\n";
-        return csv_text;
-    }
-
-    void validate_no_synthetic_row(CSVReader& reader, size_t expected_first_field_len) {
-        std::vector<std::vector<std::string>> rows;
-        REQUIRE_NOTHROW([
-            &rows,
-            &reader
-        ]() {
-            for (auto& row : reader) {
-                rows.emplace_back(std::vector<std::string>(row));
-            }
-        }());
-
-        // The parser should never synthesize an extra row in this split-CRLF case.
-        REQUIRE(rows.size() >= 1);
-        REQUIRE(rows.size() <= 2);
-        REQUIRE(rows[0].size() == 2);
-
-        REQUIRE(rows[0][0].size() == expected_first_field_len);
-        REQUIRE(rows[0][1] == "B");
-
-        if (rows.size() == 2) {
-            REQUIRE(rows[1].size() == 2);
-            REQUIRE(rows[1][0] == "C");
-            REQUIRE(rows[1][1] == "D");
+    // Extend the first field so the first byte of marker_and_tail
+    // lands at the requested zero-based byte offset in the source.
+    struct BoundaryInput {
+        BoundaryInput(size_t offset, const std::string& before, const std::string& marker_and_tail) {
+            REQUIRE(offset >= before.size());
+            padding.assign(offset - before.size(), 'X');
+            bytes = padding + before + marker_and_tail;
         }
-    }
+
+        void check_rows(const std::vector<std::vector<std::string>>& expected) const {
+            CSVFormat format;
+            format.no_header().delimiter(',').variable_columns(VariableColumnPolicy::KEEP)
+                .chunk_size(internals::CSV_CHUNK_SIZE_FLOOR).speculative_parallel_threads(1);
+            csv_test::for_reader_sources(bytes, format, [&](CSVReader& reader, CSVError& error) {
+                CSVRow row;
+                for (const auto& fields : expected) {
+                    REQUIRE(reader.try_read_row(row, error));
+                    CHECK(static_cast<std::vector<std::string>>(row) == fields);
+                }
+                CHECK_FALSE(reader.try_read_row(row, error));
+                CHECK_FALSE(error);
+            });
+        }
+
+        std::string padding;
+        std::string bytes;
+    };
 }
 
 TEST_CASE("PR #271 - CRLF split does not emit synthetic row", "[pr_271][parser_edge_cases]") {
-    const size_t chunk_size = internals::CSV_CHUNK_SIZE_FLOOR;
-    const size_t expected_first_field_len = chunk_size - 3;
+    // The first window ends with CR. The LF must not produce an empty
+    // record, and the next real record must survive the split.
+    const BoundaryInput input(internals::CSV_CHUNK_SIZE_FLOOR - 1, ",B", "\r\nC,D\r\n");
+    input.check_rows({{input.padding, "B"}, {"C", "D"}});
+}
 
-    CSVFormat format;
-    format
-        .no_header()
-        .variable_columns(VariableColumnPolicy::KEEP)
-        .chunk_size(chunk_size);
-
-    SECTION("stream path") {
-        std::stringstream ss(make_crlf_split_csv(chunk_size));
-        CSVReader reader(ss, format);
-        validate_no_synthetic_row(reader, expected_first_field_len);
+TEST_CASE("Adjacent window splits preserve separators and escaped quotes",
+    "[parser_edge_cases][chunk_boundary]") {
+    const size_t boundary = internals::CSV_CHUNK_SIZE_FLOOR;
+    const auto offset = GENERATE_COPY(boundary - 1, boundary, boundary + 1);
+    CAPTURE(offset);
+    // The first record extends past the file preview. Each source must
+    // retry or fill the full window before reaching the second record.
+    SECTION("Carriage return followed by line feed") {
+        const BoundaryInput input(offset, ",B\r\nC,D", "\r\nE,F");
+        input.check_rows({{input.padding, "B"}, {"C", "D"}, {"E", "F"}});
     }
-
-    SECTION("mmap path") {
-        FileGuard cleanup("./tests/data/tmp_issue_271_crlf_split.csv");
-        {
-            std::ofstream out(cleanup.filename, std::ios::binary);
-            out << make_crlf_split_csv(chunk_size);
-        }
-
-        CSVReader reader(cleanup.filename, format);
-        validate_no_synthetic_row(reader, expected_first_field_len);
+    SECTION("Doubled quote inside a quoted field") {
+        const BoundaryInput input(offset, ",B\r\nC,\"left", "\"\"right\"\r\nE,F");
+        input.check_rows({{input.padding, "B"}, {"C", "left\"right"}, {"E", "F"}});
     }
 }
 

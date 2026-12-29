@@ -34,6 +34,21 @@
 
 /** The all encompassing namespace */
 namespace csv {
+#if CSV_EXCEPTIONS_ENABLED
+    namespace internals {
+        template<class Reserve>
+        inline void reserve_initial_records(size_t hint, size_t max_size, Reserve&& reserve) {
+            if (!hint || hint > max_size) return;
+            try {
+                std::forward<Reserve>(reserve)(hint);
+            } catch (const std::bad_alloc&) {
+                // A short first sample can overestimate the final allocation.
+                // Let normal vector growth report any actual allocation failure.
+            }
+        }
+    }
+#endif
+
     /** @class CSVReader
      *  @brief Main class for parsing CSVs from files and in-memory sources
      *
@@ -93,20 +108,19 @@ namespace csv {
 #endif
 
             row_iterator() = default;
-            row_iterator(CSVReader* reader) : reader_(reader) {}
+            row_iterator(CSVReader* reader) : daddy(reader) {}
             row_iterator(CSVReader* reader, T&& row)
-                : reader_(reader), row_(std::move_if_noexcept(row)) {}
+                : daddy(reader), row_(std::move_if_noexcept(row)) {}
 
+            CSV_CONST_OVERLOAD(
             /** Access the cached row. Advancing the iterator invalidates the reference. */
-            CONSTEXPR_14 reference operator*() { return row_; }
-            CONSTEXPR_14 reference operator*() const { return row_; }
-            CSV_FORCE_INLINE pointer operator->() { return std::addressof(row_); }
-            CSV_FORCE_INLINE pointer operator->() const { return std::addressof(row_); }
+            CONSTEXPR_14 reference operator*(), { return row_; })
+            CSV_CONST_OVERLOAD(CSV_FORCE_INLINE pointer operator->(), { return std::addressof(row_); })
 
             /** Advance to the next row, fetching it from the reader as needed. */
             CSV_FORCE_INLINE row_iterator& operator++() {
-                if (!reader_->read_row(row_))
-                    reader_ = nullptr;
+                if (!daddy->read_row(row_))
+                    daddy = nullptr;
                 return *this;
             }
 
@@ -115,8 +129,8 @@ namespace csv {
              */
             row_iterator operator++(int) {
                 auto previous = *this;
-                if (internals::supports_record_read<T>() && reader_->record_views_) {
-                    auto& retain = reader_->record_views_->retain_previous;
+                if (internals::supports_record_read<T>() && daddy->record_views_) {
+                    auto& retain = daddy->record_views_->retain_previous;
                     struct ResetRetention {
                         bool& retain;
                         ~ResetRetention() { retain = false; }
@@ -130,12 +144,12 @@ namespace csv {
             }
 
             CONSTEXPR bool operator==(const row_iterator& other) const noexcept {
-                return reader_ == other.reader_;
+                return daddy == other.daddy;
             }
 
             CONSTEXPR bool operator!=(const row_iterator& other) const noexcept { return !operator==(other); }
         private:
-            CSVReader* reader_ = nullptr;
+            CSVReader* daddy = nullptr;
             mutable T row_{};
         };
 
@@ -530,25 +544,22 @@ namespace csv {
 #endif
 #endif
 
-        /** Clear `out` and build a batch of records with their static factory. */
+        /** Clear `out` and call the factory in input order for up to `max_rows`
+         *  records. A CSV error returns false and leaves earlier records in `out`.
+         *  If the factory throws, its exception propagates and the row it
+         *  received counts as consumed. Earlier results remain in `out` and
+         *  the next read starts at the following row.
+         */
         template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
         bool try_read_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error) {
-            out.clear();
-            if (!validate_chunk_size(max_rows, error)) return false;
-            if (error_) { error = error_; return false; }
-            std::vector<CSVRow> rows;
-            bool produced = false;
-            while (out.size() < max_rows) {
-                const size_t want = max_rows - out.size();
-                if (!try_read_chunk(rows, want, error)) break;
-                produced = true;
-                for (CSVRow& row : rows) out.push_back(Record::from_csv_row(row));
-            }
-            return produced && !error;
+            return read_ordinary_chunk(out, max_rows, error, [](size_t) {},
+                [&out](CSVRow&& row) { out.push_back(Record::from_csv_row(row)); });
         }
 
 #if CSV_EXCEPTIONS_ENABLED
-        /** Build a batch of factory records. Throws on a CSV error, keeping the accepted prefix. */
+        /** Build a batch in input order. The first CSV or factory error throws,
+         *  keeping the records already constructed in `out`.
+         */
         template<class Record, csv::enable_if_t<internals::uses_record_factory<Record>(), int> = 0>
         bool read_chunk(std::vector<Record>& out, size_t max_rows) {
             if (max_rows == 0) { out.clear(); return false; }
@@ -614,14 +625,8 @@ namespace csv {
                 read_scheduler_.join();
                 const size_t hint = parser->record_capacity_hint(
                     sizeof(Record), !std::is_same<Record, CSVRow>::value);
-                if (hint && hint <= out.max_size()) {
-                    try {
-                        out.reserve(hint);
-                    } catch (const std::bad_alloc&) {
-                        // A short first sample can overestimate the final allocation.
-                        // Let normal vector growth report any actual allocation failure.
-                    }
-                }
+                internals::reserve_initial_records(hint, out.max_size(),
+                    [&out](size_t capacity) { out.reserve(capacity); });
             }
             // A result too large for the vector must fail instead of returning a prefix.
             read_chunk(out, (std::numeric_limits<size_t>::max)());
@@ -1119,8 +1124,10 @@ namespace csv {
 
         template<class Queue, class Parse>
         bool request_rows(Queue& queue, Parse parse) {
-            if (read_scheduler_.wait_if_active([&queue] { return queue.is_waitable(); },
-                [&queue] { queue.wait(); })) return true;
+            if (queue.is_waitable()) {
+                queue.wait();
+                return true;
+            }
             read_scheduler_.join();
             if (queue.has_rows()) return true;
             read_scheduler_.rethrow_exception_if_any();
@@ -1136,6 +1143,28 @@ namespace csv {
                 if (!request_rows(queue, parse)) return false;
             }
             return true;
+        }
+
+        template<class Record, class Prepare, class Append>
+        bool read_ordinary_chunk(std::vector<Record>& out, size_t max_rows, CSVError& error,
+            const Prepare& prepare, const Append& append) {
+            out.clear();
+            if (!validate_chunk_size(max_rows, error)) return false;
+            if (active_plan_ || active_queue_) finish_special_read();
+
+            const auto consume = [this, &append](CSVRow row) {
+                if (accept_ordinary_row(row)) {
+                    // As in a single read, consume this row before calling user
+                    // code. Leave later rows queued until construction succeeds.
+                    ++_n_rows;
+                    append(std::move(row));
+                }
+                return !error_;
+            };
+            drain_reader_chunks(*records, [this] { parser->next_rows(); },
+                out, max_rows, prepare, consume);
+            error = error_;
+            return !error && !out.empty();
         }
 
         template<class Queue, class Parse, class Row, class Prepare, class Consume>
@@ -1180,8 +1209,7 @@ namespace csv {
             this->n_cols = other.n_cols;
             this->_n_rows = other._n_rows;
             this->_chunk_size = other._chunk_size;
-            this->read_scheduler_.set_threading_enabled(records && records->shared());
-            this->read_scheduler_.adopt_exception(other.read_scheduler_.take_exception());
+            this->read_scheduler_ = std::move(other.read_scheduler_);
             other.reset_after_move();
         }
 

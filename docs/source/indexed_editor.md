@@ -45,10 +45,15 @@ the same row observes subsequent cell edits. A string view obtained
 from a cell borrows that cell's backing.
 
 `columns()` and `n_cols()` reflect the widest record discovered so far.
+The reference returned by `columns()` borrows the current labels. Copy
+any names you need to keep across column edits or operations that may
+discover a wider record, including page reads and exact row counts.
 Extra fields have empty labels until renamed. Address duplicate or
 unnamed columns by position. A short record exposes missing fields as
 empty cells through row proxies. `read_rows()` retains the individual
-record widths. Inserting a row requires one value for each currently
+record widths. After a column edit, projected rows keep their original
+byte offsets and report a raw length of zero. Inserted rows report zero
+for both. Inserting a row requires one value for each currently
 visible column. Inserting at the end of the indexed prefix precedes
 undiscovered records. To append to the file, insert at `n_rows()`.
 
@@ -70,6 +75,16 @@ format)`, `try_at()`, `try_field()`, `try_assign()`, `try_n_rows()`,
 each operation. The indexed provider supports positional editing.
 Keyed construction, grouping and column analytics remain available
 on resident frames.
+
+### Upgrading resident DataFrame users
+
+Rebuild compiled consumers together. `DataFrame<Key>` keeps its resident
+storage, but the new defaulted storage parameter changes the C++ type's
+linkage. For a template that accepts only a single-parameter class template,
+pass a one-parameter alias such as
+`template<class Key> using Resident = csv::DataFrame<Key>;`.
+Positional operations are inherited. Code that deduces the class of a
+pointer to one of these members can now see the base class.
 
 ### Save progress
 

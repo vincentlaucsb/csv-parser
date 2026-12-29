@@ -11,6 +11,7 @@ Subsystem deep-dive:
 Operational/testing guidance:
 - [AGENTS.md](AGENTS.md), including [README and tested Doxygen example guidance](AGENTS.md#readme-guidance)
 - [Coverage review before merge](CODECOV_AGENTS.md#before-recommending-merge)
+- [Testing failure paths](tests/AGENTS.md#testing-failure-paths) covers real inputs, callable injection and when to share test helpers.
 - [Test organization](tests/AGENTS.md#test-organization) — feature folders, fixtures and CMake registration
 - [Parser benchmarks](benchmarks/AGENTS.md) — scanner timing, end-to-end reads and reporting
 - include/external/AGENTS.md — upstream-first rule for the vendored header
@@ -25,7 +26,9 @@ Notes:
 - The same scanner feeds compile-time output policies for ordinary `CSVRow` reads and bound typed reads. See [bound read architecture](include/internal/ARCHITECTURE.md#bound-reads) and the [C++11 struct example](README.md#reading-into-typed-fields).
 - See [record mappings](include/internal/ARCHITECTURE.md#record-mappings) for factory precedence, explicit traits and C++26 member discovery shared by binding and serialization.
 - [Typed conversion and benchmark scope](AGENTS.md#typed-conversion-and-benchmark-scope) covers field-local parser selection and verification that the measured workload exercises the change.
-- The [file-backed indexed editor](docs/source/indexed_editor.md) is an opt-in CMake extra for seekable files.
+- The optional [file-backed editor](docs/source/indexed_editor.md) exposes
+  `csv::Document` for DataFrame-style access to seekable files. It builds
+  on the lower-level `csv::IndexedCSV` record index in `csv_indexed`.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
 - Internal architecture content lives under include/internal to stay close to implementation.
 - Detailed file map, parser data flow, and component relationship diagrams are maintained in include/internal/ARCHITECTURE.md.
@@ -45,9 +48,14 @@ Notes:
 - Private member naming should prefer trailing underscores; when editing mixed-style code, normalize the touched region toward that convention.
 - Prefer LF (`\n`) line endings for tracked source, test, CMake, and Markdown files; when touching a file with mixed endings, normalize it to LF unless there is a file-specific reason not to.
 - Keep preprocessor directives flush left; `#define`, `#if`, `#ifdef`, `#else`, and `#endif` should start at column 0, and code inside multi-line macros should be indented as if the macro wrapper were not present.
-- Keep constructor initializer lists in the same order as base/member declarations so GCC/Clang `-Wreorder` remains clean and initialization dependencies stay obvious.
+- Use in-class member defaults and C++11 delegating constructors to share
+  setup. Keep constructor initializers in base and member declaration order
+  so GCC/Clang `-Wreorder` stays clean and initialization dependencies stay clear.
 - Internal folder namespaces should match folder structure when practical; for example `include/internal/parser/` maps to `csv::internals::parser`.
 - Compatibility macros defined in `common.hpp` must only be referenced after including `common.hpp`. See AGENTS.md for details.
+- Follow the [unused function rule](AGENTS.md#rules-for-coding). Check
+  callers across supported configurations before removing internal helpers,
+  especially when compiler or feature macros guard the only call.
 - Ordinary definitions in implementation files use normal compiled-library linkage. The Clang-backed distribution generator owns `inline` insertion for stitched and residual functions; all emitted source declarations must be covered by frontend contexts. Definitions authored directly in headers retain their own explicit/implicit inline and template ODR rules.
 - CI generates the header once per workflow and distributes those bytes to its compiler matrix. CMake's `generate_single_header` target either invokes the generator or copies that workflow's pregenerated artifact; generation needs no Python interpreter.
 - API constraints should be user-friendly: do not over-constrain templates unless needed for correctness, safety, or a measured performance win.

@@ -258,11 +258,13 @@ document comparison.
 
 #### DataFrame vs rapidcsv (Dynamic schema)
 
-With one worker, csv-parser loaded, edited and saved five million rows in
-**2.56 seconds**. With twelve workers the full round trip took **1.95 seconds**.
-rapidcsv took 3.77 seconds to load the document and 10.30 seconds for the round trip.
+Twelve workers cut the median load time for five million rows from
+**0.85 seconds to 0.42 seconds**. Editing, saving and cleanup took longer
+in those runs. The full round trip took 2.77 seconds with one worker and
+2.85 seconds with twelve.
+rapidcsv took 3.62 seconds to load the document and 10.97 seconds for the round trip.
 
-![Load, edit and save five million records. Median round-trip times were 2.56 s and 1.95 s for csv-parser with one and twelve workers, and 10.30 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
+![Load, edit and save five million records. Median round-trip times were 2.77 s and 2.85 s for csv-parser with one and twelve workers, and 10.97 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries changed the same two cells by column name and saved the
 whole document. We checked every saved byte after timing.
@@ -270,7 +272,7 @@ whole document. We checked every saved byte after timing.
 
 #### Load a vector of native records (Fixed schema)
 
-![File to native structs with 12 workers. csv-parser reached 758.2 MB/s and Apache Arrow reached 647.4 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs with 12 workers. csv-parser reached 833.8 MB/s and Apache Arrow reached 600.6 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
@@ -287,7 +289,7 @@ and finds the longest decoded record. csv-parser uses `for_each_row`
 with one ordered callback on the calling thread. The results include
 a separate `CSVRow` control in the [tables](benchmarks/comparisons/analysis/README.md).
 
-![Import profile of five million quoted records. With 12 workers csv-parser reached 1,383.9 MB/s and Apache Arrow reached 824.3 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. With 12 workers csv-parser reached 1,490.2 MB/s and Apache Arrow reached 811.9 MB/s.](docs/assets/import-profile.svg)
 
 [Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
@@ -297,34 +299,34 @@ Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. With 12 workers csv-parser reached 871.7 MB/s and Apache Arrow reached 636.4 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. With 12 workers csv-parser reached 995.8 MB/s and Apache Arrow reached 691.0 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. With 12 workers csv-parser reached 642.2 MB/s and Apache Arrow reached 611.0 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. With 12 workers csv-parser reached 732.3 MB/s and Apache Arrow reached 683.4 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
 #### Aggregate vehicle listing IDs (Selected columns)
 
-![Vehicle ID aggregation. With 12 workers csv-parser reached 4.60 GB/s and Apache Arrow reached 2.67 GB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation. With 12 workers csv-parser reached 4.14 GB/s and Apache Arrow reached 2.69 GB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 With twelve workers csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.315 seconds (4.60 GB/s)** to compute the count, minimum,
+**0.350 seconds (4.14 GB/s)** to compute the count, minimum,
 maximum and sum of listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 #### Load a small CSV into native structs
 
 Glaze loaded the [30-row file](benchmarks/comparisons/small_files/mixed30.csv)
-in 36.94 µs and csv-parser took 40.13 µs. On the 1,177-row file, csv-parser
-took 241.1 µs and Glaze took 301.2 µs.
+in 35.08 µs and csv-parser took 36.56 µs. On the 1,177-row file, csv-parser
+took 226.6 µs and Glaze took 287.6 µs.
 
 Both files have the same ten columns, including integers, floating-point
 values, booleans, UTC timestamps, dates and strings.
 
-![Median time per file for 30 and 1,177 rows. csv-parser took 40.13 and 241.1 µs, Glaze 36.94 and 301.2 µs, and fast-cpp-csv-parser* 410.7 and 715.7 µs.](docs/assets/small-files.svg)
+![Median time per file for 30 and 1,177 rows. csv-parser took 36.56 and 226.6 µs, Glaze 35.08 and 287.6 µs, and fast-cpp-csv-parser* 414.6 and 700.1 µs.](docs/assets/small-files.svg)
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
 larger file to an adjacent `double`. For example, it returned
@@ -537,6 +539,29 @@ Use `-DCSV_DEVELOPER=OFF` for a fresh library-only build with fixtures present.
 `CSV_BUILD_TESTS` and `CSV_BUILD_PROGRAMS` can be set separately. Use a full
 checkout for [benchmark development](benchmarks/README.md).
 
+##### Reviewing unused functions locally
+
+With [Cppcheck](https://cppcheck.sourceforge.io/manual.html) on your PATH
+and CMake 3.20+ with Ninja or Makefiles, use a separate build directory.
+The analysis uses the alternate floating-point backend because Cppcheck
+can skip entire source files when it misses the fast_float adapter include.
+
+```sh
+cmake -S . -B build/check -G Ninja -DCSV_DEVELOPER=OFF -DCSV_ENABLE_CPPCHECK=ON -DCSV_USE_FAST_FLOAT=OFF
+cmake --build build/check --target csv_cppcheck
+```
+
+Only the explicit target runs Cppcheck. It analyzes library source files
+together so a test-only call cannot hide an unused helper. Treat
+`unusedFunction` findings as leads. Public APIs can have downstream callers,
+and Cppcheck may miss templates, header-only paths and compiler macros.
+Check for preprocessing errors even if the command succeeds.
+
+Repeat in a fresh directory with relevant options such as
+`-DCSV_ENABLE_THREADS=OFF` or `-DCSV_ENABLE_EXCEPTIONS=OFF`. Search the
+source for callers and macro guards, including the default fast_float path.
+Keep any function used in a supported production configuration.
+
 ### Bazel Instructions
 
 This library is available on the Bazel Central Registry. To use it:
@@ -649,6 +674,12 @@ explicit-error calls and string-view lifetimes.
 Use `get<T>()` when the field must convert and `try_get(out)` when your code
 handles empty or malformed values. Integer conversions check the target's
 range and reject negative values for unsigned types.
+
+Decimal integers outside the signed 64-bit range are classified as
+`CSV_BIGINT`. Numeric conversions report `CSVConversionError::Overflow`
+even for `long double`. Both `try_get` and `try_parse_decimal` return
+`false` and leave the destination unchanged. Use `get_sv()` to read the
+original digits.
 
 ```cpp
 csv::CSVReader reader("trades.csv");
@@ -855,9 +886,8 @@ Page reads index only as far as requested. `available_rows()` reports
 progress. An exact `n_rows()`, column insertion or save may scan to EOF.
 Sparse saves copy unchanged source ranges. Column changes apply lazily
 to pages and are written as ordinary CSV on save. See the
-[indexed editor guide](docs/source/indexed_editor.md) for proxy lifetimes
-and format restrictions, or [Quail's editor](javascript/README.md#indexed-editing)
-for JavaScript.
+[indexed editor guide](docs/source/indexed_editor.md) for proxy lifetimes,
+format restrictions and error handling.
 
 ### Batch ETL
 
