@@ -508,6 +508,50 @@ TEST_CASE("Explicit conversion errors share the expected error model", "[explici
 #endif
 }
 
+TEST_CASE("CSVField reports overflow for decimals outside the range of double", "[test_csv_field_decimal_range]") {
+    const auto text = GENERATE("1e400", "-1.5e309", "3.2e-350", "-2e-400");
+    CAPTURE(text);
+    const auto check = [&](CSVField field) {
+        CSVConversionError reason = CSVConversionError::None;
+        double number = 9.5;
+        CHECK_FALSE(field.try_get(number, reason));
+        CHECK(reason == CSVConversionError::Overflow);
+        CHECK(number == 9.5);
+
+        long double wide = 9.5L;
+        CHECK_FALSE(field.try_get(wide, reason));
+        CHECK(reason == CSVConversionError::Overflow);
+        CHECK(wide == 9.5L);
+        CHECK_FALSE(field.try_parse_decimal(wide));
+        CHECK(wide == 9.5L);
+        CHECK(field.get_sv() == text);
+
+        bool boolean = true;
+        CHECK_FALSE(field.try_get(boolean, reason));
+        CHECK(reason == CSVConversionError::NotANumber);
+#if CSV_EXCEPTIONS_ENABLED
+        CHECK_THROWS_MATCHES(field.get<double>(), std::runtime_error,
+            Catch::Matchers::Message(csv_conversion_error_message(CSVConversionError::Overflow)));
+#endif
+    };
+
+    SECTION("Fresh field") {
+        check(CSVField(text));
+    }
+    SECTION("Reader fields with eager or lazy classification") {
+        const bool eager = GENERATE(false, true);
+        CAPTURE(eager);
+        CSVFormat format;
+        format.eager_field_classification(eager);
+        csv_test::for_reader_sources(std::string("value\n") + text + '\n', format,
+            [&](CSVReader& reader, CSVError& error) {
+                CSVRow row;
+                REQUIRE(reader.try_read_row(row, error));
+                check(row["value"]);
+            });
+    }
+}
+
 TEST_CASE("CSVField rejects bigint to long double without changing the output", "[test_csv_field_try_get_long_double]") {
     const auto text = GENERATE("9223372036854775808", "-9223372036854775809");
     CAPTURE(text);

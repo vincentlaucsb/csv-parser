@@ -677,6 +677,11 @@ TEST_CASE("Bound scalar conversion failures preserve CSVField errors and committ
         const auto invalid = GENERATE("9223372036854775808", "-9223372036854775809");
         check_bound_conversion_failure("3.25", invalid, 3.25L, CSVConversionError::Overflow);
     }
+    SECTION("Decimal outside the range of double") {
+        const auto invalid = GENERATE("1e400", "3.2e-350");
+        check_bound_conversion_failure("3.25", invalid, 3.25, CSVConversionError::Overflow);
+        check_bound_conversion_failure("3.25", invalid, 3.25L, CSVConversionError::Overflow);
+    }
     SECTION("Malformed number") {
         check_bound_conversion_failure("6", "21junk", 6, CSVConversionError::NotANumber);
     }

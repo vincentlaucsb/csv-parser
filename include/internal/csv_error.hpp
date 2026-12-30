@@ -27,7 +27,8 @@ namespace csv {
         /** The field is not compatible with the requested target type. */
         NotANumber,
 
-        /** The value exceeds the target range or the numeric input is a CSV_BIGINT. */
+        /** The value exceeds the target range, or the numeric input is a CSV_BIGINT
+         *  or a decimal outside the range of double. */
         Overflow,
 
         /** A floating point field was requested as an integral type. */
