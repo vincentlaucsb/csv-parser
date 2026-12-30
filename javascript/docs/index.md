@@ -28,7 +28,8 @@ hide-toc: true
 
 ## From text to records
 
-[Install Quail CSV](quickstart.md) with `npm install quail-csv`.
+[Install Quail CSV](quickstart.md) from [npm](https://www.npmjs.com/package/quail-csv)
+with `npm install quail-csv`.
 
 ```js
 import { createCSV } from 'quail-csv';
@@ -159,6 +160,7 @@ workers
 
 api
 benchmarks
+Quail CSV on npm ↗ <https://www.npmjs.com/package/quail-csv>
 ```
 
 ## Related projects
