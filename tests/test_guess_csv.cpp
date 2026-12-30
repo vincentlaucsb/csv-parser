@@ -121,6 +121,7 @@ TEST_CASE("get_col_names(filename, format)", "[test_get_col_names_filename_forma
 #endif
 
 #include "shared/explicit_error_helpers.hpp"
+#include "shared/reader_sources.hpp"
 
 using namespace csv;
 
@@ -217,5 +218,50 @@ TEST_CASE("Format guessing counts the trailing empty field at EOF", "[guess_form
     SECTION("Stream") {
         std::istringstream stream(sample);
         check_header(CSVReader::try_open(stream, error, format));
+    }
+}
+
+TEST_CASE("Format guessing uses the reader's quoting", "[guess_format]") {
+    using Rows = std::vector<std::vector<std::string>>;
+    CSVError error;
+    CSVFormat format;
+
+    auto check_read = [&](const std::string& content, const Rows& expected) {
+        REQUIRE_FALSE(error);
+        csv_test::for_reader_sources(content, format, [&](CSVReader& reader, CSVError& read_error) {
+            const std::vector<std::string> header = {"id", "text"};
+            CHECK(reader.get_col_names() == header);
+            Rows rows;
+            CSVRow row;
+            while (reader.try_read_row(row, read_error)) {
+                rows.push_back(static_cast<std::vector<std::string>>(row));
+            }
+            REQUIRE_FALSE(read_error);
+            CHECK(rows == expected);
+        });
+    };
+
+    SECTION("Custom quote character and one delimiter") {
+        REQUIRE(format.try_quote('\'', error));
+        check_read("id,text\n1,'red, green, blue'\n2,'one, two, three'\n",
+            {{"1", "red, green, blue"}, {"2", "one, two, three"}});
+    }
+    SECTION("Custom quote character and several delimiters") {
+        REQUIRE(format.try_quote('\'', error));
+        REQUIRE(format.try_delimiter({',', ';'}, error));
+        check_read("id;text\n1;'red; green; blue'\n2;'one; two; three'\n",
+            {{"1", "red; green; blue"}, {"2", "one; two; three"}});
+    }
+    SECTION("Custom quote character and a line before the header") {
+        REQUIRE(format.try_quote('\'', error));
+        check_read("'Red, green, blue'\nid,text\n1,'a, b'\n2,c\n", {{"1", "a, b"}, {"2", "c"}});
+    }
+    SECTION("Quoting turned off") {
+        format.quote(false);
+        REQUIRE(format.try_delimiter({',', '|'}, error));
+        check_read("id|text\n1|\"unclosed\n2|b\n3|c\n", {{"1", "\"unclosed"}, {"2", "b"}, {"3", "c"}});
+    }
+    SECTION("Default quoting") {
+        check_read("id,text\n1,\"red, green, blue\"\n2,'b'\n", {{"1", "red, green, blue"}, {"2", "'b'"}});
     }
 }
