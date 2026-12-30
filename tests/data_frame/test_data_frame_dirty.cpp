@@ -913,3 +913,80 @@ TEST_CASE("DataFrame JSON cache follows the visible schema after edits and moves
     }
     CHECK_FALSE(error);
 }
+
+TEST_CASE("DataFrame column string_view conversion borrows live storage",
+    "[explicit_errors][data_frame][string_view]") {
+    CSVError error;
+    CSVFormat format;
+    format.variable_columns(VariableColumnPolicy::KEEP);
+    auto reader = try_parse("drop,id,name\nx,1,Ada\ny,2,Grace\nz,3,Linus\n", error, format);
+    REQUIRE(reader);
+    auto frame = DataFrame<>::try_create(*reader, error);
+    REQUIRE(frame);
+    REQUIRE_FALSE(error);
+
+    // Remap logical column indices by erasing the leading column.
+    REQUIRE(frame->try_column_view("drop", error).try_erase(error));
+    REQUIRE_FALSE(error);
+
+    const std::string long_edit =
+        "An edited name longer than a small string buffer for row zero";
+    const std::string short_edit = "Bob";
+    REQUIRE(frame->try_at(0, error).try_field("name", error).try_assign(long_edit, error));
+    REQUIRE(frame->try_at(1, error).try_field("name", error).try_assign(short_edit, error));
+    REQUIRE_FALSE(error);
+
+    const auto& const_frame = *frame;
+    const auto col = const_frame.try_column_view("name", error);
+    REQUIRE_FALSE(error);
+
+    const auto checked_views = const_frame.try_column<csv::string_view>("name", error);
+    REQUIRE_FALSE(error);
+    REQUIRE(checked_views.size() == 3);
+    CHECK(checked_views[0] == long_edit);
+    CHECK(checked_views[1] == short_edit);
+    CHECK(checked_views[2] == "Linus");
+
+    for (size_t i = 0; i < checked_views.size(); ++i) {
+        const csv::string_view live = col.try_get_sv(i, error);
+        REQUIRE_FALSE(error);
+        CHECK(checked_views[i].data() == live.data());
+        CHECK(checked_views[i].size() == live.size());
+    }
+
+    const auto col_views = col.try_to_vector<csv::string_view>(error);
+    REQUIRE_FALSE(error);
+    REQUIRE(col_views.size() == 3);
+    CHECK(col_views[0] == long_edit);
+    CHECK(col_views[1] == short_edit);
+    CHECK(col_views[2] == "Linus");
+
+#if CSV_EXCEPTIONS_ENABLED
+    const auto throwing_views = const_frame.column<csv::string_view>("name");
+    REQUIRE(throwing_views.size() == 3);
+    CHECK(throwing_views[0] == long_edit);
+    CHECK(throwing_views[1] == short_edit);
+    CHECK(throwing_views[2] == "Linus");
+    CHECK(throwing_views[0].data() == col.get_sv(0).data());
+    CHECK(throwing_views[1].data() == col.get_sv(1).data());
+    CHECK(throwing_views[2].data() == col.get_sv(2).data());
+#endif
+
+    // Verify checked errors and partial results on a short KEEP row.
+    auto short_reader = try_parse("id,name\n1,Ada\n2\n", error, format);
+    REQUIRE(short_reader);
+    auto short_frame = DataFrame<>::try_create(*short_reader, error);
+    REQUIRE(short_frame);
+    REQUIRE_FALSE(error);
+    REQUIRE(short_frame->try_at(0, error).try_field("name", error).try_assign(long_edit, error));
+    REQUIRE_FALSE(error);
+
+    const auto& const_short = *short_frame;
+    const auto partial = const_short.try_column<csv::string_view>("name", error);
+    CHECK(error.code == CSVErrorCode::IndexOutOfBounds);
+    REQUIRE(partial.size() == 1);
+    CHECK(partial[0] == long_edit);
+    const csv::string_view live_short = const_short.try_column_view("name", error).try_get_sv(0, error);
+    REQUIRE_FALSE(error);
+    CHECK(partial[0].data() == live_short.data());
+}
