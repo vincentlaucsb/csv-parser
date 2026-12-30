@@ -1,6 +1,6 @@
 # Streaming read APIs
 
-The [read API guide](../../../docs/source/reading_apis.md) compares bound
+The [CSV tuning guide](../../../docs/source/csv_tuning.md) compares bound
 variables, a reused struct and packed `CSVRow` on the same five million
 records. The [desktop archive](desktop.zip) includes both benchmark
 programs, the decoder patch, verification logs and raw samples. It contains

@@ -10,6 +10,7 @@ library `csv` module.
 
 For the native C++ API, see the <a href="../index.html">Vince's CSV Parser documentation</a>.
 For browsers and Node.js, see <a href="../javascript/index.html">Quail CSV</a>.
+To browse or edit a local file, <a href="../web-viewer/">open the CSV viewer</a>.
 
 ## Main API
 

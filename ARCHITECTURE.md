@@ -10,6 +10,8 @@ Subsystem deep-dive:
 
 Operational/testing guidance:
 - [AGENTS.md](AGENTS.md), including [README and tested Doxygen example guidance](AGENTS.md#readme-guidance)
+- [Writing guide](WRITING.md) for all project prose, including code comments
+- [Documentation maintenance](docs/AGENTS.md) for README and Doxygen coverage, examples and navigation
 - [Coverage review before merge](CODECOV_AGENTS.md#before-recommending-merge)
 - [Testing failure paths](tests/AGENTS.md#testing-failure-paths) covers real inputs, callable injection and when to share test helpers.
 - [Test organization](tests/AGENTS.md#test-organization) — feature folders, fixtures and CMake registration
@@ -31,6 +33,9 @@ Notes:
   on the lower-level `csv::IndexedCSV` record index in `csv_indexed`. Public
   headers stay in `extras/`. The [implementation](extras/document/) separates
   indexing and edits, page reads, saving, and the Document provider.
+  [Quail CSV's web app](javascript/web-viewer/) uses a separate WebAssembly
+  build of the index in a browser worker. Its [Pages build](javascript/DEVELOPMENT.md#preview-the-documentation)
+  packages the editor, writer and offline cache at `/csv-parser/web-viewer/`.
 - [Read performance priorities](AGENTS.md#read-performance-priorities) cover parallel and single-threaded throughput, hot-path helpers, and how to evaluate branch simplifications.
 - [Fast path eligibility and fair comparisons](AGENTS.md#no-fucking-sandbagging) cover dialect handling, equivalent benchmark workloads and preserving test coverage.
 - Internal architecture content lives under include/internal to stay close to implementation.

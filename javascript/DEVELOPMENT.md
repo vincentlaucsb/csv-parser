@@ -6,25 +6,77 @@ from this directory. The production build uses the canonical headers from
 `../include` and the repository's pinned fast_float implementation. Release
 artifacts include both MIT licenses. Do not check in `dist` or tarballs.
 
+## Test the v1 API
+
+Run `npm test` after `npm run build`. The Node tests use the public imports,
+including real worker threads. Playwright runs Chromium and checks the
+standalone module with Vite and Webpack. To run the same SIMD and scalar
+comparisons across all three browser engines, use
+
+```sh
+npx playwright install chromium firefox webkit --only-shell
+npm run test:runtimes
+```
+
+The [seeded record generator](tests/records.mjs) gives the writer, workers
+and browser tests a common set of inputs. Keep failing seeds in test names.
+If a generated case turns up a bug, add the smallest example you can
+find alongside it. A parallel test needs to check that workers actually
+returned results. A serial retry can hide a broken parallel path.
+
+CI runs the same build on Node.js 22, 24 and 26. `npm run test:package`
+installs the tarball into clean consumers and checks the exports, types,
+worker reads and browser assets. Keep the [compatibility notes](docs/api.md)
+and package README in sync with user-visible changes.
+
 ## Preview the documentation
 
-Build the package first. The documentation ships the same modules and
-WebAssembly binaries as the npm tarball. From the repository root, run
+Build the package first. The playground uses the same modules and
+WebAssembly binaries as the npm tarball. The [web app](web-viewer/)
+also needs an indexed editor build and the Playwright Chromium installation
+used by the package tests. From the repository root, run
 
 ```sh
 python -m pip install -r python/docs/requirements.txt
+(cd javascript && node scripts/viewer.mjs)
 python -m sphinx -W -b html javascript/docs docs/html/javascript
+node javascript/scripts/package-viewer.mjs
 node javascript/tests/docs.mjs
 python javascript/scripts/preview.py
 ```
 
-Open http://127.0.0.1:4873/javascript/ and follow **Open playground**.
-The smoke test uses the same Playwright Chromium installation as the
-package tests. Rebuild the package and rerun Sphinx after engine changes.
-The Pages workflow publishes the site under `/csv-parser/javascript/`.
+Open the [playground](http://127.0.0.1:4873/javascript/playground.html)
+and the [viewer](http://127.0.0.1:4873/web-viewer/). Pages publishes
+the docs under `/csv-parser/javascript/` and the installable app under
+`/csv-parser/web-viewer/`.
 The comparisons page loads the checked-in string and file reports and a local
 copy of svgplot-wasm. See [benchmark instructions](benchmarks/README.md)
 to refresh the report and README charts.
+
+The viewer runs `csv::IndexedCSV` in a dedicated Web Worker. The worker
+reads slices of the local file through WORKERFS and keeps edits in the
+index. [TanStack Virtual](https://tanstack.com/virtual/latest/docs/api/virtualizer)
+chooses which rows and columns [the grid](web-viewer/grid.js) renders.
+The worker reads a little farther ahead so most scrolls can reuse cells
+already in memory.
+
+A five-million-row sheet at 38 pixels per row would be 190 million
+pixels tall. [Each axis](web-viewer/scroll.js) maps the native scroll
+track to a moving window of up to 4,096 measurements. Fixed cell sizes
+let us reuse those measurements when you jump to a distant row.
+
+Save assembles a Blob from unchanged file slices and rewritten rows.
+Rebuild the viewer after changing the C++ editor. The viewer and its
+bundled copy of `@tanstack/virtual-core` stay outside the npm package.
+
+Rerun `package-viewer.mjs` after changing the app or rebuilding either
+WebAssembly module. It assembles `docs/html/web-viewer/`, generates launcher
+icons from the Quail artwork and versions the service worker cache from
+the packaged files. List new runtime assets there so they're available
+offline. Keep user files and edits out of the cache. Close all viewer tabs
+and reopen the app to pick up an updated worker. The Chromium test visits
+the site at its Pages prefix, clears the HTTP cache, disconnects the
+network and checks an edited download.
 
 ## Standalone import
 
@@ -32,9 +84,11 @@ After TypeScript and Emscripten finish, `scripts/single.mjs` bundles the
 same modules into `quail-csv/single`. The package includes the inline
 binary payload once per variant and a worker script. The pool creates
 Blob URLs in browsers or data URLs in Node. Disposal releases the Blob
-URLs. The regular entry point retains separate assets for lazy loading.
-`npm test` runs production Vite and Webpack builds and checks their
-worker replies and network requests alongside the plain browser import.
+URLs. Keep the `browser` condition before `import` in the package exports
+so browser bundles get this file from `quail-csv`. Node loads separate
+assets on demand. `npm test` checks worker replies and network requests
+for production builds of `quail-csv` with Vite and Webpack and for a
+plain browser import.
 
 ## ABI and ownership
 
@@ -84,7 +138,8 @@ loading. A broken asset URL or compilation failure is reported to the caller.
    non-owning field views and a memory sink with auto-flush disabled. For
    custom dialects, a reversible byte permutation maps the two syntax bytes
    to the writer's template arguments and back, leaving CR, LF and UTF-8 intact.
-   All quoting and escaping come from `CSVWriter`.
+   `CSVWriter` quotes and escapes fields. The bridge also protects a
+   literal U+FEFF in the first field from being read as a file BOM.
 6. WASM memory growth detaches old JS views. Reacquire views after calls that
    may allocate. Temporary input is freed in `finally`. The module retains
    batch vector and output capacities for reuse. Strings and Blobs take

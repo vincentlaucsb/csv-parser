@@ -1,53 +1,47 @@
 # How to import and use Quail CSV
 
-After [installing the package](quickstart.md), import `quail-csv/single`
-in a browser app. It includes the parser, both WebAssembly variants and
-the worker in one JavaScript file. Initialize it once and reuse the instance.
+After [installing the package](quickstart.md), use the same import in
+your browser app and in Node.js.
+
+(vite)=
+(webpack)=
+## Vite and Webpack
+
+Put this in an existing JavaScript or TypeScript module. Both bundlers
+include Quail's WebAssembly and worker code automatically. You don't
+need a plugin, a copy step or a change to `index.html`.
 
 ```js
-import { createCSV } from 'quail-csv/single';
+import { createCSV } from 'quail-csv';
 
 const csv = await createCSV();
 const rows = csv.parse('city,count\nTucson,7', { header: true, dynamicTyping: true });
 console.log(rows[0].count); // 7
 ```
 
-## Vite
+### Parallel file reads
 
-Save the example above as `main.js`. Put this `index.html` beside it.
+Pass a `File` or `Blob` directly to the same instance. Calling
+`file.text()` first gives Quail a string, which it parses on the
+calling thread.
 
-```html
-<!doctype html>
-<title>Quail CSV</title>
-<script type="module" src="./main.js"></script>
+```js
+const records = await csv.parse(file, { header: true });
 ```
 
-```sh
-npm install -D vite
-npx vite
-```
+Quail [chooses a worker count](workers.md) based on file size and
+available CPUs. To request four workers, pass `{ header: true, workers: 4 }`.
+Reuse `csv` across files and call `csv.dispose()` when you're done.
 
-Open the local address Vite prints and check the console for `7`.
-Run `npx vite build` for production. No additional plugins or asset
-paths are needed.
+### What goes in the bundle?
 
-## Webpack
+Vite and Webpack both select the same file through the package's
+`browser` export condition. It includes both WebAssembly builds. Quail
+uses SIMD to check several bytes at once when supported and the scalar
+build otherwise. Either build can use workers.
 
-Save the same JavaScript example as `src/index.js`. In a fresh project, set
-`"type": "module"` in `package.json`.
-
-```sh
-npm install -D webpack webpack-cli
-npx webpack --mode production
-```
-
-Load the resulting script from an `index.html` in the project root.
-
-```html
-<!doctype html>
-<title>Quail CSV</title>
-<script defer src="./dist/main.js"></script>
-```
+If your bundler ignores the `browser` condition, import from
+`'quail-csv/single'` to select that file explicitly.
 
 ## No bundler
 
@@ -66,18 +60,18 @@ You can also <a href="_static/single.js" download="single.js">download single.js
 </script>
 ```
 
-Serve either HTML example with `python -m http.server 8000 --bind 127.0.0.1`
+Serve this example with `python -m http.server 8000 --bind 127.0.0.1`
 and open `http://127.0.0.1:8000/`. See the [file picker example](quickstart.md#browser-without-a-bundler)
 to try a local CSV.
 
 ## Node.js and separate browser assets
 
 In Node.js, use `import { createCSV } from 'quail-csv'` and
-`await csv.parseFile('cities.csv')`. The same entry point works in
-browsers when you prefer separate assets and a smaller initial download.
-It loads only the supported parser variant and starts workers as needed.
+`await csv.parseFile('cities.csv')`. Node loads only the WebAssembly
+build it needs and starts workers on demand.
 
-Copy `dist/` to a public directory, keep the files together and import
+For a smaller initial browser download or a site that blocks Blob workers,
+copy `dist/` to a public directory, keep the files together and import
 `createCSV` from the served `index.js`. Serve `.wasm` as `application/wasm`
 and `.js` and `.mjs` as JavaScript. Preserve the license notices.
 

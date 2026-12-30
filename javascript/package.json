@@ -1,6 +1,6 @@
 {
   "name": "quail-csv",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Parse and write CSV in browsers and Node.js with WebAssembly, parallel file imports and TypeScript support",
   "keywords": [
     "csv",
@@ -31,6 +31,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/single.js",
       "import": "./dist/index.js"
     },
     "./single": {
@@ -48,6 +49,7 @@
     "test:types": "tsc -p tests",
     "test:node": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
+    "test:runtimes": "node tests/runtimes.mjs",
     "test:package": "node scripts/pack.mjs",
     "benchmark": "node benchmarks/run.mjs",
     "benchmark:typing": "node benchmarks/typing.mjs",
@@ -56,6 +58,7 @@
     "benchmark:node": "node --expose-gc benchmarks/node.mjs"
   },
   "devDependencies": {
+    "@tanstack/virtual-core": "3.22.3",
     "@types/node": "26.6.12",
     "csv-parse": "7.0.3",
     "esbuild": "0.28.2",

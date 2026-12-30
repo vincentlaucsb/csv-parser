@@ -37,7 +37,7 @@ namespace csv {
      *  underlying memory.
      *
      *  @par Example
-     *  @snippet tests/test_read_csv.cpp Parse Example
+     *  @snippet{trimleft} tests/test_csv_row.cpp Checked string input
      */
     inline std::unique_ptr<CSVReader> try_parse(
         csv::string_view in, CSVError& error, const CSVFormat& format = CSVFormat::guess_csv()
@@ -49,6 +49,10 @@ namespace csv {
 #if CSV_EXCEPTIONS_ENABLED
     // Check both parse results directly. MSVC can reject forced inlining
     // of checked_call for these stream factories with warning C4714.
+    /** Read CSV from a private copy of the input. Throws on failure.
+     *
+     *  @snippet tests/test_read_csv.cpp Parse Example
+     */
     inline CSVReader parse(csv::string_view in, const CSVFormat& format = CSVFormat::guess_csv()) {
         CSVError error;
         auto reader = try_parse(in, error, format);

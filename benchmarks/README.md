@@ -12,6 +12,7 @@ The standalone benchmark build is opt-in. Run commands from the repository root.
 | [Mmap row and field counts](internal/read/README.md) | Count rows and fields and measure peak working set |
 | [Streaming read APIs](internal/reader_api/README.md) | Compare bound locals, a reused struct and CSVRow for numbers, string views and owning strings |
 | [Iterators](internal/iterators/README.md) | Traverse retained fields, read files and streams, and scan clean and edited DataFrame columns |
+| [DataFrame column experiments](internal/data_frame/README.md) | Compare direct field access, column caching and the cost of tracking edits |
 | [Checked writing](internal/write/README.md) | Write individual rows, batches and DataFrames to memory and verify the bytes |
 | [Checksum paths](internal/checksum/README.md) | Compare row reads with ordered and independent column hashing |
 | [Vector collection](internal/native_structs/README.md) | Compare iterators, typed chunks and direct vectors across file sizes and worker counts, with separate CSVRow results |

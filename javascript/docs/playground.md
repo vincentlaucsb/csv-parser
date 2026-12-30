@@ -36,9 +36,9 @@ hide-toc: true
     <label class="check"><input type="checkbox" id="header" checked>Header row</label>
     <label>Dynamic typing
       <select id="typing">
-        <option value="off">Off</option>
-        <option value="native" selected>Native</option>
-        <option value="papaparse">Papa Parse</option>
+        <option value="off">Strings only</option>
+        <option value="native" selected>Quail CSV rules</option>
+        <option value="papaparse">Papa Parse rules</option>
         <option value="custom">Custom</option>
       </select>
     </label>
@@ -98,7 +98,9 @@ hide-toc: true
 <script type="module" src="_static/playground.js"></script>
 ```
 
-Choose **Typing modes** to compare [native and Papa Parse conversion](typing.md).
+Got a bigger file? <a href="../web-viewer/">Open it in the CSV viewer and editor</a>.
+
+Choose **Typing modes** to compare [Quail CSV and Papa Parse rules](typing.md).
 **Header row** uses the first record as object keys. The CSV output
 uses the [writer](io.md), so quoting, number formatting and line endings
 may change.

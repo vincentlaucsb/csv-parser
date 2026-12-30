@@ -1,6 +1,4 @@
-@page internal_deep_dives Internal / Deep Dives
-
-# Internal / Deep Dives
+# Internal / Deep Dives {#internal_deep_dives}
 
 These notes document parser internals and concurrency invariants.
 They are useful when debugging or changing csv-parser itself, but most

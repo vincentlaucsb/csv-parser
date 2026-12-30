@@ -1,9 +1,28 @@
+function check(ok, reason) {
+    if (!ok) throw Error(reason);
+}
+
+// Compare before Playwright serializes the rows. It can drop __proto__
+// keys and turn invalid dates into the Unix epoch.
+export function checkRows(rows, expected, source = 'workers') {
+    const equal = (left, right) => Object.is(left, right) ||
+        (left instanceof Date && right instanceof Date && Object.is(+left, +right));
+    check(rows.length === expected.length, source + ' row count ' + rows.length + '/' + expected.length);
+    for (let i = 0; i < rows.length; ++i) {
+        const actual = rows[i], reference = expected[i];
+        const keys = Object.keys(reference);
+        check(Array.isArray(actual) === Array.isArray(reference) &&
+            Object.keys(actual).length === keys.length, source + ' row shape at ' + i);
+        for (const key of keys)
+            check(Object.hasOwn(actual, key) && equal(actual[key], reference[key]), source + ' field ' + [i, key]);
+    }
+}
+
 // This function runs in the browser, including when testing an installed tarball.
 export async function testWorkers() {
     const { createCSV } = await import('/index.js');
     const NativeWorker = Worker;
     let created = 0, closed = 0, repairs = 0;
-    const check = (ok, reason) => { if (!ok) throw Error(reason); };
     window.Worker = class extends NativeWorker {
         constructor(...args) { super(...args); created++; }
         postMessage(job) {
@@ -14,22 +33,13 @@ export async function testWorkers() {
     };
     const csv = await createCSV();
     const bytes = text => new TextEncoder().encode(text);
-    const equal = (a, b) => Object.is(a, b) ||
-        (a instanceof Date && b instanceof Date && Object.is(+a, +b));
     async function compare(text, options = {}, workers = 2) {
         const expected = csv.parse(bytes(text), options);
         const file = new File([text], 'sample.csv');
         // A hidden serial fallback would otherwise make these comparisons trivial.
         file.arrayBuffer = () => { throw Error('Unexpected full file read'); };
         const rows = await csv.parse(file, { ...options, workers });
-        check(rows.length === expected.length, 'row count ' + rows.length + '/' + expected.length);
-        for (let i = 0; i < rows.length; ++i) {
-            const a = rows[i], b = expected[i];
-            check(Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length,
-                'row shape at ' + i);
-            for (const key of Object.keys(b))
-                check(Object.hasOwn(a, key) && equal(a[key], b[key]), 'field ' + [i, key]);
-        }
+        checkRows(rows, expected);
     }
     // Two equal 65536-byte slices. Place the cut inside each token and
     // repeat at the far end of the 4096-byte lookahead.

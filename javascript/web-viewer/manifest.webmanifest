@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Quail CSV Viewer & Editor",
+  "short_name": "Quail CSV",
+  "description": "Browse large local files, edit cells and save a CSV or TSV copy offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#252b48",
+  "background_color": "#fffdf9",
+  "icons": [
+    { "src": "quail-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "quail-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "quail-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

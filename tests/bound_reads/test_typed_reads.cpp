@@ -87,12 +87,14 @@ namespace {
     };
 
     // [[=csv::Rename]] maps a differently named header; [[=csv::Transient]] omits a member.
+    //! [Annotated trade]
     struct AnnotatedTrade {
         [[=csv::Rename("ticker")]] std::string symbol;
         int quantity;
         double price;
         [[=csv::Transient]] std::string scratch = "untouched";
     };
+    //! [Annotated trade]
 
     struct ExplicitTrade {
         [[=csv::Transient]] int units;
@@ -101,6 +103,7 @@ namespace {
 
     // [[=csv::Reflectable]] exposes non-public members to reflected reads.
     // Renames also work on private members, mapping underscored fields to headers.
+    //! [Private trade]
     class [[=csv::Reflectable]] PrivateTrade {
         [[=csv::Rename("ticker")]] std::string symbol_;
         [[=csv::Rename("quantity")]] int quantity_ = -1;
@@ -110,6 +113,7 @@ namespace {
         int quantity() const { return quantity_; }
         double price() const { return price_; }
     };
+    //! [Private trade]
 
     // Stands in for a third-party type: private fields, no [[=csv::Reflectable]].
     // The caller cannot annotate it, so it is read only with ForcePrivate=true.

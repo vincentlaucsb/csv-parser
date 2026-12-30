@@ -25,6 +25,16 @@ test('initial setup, unchanged version and invalid transitions never query npm',
     await assert.rejects(shouldPublish(old, { ...next, name: 'other' }, offline), /rename/);
 });
 
+test('the first stable release advances latest from 0.1.1', async () => {
+    const stable = { ...old, version: '1.0.0' };
+    const versions = { ...registry.versions, [next.version]: next };
+    const published = { ...registry, versions, 'dist-tags': { latest: next.version } };
+    assert.equal(releaseTag(stable.version), 'latest');
+    assert.equal(await shouldPublish(next, stable, async () => Response.json(published)), true);
+    versions[stable.version] = stable;
+    assert.equal(await shouldPublish(next, stable, async () => Response.json(published)), false);
+});
+
 test('prereleases advance next without replacing latest', async () => {
     const beta = { ...old, version: '0.2.0-beta.2' };
     assert.equal(releaseTag(beta.version), 'next');

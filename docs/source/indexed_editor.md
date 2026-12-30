@@ -1,5 +1,9 @@
 # File-backed CSV editor {#indexed_editor}
 
+[Open a file in Quail CSV](web-viewer/) to try the index in your browser.
+You can jump to any indexed row while the rest of the file loads, edit
+a cell and download a copy. The file stays on your device.
+
 Enable the optional CMake target in a source checkout and link it to your
 application. It uses the normal compiled CSV library and requires C++11 or
 newer. The extras header is distributed separately from the amalgamated

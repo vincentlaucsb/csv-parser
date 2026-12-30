@@ -3,17 +3,26 @@ name: Documentation and Single Header
 on:
   push:
     branches: [ "master" ]
+  pull_request:
+    paths:
+      - '.github/workflows/docs.yml'
+      - 'Doxyfile'
+      - 'docs/**'
+      - 'javascript/**'
+      - 'python/docs/**'
+      - 'include/**'
+      - 'extras/**'
+      - 'third_party/fast_float/**'
+      - 'LICENSE'
   workflow_dispatch:  # Allow manual runs from the Actions tab
 
 # Only one Pages deployment at a time
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.number) || 'pages' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build:
@@ -42,18 +51,26 @@ jobs:
       run: python -m pip install -r python/docs/requirements.txt
 
     - name: Build Python documentation
-      run: python -m sphinx -b html python/docs docs/html/python
+      run: python -m sphinx -W -b html python/docs docs/html/python
 
     - name: Build JavaScript package for the playground
       uses: ./javascript/ci
 
+    - name: Build the indexed editor for the Quail CSV web app
+      working-directory: javascript
+      run: node scripts/viewer.mjs
+
     - name: Build JavaScript documentation
       run: python -m sphinx -W -b html javascript/docs docs/html/javascript
 
-    - name: Test the generated playground in Chromium
+    - name: Package the offline viewer at /csv-parser/web-viewer/
+      run: node javascript/scripts/package-viewer.mjs
+
+    - name: Test the generated site, playground and offline viewer in Chromium
       run: node javascript/tests/docs.mjs
 
     - name: Generate single header
+      if: github.event_name != 'pull_request'
       # Drops csv.hpp into docs/html so it is served at the same Pages URL
       # as the Doxygen docs: https://<owner>.github.io/csv-parser/csv.hpp
       uses: ./.github/actions/optimized-single-header
@@ -61,11 +78,17 @@ jobs:
         output: docs/html/csv.hpp
 
     - name: Upload Pages artifact
+      if: github.event_name != 'pull_request'
       uses: actions/upload-pages-artifact@v3
       with:
         path: docs/html
 
   deploy:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     needs: build
     runs-on: ubuntu-latest
     environment:

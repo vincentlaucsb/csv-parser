@@ -7,20 +7,25 @@ I wanted a CSV library that was fast and reliable without forcing you into eithe
 
 This library tries to be **fast for developers** and **fast for your computer**.
 
+Just want to open a file? [**Try Quail CSV in your browser**](https://vincentlaucsb.github.io/csv-parser/web-viewer/).
+Drop in a CSV or TSV, edit a few cells and save a copy. Your file stays
+on your device. You can install Quail and use it offline, too.
+
 - [Quick Start](#quick-start)
-  - [Choosing a read API](#choosing-a-read-api)
-  - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
+  - [Choosing a read API](#choosing-a-read-api)
   - [Visiting borrowed rows](#visiting-borrowed-rows)
   - [Reading into local variables](#reading-into-local-variables)
   - [Reading into a struct](#reading-into-a-struct)
   - [Collecting records in a vector or deque](#collecting-records-in-a-vector-or-deque)
+  - [Load, edit and save a CSV](#load-edit-and-save-a-csv)
 - [Performance and Memory Requirements](#performance-and-memory-requirements)
   - [DataFrame vs rapidcsv](#dataframe-vs-rapidcsv-dynamic-schema)
   - [Load a vector of native records](#load-a-vector-of-native-records-fixed-schema)
   - [Import profiling](#profile-a-csv-before-import-dynamic-schema)
   - [Frequency analysis](#count-values-in-two-columns-selected-columns)
   - [Aggregate vehicle listing IDs](#aggregate-vehicle-listing-ids-selected-columns)
+  - [Load a small CSV into native structs](#load-a-small-csv-into-native-structs)
 - [Fully RFC 4180-Compliant (and Beyond) Parser](#fully-rfc-4180-compliant-and-beyond-parser)
 - [Bug Reports](#bug-reports)
 - [Documentation](#documentation)
@@ -28,51 +33,22 @@ This library tries to be **fast for developers** and **fast for your computer**.
 - [Related Projects](#related-projects)
 - [Integration](#integration)
 - [Features & Examples](#features--examples)
+- [Acknowledgments](#acknowledgments)
 
 ## Quick Start
 
-### Choosing a read API
+### Streaming large files with iterators
 
-- [Bind local variables](#reading-into-local-variables) to sum a few known columns in a loop.
-- [Read into a struct](#reading-into-a-struct) to pass related values to another function as one record.
-- [Visit borrowed rows](#visiting-borrowed-rows) to inspect decoded fields during a callback.
-- [Read a `CSVRow`](#streaming-large-files-with-iterators) to explore an unfamiliar schema or keep a complete row for later.
+A range-based `for` is all you need. `CSVReader` reads in chunks, so the
+file can be bigger than your RAM.
 
-The [read API guide](https://vincentlaucsb.github.io/csv-parser/reading_apis.html)
-compares bindings, structs and `CSVRow` with numbers, string views and owning strings at 1, 4 and 12 parser workers.
-
-These examples use `trades.csv`.
+Here's `trades.csv`, the file we'll use throughout the Quick Start.
 
 ```csv
 price,symbol,quantity
 189.25,AAPL,10
 422.50,MSFT,5
 ```
-
-### Load, edit and save a CSV
-
-For a file that fits in memory, use a `DataFrame` to edit cells by row
-and column name. Row numbers start at zero. This changes MSFT’s quantity
-from `5` to `8` and writes the header and both rows to a new file.
-
-```cpp
-#include "csv.hpp"
-#include <fstream>
-
-int main() {
-    csv::DataFrame<> trades("trades.csv");
-    trades[1]["quantity"] = "8";
-    csv::CSVWriter<std::ofstream>{"updated.csv"} << trades;
-}
-```
-
-See the [DataFrame guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#dataframe_keys)
-and the [load, edit and save comparison with rapidcsv](benchmarks/comparisons/dataframe_roundtrip/README.md).
-
-### Streaming large files with iterators
-
-`CSVReader` reads the input in chunks. You can process files larger than RAM
-by consuming each row as it arrives.
 
 ```cpp
 #include "csv.hpp"
@@ -81,7 +57,7 @@ by consuming each row as it arrives.
 int main() {
     csv::CSVReader reader("trades.csv");
     for (const auto& row : reader) {
-        std::cout << row["symbol"].get<>() << '\n';
+        std::cout << row["symbol"].get<>() << " x " << row["quantity"].get<int>() << '\n';
     }
 }
 ```
@@ -99,6 +75,18 @@ while using a borrowed field view. **API change** — `CSVRow::raw_str()`
 was removed. Use `raw_length()` for the original byte count and
 `byte_offset()` to locate the record in an unchanged source.
 [Migration and record boundaries](https://vincentlaucsb.github.io/csv-parser/row_iterators.html)
+
+### Choosing a read API
+
+- [Iterate over rows](#streaming-large-files-with-iterators) to explore the file or keep a row for later.
+- [Visit borrowed rows](#visiting-borrowed-rows) to inspect decoded fields in a callback.
+- [Bind local variables](#reading-into-local-variables) to sum a few known columns.
+- [Read into a struct](#reading-into-a-struct) to pass related values to another function.
+- [Collect a vector](#collecting-records-in-a-vector-or-deque) to keep the records in memory.
+- [Edit a DataFrame](#load-edit-and-save-a-csv) or [page through a large file](#file-backed-indexing-and-editing) to change cells and save a copy.
+
+The [CSV tuning guide](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html#reading_apis)
+compares read APIs and shows how to try different worker counts on your own data.
 
 ### Visiting borrowed rows
 
@@ -126,7 +114,7 @@ The next read on the same reader starts after the row you just visited.
 For a full scan, prefer a `void` callback. Returning `bool` or `CSVError`
 limits serial batching and disables parallel window prefetching, even
 when the callback always continues.
-See [callback controls and error handling](https://vincentlaucsb.github.io/csv-parser/reading_apis.html#row_callbacks).
+See [callback controls and error handling](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html#row_callbacks).
 
 ### Reading into local variables
 
@@ -161,8 +149,8 @@ For a fixed layout, pass the destinations in file order. With a
 ### Reading into a struct
 
 With C++26 reflection enabled, the reader matches headers by name to public
-data members declared directly in `Trade`. Each successful `read_row(trade)`
-fills the same object. Here `price` comes first in the file and last in `Trade`.
+data members declared directly in `Trade`. Here `price` comes first in the
+file and last in `Trade`.
 
 ```cpp
 #include "csv.hpp"
@@ -177,8 +165,7 @@ struct Trade {
 
 int main() {
     csv::CSVReader reader("trades.csv");
-    Trade trade{};
-    while (reader.read_row(trade)) {
+    for (const auto& trade : reader.rows<Trade>()) {
         std::cout << trade.symbol << ' ' << trade.quantity << ' '
                   << trade.price << '\n';
     }
@@ -186,10 +173,12 @@ int main() {
 ```
 
 For C++11 and later without reflection,
-[map the columns with `csv::record_traits`](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#typed_record_reads).
+[map the columns with `csv::record_traits`](https://vincentlaucsb.github.io/csv-parser/customizing_reflection.html#typed_record_reads).
 If a header differs from the member name, see
-[header-name overrides](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names).
-For checked reads, including builds without exceptions, use
+[header-name overrides](https://vincentlaucsb.github.io/csv-parser/customizing_reflection.html#binding_header_names).
+
+Already have a `Trade trade{}`? Use `while (reader.read_row(trade))` to
+refill it. For checked reads, including builds without exceptions, use
 `reader.try_read_row(trade, error)`.
 
 ### Collecting records in a vector or deque
@@ -235,6 +224,26 @@ std::vector<Trade> trades;
 reader.read_chunk(trades, trades.max_size());
 ```
 
+### Load, edit and save a CSV
+
+For a file that fits in memory, use a `DataFrame` to edit cells by row
+and column name. Row numbers start at zero. This changes MSFT’s quantity
+from `5` to `8` and writes the header and both rows to a new file.
+
+```cpp
+#include "csv.hpp"
+#include <fstream>
+
+int main() {
+    csv::DataFrame<> trades("trades.csv");
+    trades[1]["quantity"] = "8";
+    csv::CSVWriter<std::ofstream>{"updated.csv"} << trades;
+}
+```
+
+See the [DataFrame guide](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#dataframe_keys)
+and the [load, edit and save comparison with rapidcsv](benchmarks/comparisons/dataframe_roundtrip/README.md).
+
 ## Performance and Memory Requirements
 This library combines SIMD-accelerated parsing, memory-mapped I/O, careful memory layout, minimal allocation, and parallel parsing to process large CSV files quickly, even when they exceed available RAM.
 
@@ -258,16 +267,16 @@ document comparison.
 
 #### DataFrame vs rapidcsv (Dynamic schema)
 
-Twelve workers cut the median load time for five million rows from
-**0.74 seconds to 0.36 seconds**. The full round trip took 2.19 seconds
-with one worker and 1.80 seconds with twelve. rapidcsv took 3.24 seconds
-to load the document and 8.99 seconds for the round trip.
+What if you only need to fix two typos in a five-million-row file?
 
 ![Load, edit and save five million records. Median round-trip times were 2.19 s and 1.80 s for csv-parser with one and twelve workers, and 8.99 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
 
-Both libraries changed the same two cells by column name and saved the
-whole document. We checked every saved byte after timing.
+Both libraries loaded the full document, changed the same two cells by
+column name and saved it. We checked every saved byte after timing.
 [DataFrame and rapidcsv results](benchmarks/comparisons/dataframe_roundtrip/README.md)
+
+If you only need a few rows in memory, try the
+[indexed editor](#file-backed-indexing-and-editing).
 
 #### Load a vector of native records (Fixed schema)
 
@@ -312,18 +321,17 @@ numeric conversion, including rust-csv through FFI.
 
 ![Vehicle ID aggregation. With 12 workers csv-parser reached 4.67 GB/s and Apache Arrow reached 2.99 GB/s.](docs/assets/vehicle-id-aggregation.svg)
 
-With twelve workers csv-parser scanned a 1.45 GB Craigslist CSV in
-**0.310 seconds (4.67 GB/s)** to compute the count, minimum,
-maximum and sum of listing IDs. [Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
+We only need one column from this 1.45 GB Craigslist export. Each reader
+counts the listing IDs and computes their minimum, maximum and sum.
+[Vehicle ID measurements](benchmarks/comparisons/vehicle_ids/README.md)
 
 #### Load a small CSV into native structs
 
-Glaze loaded the [30-row file](benchmarks/comparisons/small_files/mixed30.csv)
-in 31.23 µs and csv-parser took 32.4 µs. On the 1,177-row file, csv-parser
-took 213 µs and Glaze took 275 µs.
+csv-parser is fast on small files, too.
 
-Both files have the same ten columns, including integers, floating-point
-values, booleans, UTC timestamps, dates and strings.
+The [30-row file](benchmarks/comparisons/small_files/mixed30.csv) and its
+1,177-row sibling have the same ten columns, including integers,
+floating-point values, booleans, UTC timestamps, dates and strings.
 
 ![Median time per file for 30 and 1,177 rows. csv-parser took 32.4 and 213 µs, Glaze 31.23 and 275 µs, and fast-cpp-csv-parser* 401.3 and 684.1 µs.](docs/assets/small-files.svg)
 
@@ -574,11 +582,23 @@ This library is available on the Bazel Central Registry. To use it:
 
 ### JavaScript Bindings
 
-[`quail-csv` on npm](https://www.npmjs.com/package/quail-csv) brings the C++
+[Quail CSV](https://www.npmjs.com/package/quail-csv) brings the C++
 parser and writer to browsers and Node.js as precompiled WebAssembly.
-Try the [playground](https://vincentlaucsb.github.io/csv-parser/javascript/playground.html)
+Run `npm install quail-csv` and use the same import in Node.js, Vite and Webpack.
+
+```js
+import { createCSV } from 'quail-csv';
+
+const csv = await createCSV();
+const rows = csv.parse('city,count\nTucson,7', { header: true, dynamicTyping: true });
+console.log(rows[0].count); // 7
+```
+
+Vite and Webpack bundle the WebAssembly and worker code for you.
+Try the [playground](https://vincentlaucsb.github.io/csv-parser/javascript/playground.html),
+[open the CSV viewer and editor](https://vincentlaucsb.github.io/csv-parser/web-viewer/)
 or see the [JavaScript documentation](https://vincentlaucsb.github.io/csv-parser/javascript/)
-for installation, the single-file browser import and worker support.
+for examples and the [v1 API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html).
 
 ### Python Bindings
 Experimental Python bindings live under [`python/`](python/). See
@@ -656,7 +676,7 @@ first three physical columns of the Quick Start file, or use
 stream readers use the same header and delimiter inference as ordinary reads. Named bindings resolve once
 against the reader's inferred or explicitly supplied column names.
 If a vendor calls its symbol column `ticker`, bind `csv::column("ticker", trade.symbol)`.
-See [header-name overrides](https://vincentlaucsb.github.io/csv-parser/high_performance_etl.html#binding_header_names)
+See [header-name overrides](https://vincentlaucsb.github.io/csv-parser/customizing_reflection.html#binding_header_names)
 for the C++26 reflected equivalent. Positional bindings skip the inferred header
 just as ordinary reads do.
 For headerless input, use `CSVFormat::no_header()` to read the first record
@@ -665,8 +685,31 @@ named bindings.
 
 Each read stages the selected values before updating the destinations in
 binding argument order. A CSV conversion or width error preserves every
-destination. See the [ETL guide](docs/source/high_performance_etl.md) for
-explicit-error calls and string-view lifetimes.
+destination. See [bound column reads](https://vincentlaucsb.github.io/csv-parser/csv_tuning.html#bound_column_reads)
+for explicit-error calls and string-view lifetimes.
+
+#### Reading 128-bit IDs with Boost.Int128
+
+An ID like `18446744073709551617` is one past 2⁶⁴. Round it through a
+`double` and you lose the last bit. In C++14 and up, put the
+[Boost.Int128 conversion](https://vincentlaucsb.github.io/csv-parser/scalar_conversions.html#boost_int128)
+in a shared header, then use it on a field.
+
+```cpp
+const csv::CSVField field("18446744073709551617");
+boost::int128::int128 id = 0;
+csv::CSVConversionError error;
+if (!field.try_get(id, error)) {
+    std::cerr << csv::csv_conversion_error_message(error) << '\n';
+    return 1;
+}
+```
+
+The [complete example](tests/boost_int128.cpp) specializes the two-argument
+`CSVField::try_get` for your application. It also works with
+`row["id"].get<boost::int128::int128>()` when exceptions are enabled.
+Only your application needs Boost. This customization applies to field
+access. `bind_columns()` uses its own conversions.
 
 ### Numeric, Boolean, and Timestamp Conversions
 
@@ -888,6 +931,10 @@ to pages and are written as ordinary CSV on save. See the
 [indexed editor guide](docs/source/indexed_editor.md) for proxy lifetimes,
 format restrictions and error handling.
 
+[Quail CSV](https://vincentlaucsb.github.io/csv-parser/web-viewer/) runs
+this index in a browser worker. Give it your biggest CSV and jump to the
+last row.
+
 ### Batch ETL
 
 Use `read_chunk()` to process a large file in bounded batches or
@@ -951,8 +998,15 @@ so a row containing a single empty field stays distinct from a row with no field
 
 Thank you to everyone who has helped make csv-parser better!
 
+- [@vincentlaucsb](https://github.com/vincentlaucsb) wrote the original parser, added direct field conversion for typed reads and built the indexed editor. [#400](https://github.com/vincentlaucsb/csv-parser/pull/400) [#373](https://github.com/vincentlaucsb/csv-parser/pull/373) [0b878e1c](https://github.com/vincentlaucsb/csv-parser/commit/0b878e1cee2b71a1dd84beebd1d1eec296673c92)
+- [@priyanshukumawat33374-oss](https://github.com/priyanshukumawat33374-oss) added a checked record header writer and caught positional mappings before they could leave a partial header. [#394](https://github.com/vincentlaucsb/csv-parser/pull/394)
+- [@mislam09](https://github.com/mislam09) fixed type inference for columns that mix integers, decimals and empty fields. [#391](https://github.com/vincentlaucsb/csv-parser/pull/391)
+- [@algabis](https://github.com/algabis) added a fallback for failed `snprintf` calls when writing numbers. [#386](https://github.com/vincentlaucsb/csv-parser/pull/386) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/207419ee8f72fa69195f482ebbbc46941d55b287)
+- [@slcode](https://github.com/slcode) fixed an MSVC build failure when `CSVWriter` met a class template named `Index`. [#390](https://github.com/vincentlaucsb/csv-parser/pull/390)
+- [@Zeyphers](https://github.com/Zeyphers) fixed incorrect fractional digits at high decimal precision in `CSVWriter`. [#383](https://github.com/vincentlaucsb/csv-parser/pull/383) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/c394a7dde1ac676b475a50e65cc67092d7fa0cb4)
+- [@senarais](https://github.com/senarais) kept buffered rows from disappearing during writer move assignment. [#382](https://github.com/vincentlaucsb/csv-parser/pull/382)
+- [@snoopyzak](https://github.com/snoopyzak) documented which delimiters and quote characters can break numeric fields. [#384](https://github.com/vincentlaucsb/csv-parser/pull/384)
 - [@imeerkhurram](https://github.com/imeerkhurram) fixed how `CSVWriter` writes large floating-point values, infinity and NaN. [#375](https://github.com/vincentlaucsb/csv-parser/pull/375)
-- [@vincentlaucsb](https://github.com/vincentlaucsb) wrote the original parser and added direct field conversion for typed reads. [#373](https://github.com/vincentlaucsb/csv-parser/pull/373) [0b878e1c](https://github.com/vincentlaucsb/csv-parser/commit/0b878e1cee2b71a1dd84beebd1d1eec296673c92)
 - [@mikomikotaishi](https://github.com/mikomikotaishi) added C++20 module support and reflection annotations for renaming or skipping fields. [#367](https://github.com/vincentlaucsb/csv-parser/pull/367) [#362](https://github.com/vincentlaucsb/csv-parser/pull/362)
 - [@g4lb](https://github.com/g4lb) accelerated short-field copies with a single fixed-size copy. [#368](https://github.com/vincentlaucsb/csv-parser/pull/368)
 - [@emincan2000](https://github.com/emincan2000) preserved a lone empty field when writing a record. [#350](https://github.com/vincentlaucsb/csv-parser/pull/350)

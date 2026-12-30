@@ -58,6 +58,7 @@ pandas = [
 [project.urls]
 Homepage = "https://github.com/vincentlaucsb/csv-parser"
 Documentation = "https://vincentlaucsb.github.io/csv-parser/python/"
+"CSV viewer and editor" = "https://vincentlaucsb.github.io/csv-parser/web-viewer/"
 Source = "https://github.com/vincentlaucsb/csv-parser"
 Issues = "https://github.com/vincentlaucsb/csv-parser/issues"
 

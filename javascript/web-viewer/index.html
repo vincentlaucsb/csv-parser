@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#252b48">
+  <meta name="description" content="Open a large CSV or TSV, jump to a row, edit cells and save a copy. Your files stay on your device.">
+  <title>Quail CSV · Viewer &amp; editor</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="quail-192.png">
+  <link rel="apple-touch-icon" href="quail-192.png">
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="install.js"></script>
+  <script type="module" src="viewer.js"></script>
+</head>
+<body>
+  <header>
+    <div class="logo">
+      <img src="quail-192.png" width="44" height="44" alt="">
+      <div>Quail CSV<small>Small bird. Big files.</small></div>
+    </div>
+    <div class="sheet-info">
+      <div class="title">
+        <strong id="filename">No file open</strong>
+        <span id="unsaved" hidden>Unsaved</span>
+      </div>
+      <span id="file-info"></span>
+    </div>
+    <button id="install">
+      <svg viewBox="0 0 24 24"><path d="M11 4H3v14h18v-6M8 21h8M17 2v9m-4-4 4 4 4-4"/></svg>
+      Install
+    </button>
+    <button id="help" aria-label="Help and shortcuts" title="Help and shortcuts">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2Q12 12.3 12 14m0 3v.1"/></svg>
+    </button>
+  </header>
+
+  <main id="csv-viewer">
+    <div class="toolbar">
+      <input id="local-file" type="file" accept=".csv,.tsv,.txt,.psv,text/csv,text/tab-separated-values" hidden>
+      <button id="load-file" class="primary" title="Load a local file">
+        <svg viewBox="0 0 24 24"><path d="M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8z"/></svg>
+        Load file
+      </button>
+      <span class="drop-hint">or drop your biggest CSV here</span>
+      <button id="new" title="New blank sheet">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        New
+      </button>
+      <details id="file-settings">
+        <summary title="File settings" aria-label="File settings">
+          <svg viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
+          <span>File settings</span>
+        </summary>
+        <form id="dialect">
+          <label>Delimiter
+            <select id="separator">
+              <option value="auto">Auto-detect</option>
+              <option value=",">Comma</option>
+              <option value="tab">Tab</option>
+              <option value=";">Semicolon</option>
+              <option value="|">Pipe</option>
+            </select>
+          </label>
+          <label>Header
+            <select id="heading">
+              <option value="auto">Auto-detect</option>
+              <option value="none">No header</option>
+              <option value="row">Choose row</option>
+            </select>
+          </label>
+          <label hidden>Header row
+            <input id="header-number" type="number" min="1" max="2147483647" value="1" required disabled>
+          </label>
+          <button id="reload" class="primary" disabled>Reload file</button>
+        </form>
+      </details>
+      <div class="history">
+        <button id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24"><path d="m9 4-6 6 6 6M3 10h11q7 0 7 9"/></svg>
+        </button>
+        <button id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>
+          <svg viewBox="0 0 24 24"><path d="m15 4 6 6-6 6m6-6H10q-7 0-7 9"/></svg>
+        </button>
+      </div>
+      <button id="close-file" title="Close sheet" aria-label="Close sheet" disabled>
+        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        <span>Close</span>
+      </button>
+      <button id="save-file" disabled>
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        <span>Save<span class="copy-label"> a copy</span></span>
+      </button>
+    </div>
+
+    <div id="value-bar">
+      <output id="address" aria-label="Selected cell">—</output>
+      <button id="edit" aria-label="Edit selected cell" title="Edit selected cell (Enter)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4"/></svg>
+        <span id="value"></span>
+      </button>
+      <span class="hint">Double-click a cell or press Enter to edit</span>
+      <form id="jump" hidden>
+        <label for="row-number">Go to row</label>
+        <input id="row-number" type="number" min="1" placeholder="Row" title="Go to row (Ctrl+G)" required>
+        <button>Go</button>
+      </form>
+    </div>
+    <progress id="index-progress" aria-label="File indexed" hidden></progress>
+    <div id="viewport" role="region" aria-label="CSV data" tabindex="-1"></div>
+    <div id="empty" hidden>
+      <img src="quail-192.png" width="104" height="104" alt="">
+      <h1>Give Quail your biggest CSV.</h1>
+      <p>Drop it here or start with a blank sheet.</p>
+      <button id="sample">Open sample</button>
+    </div>
+  </main>
+  <footer>
+    <div id="viewer-status" role="status"></div>
+    <button id="confirm-saved" hidden>Mark as saved</button>
+    <span id="range"></span>
+    <span id="offline">Local only</span>
+    <a href="../javascript/viewer.html" target="_blank" rel="noopener">Viewer guide ↗</a>
+  </footer>
+  <div id="drop" hidden>Drop your file to open it</div>
+
+  <dialog id="edit-cell" aria-labelledby="cell-title">
+    <form id="edit-value">
+      <label for="cell-value" id="cell-title"></label>
+      <textarea id="cell-value" rows="4" spellcheck="false"></textarea>
+      <small>Shift + Enter for a new line</small>
+      <div class="actions">
+        <button type="button" id="cancel-edit">Cancel</button>
+        <button class="primary">Apply change</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="new-sheet" aria-labelledby="new-title">
+    <form id="create">
+      <h2 id="new-title">New CSV</h2>
+      <label>File name<input id="new-name" value="untitled.csv" maxlength="160" required></label>
+      <div class="dimensions">
+        <label>Rows<input id="new-rows" type="number" value="100" min="1" max="10000" required></label>
+        <label>Columns<input id="new-columns" type="number" value="8" min="1" max="256" required></label>
+      </div>
+      <p>Every row is editable. Put column names in the first row if you want a header.</p>
+      <div class="actions">
+        <button type="button" id="cancel-new">Cancel</button>
+        <button class="primary">Create sheet</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="shortcuts" aria-labelledby="help-title">
+    <h2 id="help-title">Working with a sheet</h2>
+    <p>Drop a UTF-8 file under 4 GiB anywhere in Quail. Your browser needs room for the row index and edits. Keep each record under 10 MB.</p>
+    <dl>
+      <dt>Move between cells</dt><dd>Arrow keys</dd>
+      <dt>Move a screen at a time</dt><dd>Page Up / Down</dd>
+      <dt>Go to row</dt><dd>Ctrl G</dd>
+      <dt>First / last cell</dt><dd>Ctrl Home / End</dd>
+      <dt>Edit a cell</dt><dd>Enter or double-click</dd>
+      <dt>Cancel an edit</dt><dd>Esc</dd>
+      <dt>Copy or paste a cell</dt><dd>Ctrl C / V</dd>
+      <dt>Undo / redo</dt><dd>Ctrl Z / Ctrl Shift Z</dd>
+      <dt>Save a copy</dt><dd>Ctrl S</dd>
+    </dl>
+    <p>On a Mac use ⌘ in place of Ctrl. Quail treats cells as text, including formulas and leading zeros.</p>
+    <p>Save before leaving. Only the app is cached. Your file and edits stay on your device and disappear from the app when you close it.</p>
+    <form method="dialog" class="actions">
+      <a href="../javascript/" target="_blank" rel="noopener">Quail CSV docs ↗</a>
+      <button class="primary">Done</button>
+    </form>
+  </dialog>
+  <dialog id="install-help" aria-labelledby="install-title">
+    <h2 id="install-title">Take Quail offline</h2>
+    <p>Look for <b>Install app</b> or <b>Add to Home Screen</b> in your browser menu. On iPhone and iPad, open the Share menu first.</p>
+    <p>Once you see <b>Offline ready</b>, you can reopen Quail here without a connection, even if your browser doesn’t offer installation.</p>
+    <form method="dialog" class="actions"><button class="primary">Done</button></form>
+  </dialog>
+  <noscript>Enable JavaScript to open a CSV in your browser.</noscript>
+</body>
+</html>

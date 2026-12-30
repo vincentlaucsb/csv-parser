@@ -4,15 +4,17 @@
 <a href="_static/strings.json" download>String data</a> ·
 <a href="_static/typing.json" download>File data</a>
 
-Median time to parse 500,000 rows and construct JavaScript arrays.
-**Lower is faster.** Both libraries parse in-memory strings on the
-calling thread. The file charts show Quail running serially (1) and
-with four workers (4). Papa Parse runs on the calling thread.
+Each chart shows the median time to parse 500,000 rows into JavaScript
+arrays. **Lower is faster.**
 
-**Native** uses `dynamicTyping: true`. **Compat** uses
-`dynamicTyping: 'papaparse'`. Compare both with **Papa on** for typed
-values. Compare **Quail off** with **Papa off** for string output.
-See [how the rules differ](typing.md).
+- **Strings only** (`dynamicTyping: false`) keeps `007` as the string `"007"`.
+- **Type inference** (`dynamicTyping: true`) lets each parser apply its
+  own rules to each field. Both turn `007` into the number `7`.
+- **Quail CSV with Papa Parse rules** (`dynamicTyping: 'papaparse'`) uses
+  Quail's parser and Papa Parse's [conversion rules](typing.md).
+
+Both libraries parse in-memory strings on the calling thread. For files,
+Quail CSV also runs with four warmed workers.
 
 ## Node.js
 
@@ -25,7 +27,8 @@ file I/O and includes Quail's UTF-8 encoding for WebAssembly.
 <div id="node-memory" class="comparison" data-runtime="node" data-memory></div>
 ```
 
-### Files with dynamic typing
+(files-with-dynamic-typing)=
+### Files with type inference
 
 Quail calls `parseFile(path)`. Papa Parse reads the same file with
 `readFile(path, 'utf8')` and calls `Papa.parse(text)`. Both timings include
@@ -35,7 +38,8 @@ the file read.
 <div id="node-typed" class="comparison" data-runtime="node" data-typed></div>
 ```
 
-### Files with typing off
+(files-with-typing-off)=
+### Files with string output
 
 ```{raw} html
 <div id="node-strings" class="comparison" data-runtime="node"></div>
@@ -52,7 +56,7 @@ Papa Parse then parse the same string synchronously.
 <div id="browser-memory" class="comparison" data-runtime="browser" data-memory></div>
 ```
 
-### Files with dynamic typing
+### Files with type inference
 
 Both parsers receive the same local `File`. The timings include file reads,
 worker transfers, decoding and row construction.
@@ -61,7 +65,7 @@ worker transfers, decoding and row construction.
 <div id="browser-typed" class="comparison" data-runtime="browser" data-typed></div>
 ```
 
-### Files with typing off
+### Files with string output
 
 ```{raw} html
 <div id="browser-strings" class="comparison" data-runtime="browser"></div>
@@ -89,7 +93,7 @@ Charts use [svgplot-wasm](https://www.npmjs.com/package/svgplot-wasm).
 
 ## Earlier file comparisons
 
-These separate runs use automatic worker selection with typing off.
+These separate runs use automatic worker selection and return every field as a string.
 
 ### Earlier Node.js results
 

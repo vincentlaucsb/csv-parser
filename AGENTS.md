@@ -2,6 +2,10 @@
 
 Architectural overview for AI assistants working with this codebase.
 
+Before writing or revising **any** prose, read the
+[AI writing guide](WRITING.md). This includes code comments, error
+messages, examples, benchmark notes, release notes and PR descriptions.
+
 > **Maintenance rule:** `AGENTS.md` is the canonical AI-agent guidance. When this file changes, update `ARCHITECTURE.md` in the same directory if the architecture index or durable engineering guidance needs to reflect the change.
 
 ## Pull request worktrees
@@ -12,6 +16,9 @@ build directories. Reuse the current checkout when it already contains
 the work and protect unrelated local changes.
 
 ## README guidance
+
+Follow [docs/AGENTS.md](docs/AGENTS.md) for changes to the README,
+Doxygen, examples or public APIs. Check both front pages together.
 
 Keep common workflows and correctness pitfalls beside the examples in the README. Link to the specific Doxygen guide for tuning, advanced options, and extended examples.
 For Doxygen examples, prefer `\snippet` regions from unit tests that exercise

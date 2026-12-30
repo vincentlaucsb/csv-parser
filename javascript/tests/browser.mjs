@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { testWorkers } from './workers.mjs';
 import { inChromium } from './chromium.mjs';
+import { checkRuntime, forceScalarWorker, testFiles } from './runtimes.mjs';
 
-await inChromium(async page => {
+await inChromium(async (page, version) => {
+    await checkRuntime(page, version);
     for (const scalar of [false, true]) {
         await page.reload();
         const request = page.waitForResponse(response => response.url().endsWith('.wasm'));
@@ -27,7 +28,8 @@ await inChromium(async page => {
         console.log(scalar ? 'Scalar fallback passed' : 'SIMD passed');
     }
     await page.reload();
-    console.log('Worker comparisons passed', await page.evaluate(testWorkers));
+    const summary = await page.evaluate(async () => (await import('/workers.mjs')).testWorkers());
+    console.log('Worker comparisons passed', summary);
 
     // Exercise a real failed worker WASM fetch, then reuse the same instance
     // with the SIMD feature probe disabled only inside workers.
@@ -43,12 +45,9 @@ await inChromium(async page => {
     assert.deepEqual(await read(), [6000, ['x😀"z', 42]]);
     assert.ok(blocked);
     await page.unroute('**/simd.wasm');
-    await page.route('**/worker.js', async route => {
-        const response = await route.fetch();
-        await route.fulfill({ response, body: 'WebAssembly.validate = () => false;\n' + await response.text() });
-    });
+    await page.route('**/worker.js', forceScalarWorker);
     const scalarRequest = page.waitForResponse(response => response.url().endsWith('/scalar.wasm'));
     assert.deepEqual(await read(), [6000, ['x😀"z', 42]]);
     assert.ok((await scalarRequest).ok());
     console.log('Worker asset failure and scalar worker passed');
-}, process.argv[2]);
+}, process.argv[2], testFiles);

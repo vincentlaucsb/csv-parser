@@ -74,10 +74,22 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 ```
 
 The writer uses minimal quoting, LF between rows and no final newline.
-It quotes a single empty field. Dates become ISO strings and bigints
-become decimal digits. Both `null` and
-`undefined` become empty fields. The Blob uses UTF-8 without a BOM and
-the MIME type `text/csv;charset=utf-8`.
+It quotes a single empty field, and it protects a literal U+FEFF at
+the start of the first field by quoting that field too.
+
+```js
+csv.unparse([]);     // ''    — no rows
+csv.unparse([['']]); // '""'  — one empty cell
+csv.unparse([[]]);   // TypeError — a row needs at least one field
+```
+
+Well-formed Unicode strings round-trip with typing off and the same
+delimiter and quote character. UTF-8 encoding replaces unpaired UTF-16
+surrogates with U+FFFD, including in header names.
+
+Dates become ISO strings and bigints become decimal digits.
+Both `null` and `undefined` become empty fields.
+The Blob uses UTF-8 without a BOM and the MIME type `text/csv;charset=utf-8`.
 
 ## Save through a browser file handle
 

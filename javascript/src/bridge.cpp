@@ -341,17 +341,24 @@ extern "C" {
         std::vector<string_view> row;
         csv::CSVWriter<Buffer> writer(output);
         writer.set_auto_flush(false);
-        size_t start = 0;
+        size_t start = 0, field = 0;
         for (size_t i = 0; i < count; ++i) {
             row.clear();
             for (size_t j = 0; j < widths[i]; ++j) {
-                size_t end = *ends++;
+                const size_t end = ends[field++];
                 row.emplace_back(data + start, end - start);
                 start = end;
             }
             writer << row;
         }
         writer.flush();
+        // A literal U+FEFF at byte zero would look like a file BOM. If the
+        // writer left this field unquoted, its original byte length still
+        // gives us the closing quote position in the output.
+        if (!base && output.bytes.compare(0, 3, "\xef\xbb\xbf") == 0) {
+            output.bytes.insert(ends[0], 1, '"');
+            output.bytes.insert(0, 1, '"');
+        }
         translate(output.bytes.data() + base, output.bytes.size() - base, delimiter, quote, true);
     }
 

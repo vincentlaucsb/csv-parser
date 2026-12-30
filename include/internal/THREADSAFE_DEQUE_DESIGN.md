@@ -1,6 +1,4 @@
-@page threadsafe_deque_design ThreadSafeDeque Synchronization Protocol
-
-# ThreadSafeDeque Synchronization Protocol
+# ThreadSafeDeque Synchronization Protocol {#threadsafe_deque_design}
 
 ## Overview
 
@@ -80,7 +78,7 @@ parser EOF; the queue peek does not require an atomic source-exhaustion flag.
 
 ### 1. **Early Guard Check in `wait()`**
 
-**Location:** [thread_safe_deque.hpp](thread_safe_deque.hpp)
+**Location:** [thread_safe_deque.hpp][thread_safe_deque.hpp]
 
 ```cpp
 void wait() {
@@ -206,7 +204,7 @@ The atomic store has memory ordering but does **not** prevent the lost-wakeup wi
 
 ## Batching Predicate: The `notify_size` Parameter
 
-**Location:** [thread_safe_deque.hpp](thread_safe_deque.hpp)
+**Location:** [thread_safe_deque.hpp][thread_safe_deque.hpp]
 
 ```cpp
 ThreadSafeDeque(size_t notify_size = 100) : _notify_size(notify_size) {}
@@ -286,27 +284,31 @@ t=5:   Consumer: pop_front() → returns row1
 
 | Component | Where | What |
 |-----------|-------|------|
-| **Consumer** | [csv_reader.cpp](csv_reader.cpp) | `read_row()` flow on main thread |
-| **Consumer** | [csv_reader.hpp](csv_reader.hpp) | Shared request_rows wait protocol |
-| **Producer** | [csv_reader.hpp](csv_reader.hpp) | `publish_rows()` worker lifecycle |
-| **Producer** | [csv_reader.hpp](csv_reader.hpp) | notify_all() at cycle start |
-| **Producer** | [csv_reader.cpp](csv_reader.cpp) | parser->next() push cycle |
-| **Producer** | [csv_reader.hpp](csv_reader.hpp) | kill_all() terminal signal |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | push_back() and append_rows() publication |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | drain_front() and detach_front_batch() consumption |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | pop_front() consumer path |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | try_copy_front() synchronized lookahead |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | wait() condition protocol |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | notify_all() wake-up state |
-| **Queue** | [thread_safe_deque.hpp](thread_safe_deque.hpp) | kill_all() terminal publication |
+| **Consumer** | [csv_reader.cpp][csv_reader.cpp] | `read_row()` flow on main thread |
+| **Consumer** | [csv_reader.hpp][csv_reader.hpp] | Shared request_rows wait protocol |
+| **Producer** | [csv_reader.hpp][csv_reader.hpp] | `publish_rows()` worker lifecycle |
+| **Producer** | [csv_reader.hpp][csv_reader.hpp] | notify_all() at cycle start |
+| **Producer** | [csv_reader.cpp][csv_reader.cpp] | parser->next() push cycle |
+| **Producer** | [csv_reader.hpp][csv_reader.hpp] | kill_all() terminal signal |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | push_back() and append_rows() publication |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | drain_front() and detach_front_batch() consumption |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | pop_front() consumer path |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | try_copy_front() synchronized lookahead |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | wait() condition protocol |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | notify_all() wake-up state |
+| **Queue** | [thread_safe_deque.hpp][thread_safe_deque.hpp] | kill_all() terminal publication |
 
 ---
 
 ## Testing Coverage
 
-See [test_threadsafe_deque_race.cpp](../../tests/test_threadsafe_deque_race.cpp) for regression tests that specifically target:
+See [test_threadsafe_deque_race.cpp](https://github.com/vincentlaucsb/csv-parser/blob/master/tests/test_threadsafe_deque_race.cpp) for regression tests that specifically target:
 - Small CSV files (< 100 rows) that hit the terminal notification case
 - Repeated iterations to increase race window probability
 - Timeouts to prevent CI hangs on deadlock regression
 
-The test helper [timeout_helper.hpp](../../tests/shared/timeout_helper.hpp) wraps stress tests with explicit 10-second timeouts.
+The test helper [timeout_helper.hpp](https://github.com/vincentlaucsb/csv-parser/blob/master/tests/shared/timeout_helper.hpp) wraps stress tests with explicit 10-second timeouts.
+
+[thread_safe_deque.hpp]: https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/thread_safe_deque.hpp
+[csv_reader.hpp]: https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/csv_reader.hpp
+[csv_reader.cpp]: https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/csv_reader.cpp
