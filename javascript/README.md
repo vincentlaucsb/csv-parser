@@ -75,10 +75,12 @@ materialized in memory.
 
 ## Dynamic typing
 
-Leave `dynamicTyping` off for strings. Use `true` for native csv-parser
-rules or `'papaparse'` for Papa Parse 5.7.2 conversions. An object starts
-with native defaults. Use `number: true` for default numeric conversion
-or customize how identifiers and large integers are handled.
+By default, Quail CSV returns every field as a string. Use
+`dynamicTyping: true` for Quail CSV type inference or
+`dynamicTyping: 'papaparse'` for Papa Parse 5.7.2 rules.
+An options object starts with Quail CSV's defaults. Use `number: true`
+for default numeric conversion or customize how identifiers and large
+integers are handled.
 
 ```js
 csv.parse('02108,12,9007199254740993', {
@@ -101,12 +103,12 @@ Starting a worker pool for a small file can take longer than parsing it.
 Have a batch of files to import? Reuse the same instance so you pay
 that cost once.
 
-**Node.js file imports with dynamic typing** · Median milliseconds for
-500,000 rows on a Core i5-12400. Lower is faster. Quail runs serially (1)
-or with four warmed workers (4). Papa Parse runs on the calling thread.
-Both include file reads.
+**Node.js file imports with type inference** · Median milliseconds for
+500,000 rows on a Core i5-12400, including file reads. Lower is faster.
+The four-worker runs reuse a warm pool. With `dynamicTyping: 'papaparse'`,
+Quail CSV applies Papa Parse's rules to each field.
 
-![Node.js file import times for native, compatible and Papa Parse modes](https://raw.githubusercontent.com/vincentlaucsb/csv-parser/master/javascript/benchmarks/typing-node.svg)
+![Node.js file imports with Quail CSV type inference, Quail CSV with Papa Parse rules and Papa Parse](https://raw.githubusercontent.com/vincentlaucsb/csv-parser/master/javascript/benchmarks/typing-node.svg)
 
 [Compare in-memory strings and files in Node.js and Chromium](https://vincentlaucsb.github.io/csv-parser/javascript/benchmarks.html).
 

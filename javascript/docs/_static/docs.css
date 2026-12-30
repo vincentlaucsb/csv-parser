@@ -304,8 +304,10 @@ article div.highlight pre { padding: 1rem 1.2rem; line-height: 1.6; }
 }
 #environment { color: var(--muted); }
 @media (max-width: 38rem) {
-    .comparison table { font-size: .78rem; }
-    .comparison th, .comparison td { padding-inline: .18rem; }
+    .comparison table { font-size: .82rem; }
+    .comparison tr { display: grid; grid-template-columns: 1fr 1fr 1.4fr .8fr; }
+    .comparison th, .comparison td { padding-inline: .18rem; text-align: center; }
+    .comparison th:first-child { grid-column: 1 / -1; padding-bottom: .15rem; border: 0; }
     #quail-csv { position: relative; }
     #quail-csv > h1 { font-size: clamp(2rem, 9.5vw, 3rem); margin-top: 2.5rem; }
     .js-intro .tagline { font-size: clamp(1.1rem, 5.2vw, 1.5rem); margin-bottom: 1.6rem; }

@@ -1,8 +1,8 @@
 # Dynamic typing
 
-By default every field is a string. Set `dynamicTyping: true` to use the
-native csv-parser rules, or `dynamicTyping: 'papaparse'` to use Papa Parse
-5.7.2 cell conversions. Each cell is independent. Header keys stay strings.
+By default every field is a string. Set `dynamicTyping: true` for Quail CSV
+type inference, or `dynamicTyping: 'papaparse'` to use Papa Parse 5.7.2
+rules. Quail infers each cell's type independently. Header keys stay strings.
 
 ```js
 const text = 'code,paid,total\n0007,True,12.50\n0008,false,';
@@ -12,7 +12,7 @@ csv.parse(text, { header: true, dynamicTyping: true });
 
 ## Compare modes
 
-| Field text | Native (`true`) | `'papaparse'` |
+| Field text | Quail CSV rules (`true`) | Papa Parse rules (`'papaparse'`) |
 | --- | --- | --- |
 | Empty field or `""` | `null` | `null` |
 | Spaces only | `null` | Original string |
@@ -24,7 +24,7 @@ csv.parse(text, { header: true, dynamicTyping: true });
 | `2026-01-15` | `Date` at UTC midnight | Original string |
 | `2026-01-15T14:30:00Z` | `Date` | `Date` |
 
-Native dates use the parser's unsigned Unix millisecond range. Dates
+Quail CSV dates use the parser's unsigned Unix millisecond range. Dates
 before 1970 and invalid calendar dates stay strings. Papa Parse accepts
 numbers strictly between −2⁵³ and 2⁵³ and uses JavaScript date construction
 for matching timestamps. This can normalize invalid dates or produce an
@@ -32,7 +32,7 @@ invalid `Date`. The compatibility setting affects only field conversion.
 
 ## Keep identifiers intact
 
-An options object starts with the native defaults. Override only what you
+An options object starts with Quail CSV's defaults. Override only what you
 need. These settings preserve a padded code, convert a count to a number
 and keep an exact integer beyond JavaScript's safe range.
 

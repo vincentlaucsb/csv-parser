@@ -38,22 +38,27 @@ async function showFileRace(panel) {
 
 function populate(panel, report) {
     const runtime = panel.dataset.runtime;
+    const quailText = 'Quail CSV · strings only';
+    const papaText = 'Papa Parse · strings only';
+    const quailTyped = 'Quail CSV type inference';
+    const quailPapa = 'Quail CSV with Papa Parse rules';
+    const papaTyped = 'Papa Parse type inference';
     const series = panel.hasAttribute('data-memory') ? [
-        ['off', 'Quail off', '#f3b36e'],
-        ['papaText', 'Papa off', '#a3aed0'],
-        ['native', 'Native', '#cf581d'],
-        ['papaparse', 'Compat', '#14796f'],
-        ['papaTyped', 'Papa on', '#55658f'],
+        ['off', quailText, '#f3b36e'],
+        ['papaText', papaText, '#a3aed0'],
+        ['native', quailTyped, '#cf581d'],
+        ['papaparse', quailPapa, '#14796f'],
+        ['papaTyped', papaTyped, '#55658f'],
     ] : panel.hasAttribute('data-typed') ? [
-        ['native1', 'Native 1', '#f3b36e'],
-        ['native4', 'Native 4', '#cf581d'],
-        ['papaparse1', 'Compat 1', '#73c7b9'],
-        ['papaparse4', 'Compat 4', '#14796f'],
-        ['papaTyped', 'Papa Parse', '#7986ab'],
+        ['native1', quailTyped + ' · 1 thread', '#f3b36e'],
+        ['native4', quailTyped + ' · 4 workers', '#cf581d'],
+        ['papaparse1', quailPapa + ' · 1 thread', '#73c7b9'],
+        ['papaparse4', quailPapa + ' · 4 workers', '#14796f'],
+        ['papaTyped', papaTyped + ' · 1 thread', '#7986ab'],
     ] : [
-        ['off1', 'Quail 1', '#f3b36e'],
-        ['off4', 'Quail 4', '#cf581d'],
-        ['papaText', 'Papa Parse', '#7986ab'],
+        ['off1', quailText + ' · 1 thread', '#f3b36e'],
+        ['off4', quailText + ' · 4 workers', '#cf581d'],
+        ['papaText', papaText + ' · 1 thread', '#7986ab'],
     ];
     const data = report.results.map(file => ({
         label: labels[file.name],
@@ -84,6 +89,24 @@ function populate(panel, report) {
     plot.setAttribute('aria-hidden', 'true');
     panel.append(plot, table);
     return { data, plot };
+}
+
+function alignLegend(svg) {
+    // svgplot wraps the legend but reserves the width of one long line.
+    // Use the plot width and align the keys in columns across those lines.
+    const width = svg.querySelector('svg').width.baseVal.value;
+    const box = svg.viewBox.baseVal;
+    box.width = width - 2 * box.x;
+    for (const selector of ['.legend-marker', '.legend-label']) {
+        const items = [...svg.querySelectorAll(selector)];
+        const rows = [...new Set(items.map(item => item.getAttribute('y')))];
+        const columns = Math.ceil(items.length / rows.length);
+        const left = Number(items[0].getAttribute('x'));
+        items.forEach((item, index) => {
+            item.setAttribute('x', (left + index % columns * width / columns).toFixed(1));
+            item.setAttribute('y', rows[Math.floor(index / columns)]);
+        });
+    }
 }
 
 async function showGallery() {
@@ -118,6 +141,7 @@ async function showGallery() {
                     yLabel: 'Time (ms)', legend: compact.matches ? false : { position: 'bottom' },
                 });
                 if (revision !== current) return;
+                if (!compact.matches) alignLegend(svg);
                 plot.replaceChildren(svg);
             }
         } catch (error) {

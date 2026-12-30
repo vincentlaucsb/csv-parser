@@ -69,6 +69,27 @@ function median(times) {
     return ((samples[2] + samples[3]) / 2).toFixed(1);
 }
 
+async function checkSeries(panel, results, runtime, series) {
+    const svg = panel.locator('div > svg');
+    await svg.waitFor();
+    const labels = Object.values(series);
+    assert.equal(await svg.locator('.bar').count(), labels.length * results.length);
+    assert.deepEqual(await svg.locator('.legend-label').allTextContents(), labels);
+    assert.deepEqual(await panel.locator('tbody th').allTextContents(), labels);
+    const medians = Object.keys(series).flatMap(key =>
+        results.map(dataset => median(dataset[runtime][key])));
+    assert.deepEqual(await panel.locator('tbody td').allTextContents(), medians);
+    assert.ok(await svg.evaluate(chart => {
+        const frame = chart.getBoundingClientRect();
+        const plot = chart.querySelector('svg').getBoundingClientRect();
+        const keys = [...chart.querySelectorAll('.legend-label')].map(key => key.getBoundingClientRect());
+        return plot.width > frame.width * .9 && keys.every((key, i) =>
+            key.right <= frame.right && key.bottom <= frame.bottom &&
+            keys.slice(i + 1).every(next => next.top >= key.bottom || next.left >= key.right));
+    }), 'Long labels should fit without shrinking the plot or overlapping');
+    return svg;
+}
+
 await inChromium(async page => {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -103,24 +124,26 @@ await inChromium(async page => {
     await page.goto(new URL('benchmarks.html', home).href);
     const memory = JSON.parse(readFileSync(new URL('../benchmarks/strings.json', import.meta.url)));
     for (const runtime of ['node', 'browser']) {
-        const stringsInMemory = page.locator('#' + runtime + '-memory');
-        const memorySvg = stringsInMemory.locator('div > svg');
-        await memorySvg.waitFor();
-        assert.equal(await memorySvg.locator('.bar').count(), 20);
-        assert.deepEqual(await stringsInMemory.locator('tbody th').allTextContents(),
-            ['Quail off', 'Papa off', 'Native', 'Compat', 'Papa on']);
-        const medians = ['off', 'papaText', 'native', 'papaparse', 'papaTyped'].flatMap(key =>
-            memory.results.map(dataset => median(dataset[runtime][key])));
-        assert.deepEqual(await stringsInMemory.locator('tbody td').allTextContents(), medians);
-        const panel = page.locator('#' + runtime + '-typed');
-        const svg = panel.locator('div > svg');
-        await svg.waitFor();
-        assert.equal(await svg.locator('.bar').count(), 20);
-        assert.deepEqual(await panel.locator('tbody th').allTextContents(),
-            ['Native 1', 'Native 4', 'Compat 1', 'Compat 4', 'Papa Parse']);
-        const strings = page.locator('#' + runtime + '-strings');
-        await strings.locator('div > svg').waitFor();
-        assert.equal(await strings.locator('.bar').count(), 12);
+        const panel = kind => page.locator('#' + runtime + '-' + kind);
+        const memorySvg = await checkSeries(panel('memory'), memory.results, runtime, {
+            off: 'Quail CSV · strings only',
+            papaText: 'Papa Parse · strings only',
+            native: 'Quail CSV type inference',
+            papaparse: 'Quail CSV with Papa Parse rules',
+            papaTyped: 'Papa Parse type inference',
+        });
+        const svg = await checkSeries(panel('typed'), report.results, runtime, {
+            native1: 'Quail CSV type inference · 1 thread',
+            native4: 'Quail CSV type inference · 4 workers',
+            papaparse1: 'Quail CSV with Papa Parse rules · 1 thread',
+            papaparse4: 'Quail CSV with Papa Parse rules · 4 workers',
+            papaTyped: 'Papa Parse type inference · 1 thread',
+        });
+        await checkSeries(panel('strings'), report.results, runtime, {
+            off1: 'Quail CSV · strings only · 1 thread',
+            off4: 'Quail CSV · strings only · 4 workers',
+            papaText: 'Papa Parse · strings only · 1 thread',
+        });
         if (process.argv.includes('--write-charts')) {
             for (const [name, chart] of [['typing', svg], ['strings', memorySvg]]) {
                 const target = new URL('../benchmarks/' + name + '-' + runtime + '.svg', import.meta.url);
@@ -135,6 +158,9 @@ await inChromium(async page => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.locator('#browser-strings .legend-label').first().waitFor({ state: 'detached' });
     assert.equal(await page.locator('.comparison .bar').count(), 104);
+    assert.ok(await page.locator('.comparison').evaluateAll(panels =>
+        panels.every(panel => panel.scrollWidth <= panel.clientWidth)),
+        'Every label and all four timing columns should fit on a phone');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.goto(home);
     await race.waitFor();

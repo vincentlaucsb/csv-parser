@@ -12,9 +12,10 @@ with the same JavaScript string. Quail's UTF-8 encoding and construction
 of JavaScript rows are included. The timer excludes I/O, worker startup
 and result verification.
 
-Compare **Quail off** with **Papa off** for string output. **Native** and
-**Compat** are Quail's native and Papa-compatible typing modes. Compare
-both with **Papa on**. Times are median milliseconds. Lower is faster.
+The first two bars keep every field as a string. The other three use
+type inference. Quail CSV can use its own rules or follow Papa Parse's
+rules with `dynamicTyping: 'papaparse'`. Times are median milliseconds.
+Lower is faster.
 
 #### Node.js
 
@@ -26,13 +27,10 @@ both with **Papa on**. Times are median milliseconds. Lower is faster.
 
 ### File imports
 
-These [raw measurements](typing.json) compare native csv-parser rules
-(`true`), compatible conversion (`'papaparse'`) and Papa Parse 5.7.2
-(`true`). The [benchmark page](https://vincentlaucsb.github.io/csv-parser/javascript/benchmarks.html)
-also shows typing off. The charts here show median milliseconds with
-Quail running serially (1) or with four warm workers (4) and Papa Parse
-running on the calling thread.
-Lower is faster.
+These [file measurements](typing.json) include type inference. Quail CSV
+runs on the calling thread or with four warm workers. Papa Parse runs
+on the calling thread. For files read as strings only, see the
+[benchmark gallery](https://vincentlaucsb.github.io/csv-parser/javascript/benchmarks.html).
 
 #### Node.js
 

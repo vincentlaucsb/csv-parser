@@ -1,5 +1,5 @@
-<svg aria-label="Bar chart" role="img" viewBox="-8.0 -8.0 663.9 286.4" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" fill="#111827">
-	<rect x="-8.0" y="-8.0" width="663.9" height="286.4" fill="#fff"/>
+<svg aria-label="Bar chart" role="img" viewBox="-8 -8 663.9 322.4" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" fill="#111827">
+	<rect x="-8" y="-8" width="663.9" height="322.4" fill="#fff"/>
 
 	<g>
 		<svg height="241.6" viewBox="4.7 46.8 647.9 241.6" width="647.9" x="0" y="0">
@@ -48,14 +48,14 @@
 			<text class="bar-label" font-size="11" text-anchor="middle" x="579.5" y="284.0">Text</text>
 		</svg>
 		<rect class="legend-marker svgplot-color-0" height="8.4" stroke="none" width="12.0" x="0.0" y="256.4" fill="rgb(243, 179, 110)"/>
-		<text class="legend-label" font-size="12" text-anchor="start" x="22.0" y="265.6">Native 1</text>
-		<rect class="legend-marker svgplot-color-1" height="8.4" stroke="none" width="12.0" x="95.7" y="256.4" fill="rgb(207, 88, 29)"/>
-		<text class="legend-label" font-size="12" text-anchor="start" x="117.7" y="265.6">Native 4</text>
-		<rect class="legend-marker svgplot-color-2" height="8.4" stroke="none" width="12.0" x="191.4" y="256.4" fill="rgb(115, 199, 185)"/>
-		<text class="legend-label" font-size="12" text-anchor="start" x="213.4" y="265.6">Compat 1</text>
-		<rect class="legend-marker svgplot-color-3" height="8.4" stroke="none" width="12.0" x="287.0" y="256.4" fill="rgb(20, 121, 111)"/>
-		<text class="legend-label" font-size="12" text-anchor="start" x="309.0" y="265.6">Compat 4</text>
-		<rect class="legend-marker svgplot-color-4" height="8.4" stroke="none" width="12.0" x="382.7" y="256.4" fill="rgb(121, 134, 171)"/>
-		<text class="legend-label" font-size="12" text-anchor="start" x="404.7" y="265.6">Papa Parse</text>
+		<text class="legend-label" font-size="12" text-anchor="start" x="22.0" y="265.6">Quail CSV type inference · 1 thread</text>
+		<rect class="legend-marker svgplot-color-1" height="8.4" stroke="none" width="12.0" x="324.0" y="256.4" fill="rgb(207, 88, 29)"/>
+		<text class="legend-label" font-size="12" text-anchor="start" x="346.0" y="265.6">Quail CSV type inference · 4 workers</text>
+		<rect class="legend-marker svgplot-color-2" height="8.4" stroke="none" width="12.0" x="0.0" y="274.4" fill="rgb(115, 199, 185)"/>
+		<text class="legend-label" font-size="12" text-anchor="start" x="22.0" y="283.6">Quail CSV with Papa Parse rules · 1 thread</text>
+		<rect class="legend-marker svgplot-color-3" height="8.4" stroke="none" width="12.0" x="324.0" y="274.4" fill="rgb(20, 121, 111)"/>
+		<text class="legend-label" font-size="12" text-anchor="start" x="346.0" y="283.6">Quail CSV with Papa Parse rules · 4 workers</text>
+		<rect class="legend-marker svgplot-color-4" height="8.4" stroke="none" width="12.0" x="0.0" y="292.4" fill="rgb(121, 134, 171)"/>
+		<text class="legend-label" font-size="12" text-anchor="start" x="22.0" y="301.6">Papa Parse type inference · 1 thread</text>
 	</g>
 </svg>
