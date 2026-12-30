@@ -170,12 +170,13 @@ namespace csv {
 #if defined(CSV_HAS_CXX20) && CSV_EXCEPTIONS_ENABLED
         /** Convert this DataFrameColumn into a std::ranges::input_range of strings.
          *
+         *  The parent frame must outlive the range. Structural edits invalidate it.
          *  @note Requires C++20 or later.
          */
         auto to_sv_range() const {
             return std::views::iota(size_t{0}, this->size())
-                | std::views::transform([this](size_t row_index) {
-                    return std::string(this->make_cell(row_index).get_sv());
+                | std::views::transform([proxy = *this](size_t row_index) {
+                    return std::string(proxy.make_cell(row_index).get_sv());
                 });
         }
 #endif

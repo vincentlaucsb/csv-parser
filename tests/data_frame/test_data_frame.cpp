@@ -1292,3 +1292,34 @@ TEST_CASE("Const DataFrame cells use logically const field reads", "[data_frame]
     REQUIRE(cell.get<int>() == 17);
 #endif
 }
+
+#if defined(CSV_HAS_CXX20) && CSV_EXCEPTIONS_ENABLED
+TEST_CASE("DataFrame ranges retain their row proxy when an iterator advances", "[data_frame][ranges]") {
+    auto input = make_people_stream();
+    CSVReader reader(input);
+    DataFrame<> frame(reader);
+    auto it = frame.begin();
+    auto values = it->to_sv_range();
+    ++it;
+    (void)*it;
+    std::vector<std::string> result;
+    for (const auto& value : values) result.push_back(value);
+    REQUIRE((result == std::vector<std::string>{"1", "Alice", "10"}));
+
+    auto row = frame.at(0).to_sv_range();
+    auto column_proxy = frame.column_view("name");
+    auto column = column_proxy.to_sv_range();
+    column_proxy = frame.column_view("value");
+    auto temporary_column = frame.column_view("name").to_sv_range();
+    frame.at(0)["name"] = "Alicia";
+    result.clear();
+    for (const auto& value : row) result.push_back(value);
+    REQUIRE((result == std::vector<std::string>{"1", "Alicia", "10"}));
+    result.clear();
+    for (const auto& value : column) result.push_back(value);
+    REQUIRE((result == std::vector<std::string>{"Alicia", "Bob", "Carol"}));
+    result.clear();
+    for (const auto& value : temporary_column) result.push_back(value);
+    REQUIRE((result == std::vector<std::string>{"Alicia", "Bob", "Carol"}));
+}
+#endif
