@@ -22,13 +22,14 @@ Your file stays on your device.
 npm install quail-csv
 ```
 
-Both ES module imports share the [v1 API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html).
-We test on Node.js 22, 24 and 26 and in Chromium, Firefox and WebKit.
+Use the same import in Node.js, Vite and Webpack. Browser builds include
+the WebAssembly and worker code automatically. You can leave `index.html`
+alone, even for parallel reads.
 
-In browser apps, import `createCSV` from
-`'quail-csv/single'` for a self-contained module with embedded workers and
-WASM. Without a bundler, copy and serve just `dist/single.js`. See the
-[Vite, Webpack and plain HTML examples](https://vincentlaucsb.github.io/csv-parser/javascript/integration.html).
+We test the [v1 API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html)
+on Node.js 22, 24 and 26 and in Chromium, Firefox and WebKit.
+[Without a bundler](https://vincentlaucsb.github.io/csv-parser/javascript/integration.html#no-bundler),
+serve just `dist/single.js`.
 
 ## Quick start
 

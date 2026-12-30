@@ -14,7 +14,12 @@ internal files can change. Use the package imports in your code.
 
 ### Upgrading from 0.1
 
-Both imports work as before. Check for two changes when writing CSV.
+If you use Vite or Webpack, you can now import `createCSV` from
+`'quail-csv'` in your browser app. Both bundlers include the WebAssembly
+and worker code. Existing `'quail-csv/single'` imports still work.
+See [browser integration](integration.md) for other ways to load Quail.
+
+Check for two changes when writing CSV.
 
 - A row needs at least one field. `csv.unparse([[]])` throws a `TypeError`.
   Use `[['']]` for one blank cell and `[]` for no rows.

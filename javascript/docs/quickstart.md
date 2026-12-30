@@ -11,8 +11,26 @@ npm install quail-csv
 
 The package includes the compiled parser and TypeScript declarations.
 We test the [v1 API](api.md) on Node.js 22, 24 and 26
-and in Chromium, Firefox and WebKit. See [browser integration](integration.md)
-if you're using Vite or Webpack.
+and in Chromium, Firefox and WebKit.
+
+## Browser with Vite or Webpack
+
+Add this to your app and pass a `File` from your file picker or drop handler
+to `readCSV`. Your bundler includes the worker code and WebAssembly.
+
+```js
+import { createCSV } from 'quail-csv';
+
+const csv = await createCSV();
+
+export function readCSV(file) {
+  return csv.parse(file, { header: true });
+}
+```
+
+Use `await readCSV(file)` to get the records. Quail can start
+[workers](workers.md) automatically for files of 16 MB or more.
+See [browser integration](integration.md) to set the worker count yourself.
 
 ## Build a local preview
 

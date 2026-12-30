@@ -127,7 +127,7 @@ function parse() {
         dynamicTyping: typingOptions(),
     };
     byId('snippet').textContent = [
-        "import { createCSV } from 'quail-csv/single';",
+        "import { createCSV } from 'quail-csv';",
         'const csv = await createCSV();',
         'const rows = csv.parse(input, ' + JSON.stringify(settings, null, 2) + ');',
     ].join('\n');

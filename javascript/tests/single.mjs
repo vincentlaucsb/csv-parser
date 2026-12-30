@@ -15,9 +15,11 @@ writeFileSync(root + '/input.csv', input);
 assert.deepEqual((await csv.parseFile(root + '/input.csv', options)).at(-1), ['007', 9007199254740993n, true]);
 csv.dispose();
 
-// Exercise the public subpath through each bundler's production build.
+// An existing app only needs the package import, even for parallel reads.
 const entry = root + '/main.js';
-writeFileSync(entry, `import { createCSV } from 'quail-csv/single';
+writeFileSync(entry, `import { createCSV } from 'quail-csv';
+    import { createCSV as standalone } from 'quail-csv/single';
+    if (createCSV !== standalone) throw Error('Expected both browser imports to share one module');
     const csv = await createCSV();
     window.count = csv.parse('city,count\\nTucson,7', {header: true, dynamicTyping: true})[0].count;
     window.createCSV = createCSV;`);

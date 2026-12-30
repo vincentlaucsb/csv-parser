@@ -171,7 +171,7 @@ await inChromium(async page => {
     assert.ok((await wasm).url().includes(prefix + '_static/'));
     const output = page.locator('#output');
     await output.getByText('Ojai, CA').waitFor();
-    assert.match(await page.locator('#snippet').textContent(), /from 'quail-csv\/single'/);
+    assert.match(await page.locator('#snippet').textContent(), /from 'quail-csv'/);
     assert.equal(await output.locator('tbody tr').count(), 4);
     await page.selectOption('#example', 'cities');
     await output.getByText('Paris, TX').waitFor();

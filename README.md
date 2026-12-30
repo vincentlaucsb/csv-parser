@@ -584,11 +584,21 @@ This library is available on the Bazel Central Registry. To use it:
 
 [Quail CSV](https://www.npmjs.com/package/quail-csv) brings the C++
 parser and writer to browsers and Node.js as precompiled WebAssembly.
-Both `quail-csv` and `quail-csv/single` share the [v1 API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html).
+Run `npm install quail-csv` and use the same import in Node.js, Vite and Webpack.
+
+```js
+import { createCSV } from 'quail-csv';
+
+const csv = await createCSV();
+const rows = csv.parse('city,count\nTucson,7', { header: true, dynamicTyping: true });
+console.log(rows[0].count); // 7
+```
+
+Vite and Webpack bundle the WebAssembly and worker code for you.
 Try the [playground](https://vincentlaucsb.github.io/csv-parser/javascript/playground.html),
 [open the CSV viewer and editor](https://vincentlaucsb.github.io/csv-parser/web-viewer/)
 or see the [JavaScript documentation](https://vincentlaucsb.github.io/csv-parser/javascript/)
-for installation, the single-file browser import and worker support.
+for examples and the [v1 API](https://vincentlaucsb.github.io/csv-parser/javascript/api.html).
 
 ### Python Bindings
 Experimental Python bindings live under [`python/`](python/). See

@@ -84,9 +84,11 @@ After TypeScript and Emscripten finish, `scripts/single.mjs` bundles the
 same modules into `quail-csv/single`. The package includes the inline
 binary payload once per variant and a worker script. The pool creates
 Blob URLs in browsers or data URLs in Node. Disposal releases the Blob
-URLs. The regular entry point retains separate assets for lazy loading.
-`npm test` runs production Vite and Webpack builds and checks their
-worker replies and network requests alongside the plain browser import.
+URLs. Keep the `browser` condition before `import` in the package exports
+so browser bundles get this file from `quail-csv`. Node loads separate
+assets on demand. `npm test` checks worker replies and network requests
+for production builds of `quail-csv` with Vite and Webpack and for a
+plain browser import.
 
 ## ABI and ownership
 

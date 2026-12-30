@@ -41,8 +41,9 @@ console.log(rows[0]); // { species: 'California', count: 7 }
 console.log(csv.unparse(rows, { delimiter: '\t' }));
 ```
 
-Reuse `csv` for the next file. For a single-file browser import, see
-[Vite, Webpack and plain HTML](integration.md).
+Reuse `csv` for the next file. The same import works in Node.js, Vite
+and Webpack. See [browser integration](integration.md) for parallel file
+reads and plain HTML.
 
 ## CSV in the wild
 

@@ -31,6 +31,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/single.js",
       "import": "./dist/index.js"
     },
     "./single": {
