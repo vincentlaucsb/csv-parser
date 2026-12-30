@@ -17,6 +17,52 @@ const viewer = join(dir, '../web-viewer');
 for (const name of readdirSync(viewer)) files[app + name] = join(viewer, name);
 files[app] = files[app + 'index.html'];
 
+const npmChart = new URL('../benchmarks/typing-node.svg', import.meta.url);
+files['/npm.svg'] = npmChart;
+
+function serializeChart(source, forNpm) {
+    const svg = source.cloneNode(true);
+    if (forNpm) {
+        // Keep the series colors from the live plot. Give the exported
+        // labels and grid their own light canvas, independent of page CSS.
+        const markers = source.querySelectorAll('rect');
+        svg.querySelectorAll('rect').forEach((node, i) => {
+            node.setAttribute('fill', getComputedStyle(markers[i]).fill);
+        });
+        svg.querySelectorAll('style').forEach(style => style.remove());
+        svg.removeAttribute('data-svgplot');
+        svg.setAttribute('font-family', 'Arial, sans-serif');
+        svg.setAttribute('fill', '#111827');
+        for (const line of svg.querySelectorAll('line'))
+            line.setAttribute('stroke', line.classList.contains('grid-line') ? '#e5e7eb' : '#374151');
+        const background = document.createElementNS(svg.namespaceURI, 'rect');
+        const bounds = svg.getAttribute('viewBox').split(/[\s,]+/);
+        ['x', 'y', 'width', 'height'].forEach((key, i) => background.setAttribute(key, bounds[i]));
+        background.setAttribute('fill', '#fff');
+        svg.prepend('\n\t', background);
+    }
+    return new XMLSerializer().serializeToString(svg);
+}
+
+async function checkNpmChart(browser, home) {
+    const page = await browser.newPage();
+    try {
+        // npm keeps the README white even when the browser prefers dark mode.
+        await page.setContent('<body style="background:white"><img width="730" src="' +
+            new URL('/npm.svg', home) + '"></body>');
+        const img = page.locator('img');
+        await img.evaluate(el => el.decode());
+        const render = async colorScheme => {
+            await page.emulateMedia({ colorScheme });
+            return img.screenshot();
+        };
+        assert.ok((await render('light')).equals(await render('dark')),
+            'The npm README chart must stay light in both browser themes');
+    } finally {
+        await page.close();
+    }
+}
+
 function median(times) {
     const samples = times.toSorted((a, b) => a - b);
     assert.equal(samples.length, 6);
@@ -77,12 +123,14 @@ await inChromium(async page => {
         assert.equal(await strings.locator('.bar').count(), 12);
         if (process.argv.includes('--write-charts')) {
             for (const [name, chart] of [['typing', svg], ['strings', memorySvg]]) {
-                const markup = await chart.evaluate(el => new XMLSerializer().serializeToString(el));
-                writeFileSync(new URL('../benchmarks/' + name + '-' + runtime + '.svg', import.meta.url),
-                    markup.replace(/svgplot-\d+/g, 'svgplot-1').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n') + '\n');
+                const target = new URL('../benchmarks/' + name + '-' + runtime + '.svg', import.meta.url);
+                const markup = await chart.evaluate(serializeChart, target.href === npmChart.href);
+                writeFileSync(target, markup.replace(/svgplot-\d+/g, 'svgplot-1')
+                    .replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n') + '\n');
             }
         }
     }
+    await checkNpmChart(page.context().browser(), home);
     assert.equal(await page.locator('.comparison select').count(), 0);
     await page.setViewportSize({ width: 375, height: 800 });
     await page.locator('#browser-strings .legend-label').first().waitFor({ state: 'detached' });
