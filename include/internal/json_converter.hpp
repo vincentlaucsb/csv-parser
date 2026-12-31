@@ -155,6 +155,23 @@ namespace csv {
             return true;
         }
 
+        /** Append a boolean field as a JSON boolean.
+         *
+         *  data_type() accepts surrounding whitespace and any casing of
+         *  "true" and "false", while JSON only allows the lowercase
+         *  literals without quotes.
+         */
+        inline void append_json_boolean(std::string& out, csv::string_view value) noexcept {
+            size_t first = 0;
+            while (first < value.size() && is_ascii_space(value[first])) {
+                ++first;
+            }
+
+            const bool is_true = first < value.size()
+                && (value[first] == 't' || value[first] == 'T');
+            out += is_true ? "true" : "false";
+        }
+
         class JsonConverter {
         public:
             explicit JsonConverter(ConstColNamesPtr col_names)
@@ -227,6 +244,8 @@ namespace csv {
                     if (type > DataType::CSV_INT64 || !append_json_hex_integer(out, value)) {
                         append_json_number(out, value);
                     }
+                } else if (type == DataType::CSV_BOOL) {
+                    append_json_boolean(out, value);
                 } else if (type == DataType::CSV_NULL) {
                     out += "null";
                 } else {

@@ -306,3 +306,22 @@ TEST_CASE("CSVRow JSON projections honor case-insensitive column names", "[csv_r
     CHECK(exact_row.try_to_json({"name"}, error).empty());
     CHECK(error.code == CSVErrorCode::ColumnNotFound);
 }
+
+TEST_CASE("JSON writes boolean fields as booleans, not strings", "[csv_row_to_json]") {
+    // Classification accepts any casing and surrounding whitespace, but
+    // JSON only allows the lowercase literals. Other words stay strings.
+    CSVError error;
+    auto reader = try_parse(
+        "enabled,disabled,mixed,shouting,padded,word\n"
+        "true,false,True,FALSE, true ,yes\n", error);
+    REQUIRE(reader);
+    CSVRow row;
+    REQUIRE(reader->try_read_row(row, error));
+    CHECK(row.try_to_json({}, error)
+        == R"({"enabled":true,"disabled":false,"mixed":true,)"
+           R"("shouting":false,"padded":true,"word":"yes"})");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json_array({}, error)
+        == R"([true,false,true,false,true,"yes"])");
+    CHECK_FALSE(error);
+}
