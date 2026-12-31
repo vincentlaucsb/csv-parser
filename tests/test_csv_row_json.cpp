@@ -262,3 +262,36 @@ TEST_CASE("JSON projections skip absent fields and preserve duplicate selections
     CHECK(row.try_to_json_array({"c"}, error) == "[]");
     CHECK_FALSE(error);
 }
+
+TEST_CASE("CSVRow JSON projections honor case-insensitive column names", "[csv_row_to_json][case_insensitive]") {
+    CSVError error;
+    CSVFormat format;
+    format.column_names_policy(ColumnNamePolicy::CASE_INSENSITIVE);
+    auto reader = try_parse("Name,Age,City\nAlice,30,Paris\n", error, format);
+    REQUIRE(reader);
+    CSVRow row;
+    REQUIRE(reader->try_read_row(row, error));
+    REQUIRE_FALSE(error);
+
+    CHECK(row.try_to_json({"name", "CITY"}, error) == R"({"Name":"Alice","City":"Paris"})");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json_array({"CITY", "age", "name"}, error) == R"(["Paris",30,"Alice"])");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json({"missing"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+    CHECK(row.try_to_json_array({"missing"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+#if CSV_EXCEPTIONS_ENABLED
+    CHECK(row.to_json({"name", "CITY"}) == R"({"Name":"Alice","City":"Paris"})");
+    CHECK(row.to_json_array({"CITY", "age", "name"}) == R"(["Paris",30,"Alice"])");
+    CHECK_THROWS_AS(row.to_json({"missing"}), std::runtime_error);
+#endif
+
+    // Default EXACT policy remains case-sensitive.
+    auto exact_reader = try_parse("Name,Age\nAlice,30\n", error);
+    REQUIRE(exact_reader);
+    CSVRow exact_row;
+    REQUIRE(exact_reader->try_read_row(exact_row, error));
+    CHECK(exact_row.try_to_json({"name"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+}

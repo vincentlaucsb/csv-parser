@@ -990,3 +990,61 @@ TEST_CASE("DataFrame column string_view conversion borrows live storage",
     REQUIRE_FALSE(error);
     CHECK(partial[0].data() == live_short.data());
 }
+
+TEST_CASE("DataFrameRow JSON projections honor case-insensitive column names",
+    "[explicit_errors][data_frame][case_insensitive]") {
+    CSVError error;
+    CSVFormat format;
+    format.column_names_policy(ColumnNamePolicy::CASE_INSENSITIVE);
+    auto reader = try_parse("Id,Name,Value\n1,Alice,10\n2,Bob,20\n", error, format);
+    REQUIRE(reader);
+    auto frame = DataFrame<>::try_create(*reader, error);
+    REQUIRE(frame);
+    REQUIRE_FALSE(error);
+
+    REQUIRE(frame->try_at(0, error).try_field("NAME", error).try_assign("Alicia", error));
+    REQUIRE_FALSE(error);
+
+    auto row = frame->try_at(0, error);
+    REQUIRE_FALSE(error);
+    CHECK(row.try_to_json({"NAME", "id"}, error) == R"({"Name":"Alicia","Id":1})");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json_array({"value", "NAME"}, error) == R"([10,"Alicia"])");
+    CHECK_FALSE(error);
+
+    // Detached DataFrameRow proxies inherit their row's column-name policy too.
+    RowOverlay overlay;
+    overlay.set(1, "DetachedAlicia");
+    const CSVRow& underlying = row.get_underlying_row();
+    DataFrameRow<std::string> detached(
+        &underlying, static_cast<const DataFrame<std::string>*>(nullptr), 0, &overlay, nullptr);
+    CHECK(detached.try_to_json({"NAME", "value"}, error) == R"({"Name":"DetachedAlicia","Value":10})");
+    CHECK_FALSE(error);
+    CHECK(detached.try_to_json_array({"VALUE", "name"}, error) == R"([10,"DetachedAlicia"])");
+    CHECK_FALSE(error);
+#if CSV_EXCEPTIONS_ENABLED
+    CHECK(detached.to_json({"NAME", "value"}) == R"({"Name":"DetachedAlicia","Value":10})");
+    CHECK(detached.to_json_array({"VALUE", "name"}) == R"([10,"DetachedAlicia"])");
+#endif
+
+    // Schema edits and row selection preserve case-insensitive JSON lookups.
+    REQUIRE(frame->try_append_column("City", "Paris", error));
+    REQUIRE(frame->try_column_view("ID", error).try_erase(error));
+    auto updated = frame->try_at(0, error);
+    REQUIRE_FALSE(error);
+    CHECK(updated.try_to_json({"city", "NAME"}, error) == R"({"City":"Paris","Name":"Alicia"})");
+    CHECK_FALSE(error);
+    CHECK(updated.try_to_json_array({"CITY", "value"}, error) == R"(["Paris",10])");
+    CHECK_FALSE(error);
+    CHECK(updated.try_to_json({"id"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+
+    auto selected = frame->try_selected_rows({0, 1}, error);
+    REQUIRE_FALSE(error);
+    CHECK(selected.try_at(0, error).try_to_json({"CITY", "name"}, error) == R"({"City":"Paris","Name":"Bob"})");
+    CHECK_FALSE(error);
+#if CSV_EXCEPTIONS_ENABLED
+    CHECK(updated.to_json({"city", "NAME"}) == R"({"City":"Paris","Name":"Alicia"})");
+    CHECK(updated.to_json_array({"CITY", "value"}) == R"(["Paris",10])");
+#endif
+}

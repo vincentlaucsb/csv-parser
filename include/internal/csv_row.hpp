@@ -580,7 +580,7 @@ namespace csv {
 
         /** Internal accessor for preserving resolved column-name lookup policy across helper types. */
         internals::ConstColNamesPtr col_names_ptr() const noexcept {
-            return this->data->col_names;
+            return this->data ? this->data->col_names : nullptr;
         }
 
         /** Convert this CSVRow into an unordered map.
@@ -740,10 +740,7 @@ namespace csv {
             }
 
             return &this->data->json_converter.get_or_create([this]() {
-                const std::vector<std::string> columns = this->data->col_names
-                    ? this->data->col_names->get_col_names()
-                    : std::vector<std::string>();
-                return std::make_shared<internals::JsonConverter>(columns);
+                return std::make_shared<internals::JsonConverter>(this->data->col_names);
             });
         }
 
