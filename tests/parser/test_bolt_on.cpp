@@ -14,7 +14,7 @@ namespace {
     struct Trace {
         using Sink = std::vector<std::array<size_t, 5>>;
 #if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-        simd::BlockCursor cursor;
+        simd::BlockCursor cursor{};
         friend simd::BlockCursor* resume_cursor(Trace& trace) { return &trace.cursor; }
 #endif
         Sink* events = nullptr;
@@ -58,6 +58,25 @@ namespace {
         REQUIRE(actual == expected);
     }
 }
+
+#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+TEST_CASE("A bounded batch saves the first unconsumed separator", "[simd][bolt]") {
+    CSVScanner<Trace> scanner(make_parse_flags(',', '"'), WhitespaceMap{});
+    Trace::Sink events;
+    const std::string input = "start\n1,a\n2,b\r\n3,c\n" + std::string(64, 'x');
+    const auto batch = scanner.parse_prefix(input, {}, events, {}, 3, true);
+    REQUIRE(batch.complete_prefix_length == 15);
+    CHECK(batch.first_row_raw_end == 5);
+    const auto& cursor = scanner.output_policy().cursor;
+    REQUIRE(cursor.valid);
+    CHECK(cursor.base == 6);
+    CHECK(simd::first_mask_bit(cursor.separators) == 10);
+    const auto next = scanner.resume_prefix(events, true);
+    CHECK(next.first_row_raw_end == 3);
+    CHECK(next.complete_prefix_length == 4);
+    CHECK(events.size() == 11);
+}
+#endif
 
 #if CSV_SIMD_ENABLED
 TEST_CASE("A SIMD block returns the first unfinished field for the resolved dialect", "[simd][bolt]") {

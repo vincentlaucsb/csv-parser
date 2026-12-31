@@ -55,7 +55,7 @@ with TemporaryDirectory(dir=BUILD) as temp:
     events = simd['events']
     assert [e['row'] for e in events if e['kind'] == 'load' and e['a'] == 21] == [2]
     assert any(e['kind'] == 'reuse' and e['row'] == 3 and e['a'] == 36 for e in events)
-    assert any(e['row'] == 3 and e['kind'] == 'number' and 'csv_binding.hpp:' in e['site']
+    assert any(e['row'] == 3 and e['kind'] == 'number' and 'bound_row.hpp:' in e['site']
                for e in events)
     assert simd['reused'] and simd['count'] and not scalar['blocks']
     if simd['width'] == 64:

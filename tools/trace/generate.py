@@ -60,10 +60,10 @@ OPERATIONS = {
     'candidates': 'const auto special = pair_bits(',
     'parity': 'const auto quoted = quote_parity(',
     'masks': 'separators &= ~((crlf << 1)',
-    'pause': '*cursor = rest;',
+    'pause': 'if (--budget->remaining == 0)',
     'reuse': 'separators = cursor->separators;',
-    'fallback': 'parse_prepared_prefix(initial, budget, source_exhausted)',
-    'tail': 'parse_prepared_prefix(initial, budget, source_exhausted)',
+    'fallback': 'while (this->data_pos_ < in.size())',
+    'tail': 'while (this->data_pos_ < in.size())',
     'scan': '++data_pos_;',
     'skip': 'data_pos_ = simd::find_next_non_special(',
     'number': 'next = read(sink.record,',
@@ -73,11 +73,6 @@ OPERATIONS = {
     'stage': 'sink_->row(sink_->context,',
     'publish': 'internals::commit_bound_value(internals::bound_destination(',
     'error': 'return code != CSVErrorCode::None;',
-}
-PLAIN_ROW = {
-    'number': 'cursor.read(dest)',
-    'ignore': 'while (fields && column < indices_[I])',
-    'slice': 'Plan::template stage_value<I>(staged_,',
 }
 
 
@@ -112,8 +107,6 @@ def operation(file, line, kind):
     if kind == 'reject':
         anchor = ('if (state.previous_close) return' if 'Text after' in hook
                   else 'if (!state.boundaries(')
-    elif path.name == 'csv_binding.hpp':
-        anchor = PLAIN_ROW[kind]
     else:
         anchor = OPERATIONS[kind]
     if kind in ('publish', 'error'):

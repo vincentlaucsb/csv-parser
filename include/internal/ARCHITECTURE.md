@@ -317,12 +317,9 @@ advance directly. Dialects that trim fields or allow structural bytes
 within scalar tokens use span conversion throughout. Ordinary rows
 compile out this dispatch.
 
-In the experimental SIMD build, a serial sparse binding with distinct
-columns in increasing order can stage a complete unquoted record from
-one block's separator mask. The mask is relative to the row start and
-includes the terminator. Each numeric prefix must fill its field.
-Other values use the usual span conversion. The binding counts every
-physical field before the reader checks width and commits. See the
+In the experimental SIMD build, serial bindings use the same block
+loop as unbounded reads. The row budget controls when to save the
+remaining masks. BoundOutput still selects and stages fields. See the
 [serial resumption diagram](../../docs/architecture/paths.md#experimental-serial-resumption).
 
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,

@@ -19,9 +19,6 @@ namespace csv {
                 void (*begin)(void*);
                 void (*field)(void*, size_t slot, csv::string_view);
                 void (*row)(void*, size_t width, csv::string_view raw, size_t source_offset);
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-                size_t (*plain)(void*, const char*, size_t, simd::Mask);
-#endif
             };
 
             class BoundOutput {
@@ -153,15 +150,6 @@ namespace csv {
                 }
 
 #if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-                friend CSV_FORCE_INLINE bool stage_plain_row(BoundOutput& output,
-                    size_t start, simd::Mask fields, size_t& width) {
-                    const auto& sink = *output.sink_;
-                    if (!sink.plain || !output.scalars_) return false;
-                    width = sink.plain(sink.context, output.bytes_.data() + start, start, fields);
-                    output.started_ = true;
-                    return true;
-                }
-
                 simd::BlockCursor cursor_{};
                 friend simd::BlockCursor* resume_cursor(BoundOutput& output) noexcept {
                     return &output.cursor_;

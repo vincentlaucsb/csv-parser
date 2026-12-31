@@ -23,7 +23,8 @@ Doxygen HTML page can also use
 4. Select **Masks**. The comma at byte 29 is inside `"Fig, red"`.
    **Pause** stops at the end of row 2. **Reuse** continues row 3 in
    the same block [21, 85). Step through the number and text in row 3.
-   The binding stages both from that row's separator bits. **Decode** shows escaped text written into
+   The same field loop handles quoted and unquoted rows. **Decode**
+   shows escaped text written into
    storage retained by the binding. Switch files for the complete,
    two-column mapping in `dense.csv`.
 

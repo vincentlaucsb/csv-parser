@@ -280,9 +280,6 @@ namespace csv {
             std::array<Read, sizeof...(T)> readers;
             bool dense = false;
             bool ordered = true;
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-            bool ascending = false;
-#endif
 
             void begin(Record& row) const noexcept {
                 row.failed = sizeof...(T);
@@ -377,18 +374,6 @@ namespace csv {
                 // Only a one-to-one mapping of the full input can bypass
                 // the scanner's width checks, even for headerless input.
                 dense = width != 0 && width == sizeof...(T) && columns.size() == width && columns.back() < width;
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-                ascending = !dense && columns.size() == sizeof...(T) &&
-                    std::is_sorted(indices.begin(), indices.end());
-                // Only full-record reads supply the string scanner. Sparse
-                // strings can go straight to span staging instead.
-                if (!dense) {
-                    const std::array<bool, sizeof...(T)> strings = {{ (std::is_same<T, csv::string_view>::value ||
-                        std::is_same<T, std::string>::value)... }};
-                    for (size_t i = 0; i < sizeof...(T); ++i)
-                        if (strings[i]) readers[i] = nullptr;
-                }
-#endif
                 const auto by_argument = readers;
                 heads.fill(sizeof...(T));
                 // Each physical slot links its destinations in binding argument order.
@@ -470,66 +455,9 @@ namespace csv {
             return true;
         }
 
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-        using Mask = internals::simd::Mask;
-
-        // Each set bit ends one field, including the record terminator.
-        // Even after a conversion error the width policy needs the count
-        // of all remaining fields.
-        template<size_t I>
-        CSV_FORCE_INLINE typename std::enable_if<I == sizeof...(T), size_t>::type
-        stage_plain(const char*, size_t, Mask fields, size_t column, size_t) {
-            while (fields) {
-                fields &= fields - 1;
-                ++column;
-            }
-            return column;
-        }
-
-        template<size_t I>
-        CSV_FORCE_INLINE typename std::enable_if<I < sizeof...(T), size_t>::type
-        stage_plain(const char* row, size_t start, Mask fields, size_t column, size_t pos) {
-            while (fields && column < indices_[I]) {
-                const auto end = internals::simd::first_mask_bit(fields);
-#ifdef CSV_TRACE_CAPTURE
-                CSV_TRACE_CAPTURE(field, start + pos, column, end - pos, plan_->columns);
-#endif
-                pos = end + 1;
-                fields &= fields - 1;
-                ++column;
-            }
-            if (!fields) return column;
-            const auto end = internals::simd::first_mask_bit(fields);
-            auto& dest = std::get<I>(staged_.values);
-            internals::BoundCursor cursor{row + pos, row + end, nullptr};
-            const bool numeric = pos != end && cursor.read(dest) && cursor.pos == cursor.end;
-            if (!numeric) {
-                // Match the DFA's zero offset for an empty field.
-                const auto* data = pos == end ? row : row + pos;
-                Plan::template stage_value<I>(staged_, csv::string_view(data, end - pos));
-            }
-#ifdef CSV_TRACE_CAPTURE
-            CSV_TRACE_CAPTURE(value, numeric ? "number" : "slice", start + pos, column, row + pos, end - pos);
-#endif
-            if (staged_.failed == I)
-                return stage_plain<sizeof...(T)>(row, start, fields, column, pos);
-            return stage_plain<I + 1>(row, start, fields & (fields - 1), column + 1, end + 1);
-        }
-
-        static size_t stage_plain_row(void* context, const char* row, size_t start, Mask fields) {
-            auto& binding = *static_cast<CSVBinding*>(context);
-            binding.plan_->begin(binding.staged_);
-            return binding.template stage_plain<0>(row, start, fields, 0, 0);
-        }
-#endif
-
         internals::parser::BoundRowSink serial_sink() noexcept {
             return { plan_->columns, plan_->readers.data(), &staged_, staged_.backing(), this,
-                &begin_serial_row, &stage_serial_field, &end_serial_row
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-                , plan_->ascending ? &stage_plain_row : nullptr
-#endif
-            };
+                &begin_serial_row, &stage_serial_field, &end_serial_row };
         }
 
         static void begin_serial_row(void* context) {

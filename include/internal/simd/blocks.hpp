@@ -61,7 +61,6 @@ namespace csv { namespace internals { namespace simd {
         bool pending_linefeed;
     };
 
-#ifdef CSV_EXPERIMENTAL_RESUME
     // These masks describe the rest of a validated block. State is the
     // parity at its far end. The scanner owns the next logical row offset.
     struct BlockCursor {
@@ -72,9 +71,11 @@ namespace csv { namespace internals { namespace simd {
         bool valid;
     };
 
-    template<class Output>
-    CSV_FORCE_INLINE bool stage_plain_row(Output&, size_t, Mask, size_t&) { return false; }
-#endif
+    struct BlockBudget {
+        BlockCursor* cursor;
+        size_t& remaining;
+        size_t& first_end;
+    };
 
     class BlockParser {
     public:
@@ -86,14 +87,9 @@ namespace csv { namespace internals { namespace simd {
         // Start on a record boundary and publish only complete fields.
         // Return the row state at the first uncommitted field, even when
         // that field began in an earlier span of text.
-#ifdef CSV_EXPERIMENTAL_RESUME
         template<bool Bounded = false, class OutputPolicy>
         BlockResult parse(csv::string_view bytes, size_t start, OutputPolicy& output,
-            BlockCursor* cursor = nullptr, size_t* raw_end = nullptr) const {
-#else
-        template<class OutputPolicy>
-        BlockResult parse(csv::string_view bytes, size_t start, OutputPolicy& output) const {
-#endif
+            BlockBudget* budget = nullptr) const {
             size_t row_start = start;
             size_t field_count = 0;
             const char* data = bytes.data();
@@ -101,18 +97,12 @@ namespace csv { namespace internals { namespace simd {
 
             // Snapshot the broadcasts once. Publishing fields can otherwise
             // force a reload through the scanner after each call.
-#ifdef CSV_EXPERIMENTAL_RESUME
-            // A bounded call often consumes just the saved separators.
-            // Avoid copying all four broadcasts before looking at them.
-            typename std::conditional<Bounded, const SentinelVecs&, const SentinelVecs>::type sentinels = sentinels_;
-#else
             const auto sentinels = sentinels_;
-#endif
             const auto quote_mask = static_cast<Mask>(quote_mask_);
             QuoteState state;
             bool carried_escape = false;
             bool pending_linefeed = false;
-#ifdef CSV_EXPERIMENTAL_RESUME
+            auto* cursor = Bounded ? budget->cursor : nullptr;
             const bool resume = Bounded && cursor->valid;
             size_t base = resume ? cursor->base : start;
             for (; size - base >= scan_width; base += scan_width) {
@@ -130,108 +120,71 @@ namespace csv { namespace internals { namespace simd {
                     CSV_TRACE_CAPTURE(reuse, base, start, separators);
 #endif
                 } else {
-#else
-            for (size_t base = start; size - base >= scan_width; base += scan_width) {
-#endif
-                const auto low = load_lane(data + base);
-                const auto high = load_lane(data + base + SIMD_BLOCK_SIZE);
-                const auto low_quotes = matches(low, sentinels.v_quote);
-                const auto high_quotes = matches(high, sentinels.v_quote);
-                // With quoting disabled the quote sentinel repeats the
-                // delimiter. In quoted text only a quote can end the run.
-                const auto quotes = pair_bits(low_quotes, high_quotes) & quote_mask;
+                    const auto low = load_lane(data + base);
+                    const auto high = load_lane(data + base + SIMD_BLOCK_SIZE);
+                    const auto low_quotes = matches(low, sentinels.v_quote);
+                    const auto high_quotes = matches(high, sentinels.v_quote);
+                    // With quoting disabled the quote sentinel repeats the
+                    // delimiter. In quoted text only a quote can end the run.
+                    const auto quotes = pair_bits(low_quotes, high_quotes) & quote_mask;
 #ifdef CSV_TRACE_CAPTURE
-                CSV_TRACE_CAPTURE(load, base, quotes, state.inside);
+                    CSV_TRACE_CAPTURE(load, base, quotes, state.inside);
 #endif
-                if (state.inside && !quotes) continue;
+                    if (state.inside && !quotes) continue;
 
-                const auto left = classify(low, low_quotes, sentinels);
-                const auto right = classify(high, high_quotes, sentinels);
-                const auto special = pair_bits(left.special, right.special);
+                    const auto left = classify(low, low_quotes, sentinels);
+                    const auto right = classify(high, high_quotes, sentinels);
+                    const auto special = pair_bits(left.special, right.special);
 #ifdef CSV_TRACE_CAPTURE
-                CSV_TRACE_CAPTURE(special, special);
+                    CSV_TRACE_CAPTURE(special, special);
 #endif
-                if (!special) {
-                    // Ordinary text after a closing quote requires the DFA.
+                    if (!special) {
+                        // Ordinary text after a closing quote requires the DFA.
 #ifdef CSV_TRACE_CAPTURE
-                    if (state.previous_close)
-                        CSV_TRACE_CAPTURE(reject, start, field_count, "Text after a closing quote");
+                        if (state.previous_close)
+                            CSV_TRACE_CAPTURE(reject, start, field_count, "Text after a closing quote");
 #endif
-                    if (state.previous_close) return {start, row_start, field_count, false};
-                    state.previous_special = false;
-                    continue;
-                }
-
-                // A validated quoted field closes just before its separator,
-                // including when the closing quote ended the preceding lane.
-#ifdef CSV_EXPERIMENTAL_RESUME
-                quoted_ends = (quotes << 1) | Mask(state.previous_close);
-#else
-                const auto quoted_ends = (quotes << 1) | Mask(state.previous_close);
-                Mask separators, doubled;
-#endif
-                if (!state.boundaries(special, quotes, separators, doubled))
-#ifdef CSV_TRACE_CAPTURE
-                {
-                    CSV_TRACE_CAPTURE(reject, start, field_count, "Ambiguous quote placement");
-                    return {start, row_start, field_count, false};
-                }
-#else
-                    return {start, row_start, field_count, false};
-#endif
-                if (!separators) {
-                    carried_escape = carried_escape || doubled != 0;
-                    continue;
-                }
-
-                // Only extract line masks when a field ends here. A CR in
-                // the last position needs one byte of lookahead, or a
-                // pending LF check when it also ends the source window.
-                const auto carriage_returns = pair_bits(left.cr, right.cr);
-                const auto linefeeds = pair_bits(left.lf, right.lf);
-#ifdef CSV_EXPERIMENTAL_RESUME
-                lines = carriage_returns | linefeeds;
-                const auto cr = carriage_returns & separators;
-                crlf = cr & ((linefeeds & separators) >> 1);
-#else
-                const auto lines = carriage_returns | linefeeds;
-                const auto cr = carriage_returns & separators;
-                auto crlf = cr & ((linefeeds & separators) >> 1);
-#endif
-                if (cr >> last_bit) {
-                    if (base + scan_width == size) pending_linefeed = true;
-                    else if (join_crlf_ && data[base + scan_width] == '\n')
-                        crlf |= Mask{1} << last_bit;
-                }
-                // A leading LF may already belong to the preceding CR.
-                separators &= ~((crlf << 1) | Mask(start > base));
-                // A doubled quote in an unfinished field belongs to the
-                // first separator, even at bit zero.
-                doubled |= Mask(carried_escape);
-#ifdef CSV_TRACE_CAPTURE
-                CSV_TRACE_CAPTURE(masks, separators, doubled, lines, crlf);
-#endif
-#ifdef CSV_EXPERIMENTAL_RESUME
-                }
-                // With a complete unquoted record, the binding can stage
-                // its selected fields with a single call. A lone low
-                // bit means a blank line, which has no fields.
-                const Mask endings = lines & separators;
-                if (Bounded && endings && !field_count && start >= base) {
-                    const auto last = endings & (Mask{0} - endings);
-                    const auto fields = separators & (last | (last - 1));
-                    const auto relative = fields >> (start - base);
-                    if (!(quoted_ends & fields) && relative != 1 &&
-                        stage_plain_row(output, start, relative, field_count)) {
-                        const auto end = base + first_mask_bit(last);
-                        const auto next = end + 1 + ((crlf & last) != 0);
-                        output.end_row(row_start, end, field_count);
-                        return suspend(cursor, raw_end, end, next, size,
-                            {base, state, separators & ~fields, doubled, quoted_ends,
-                                lines, crlf, pending_linefeed, true});
+                        if (state.previous_close) return {start, row_start, field_count, false};
+                        state.previous_special = false;
+                        continue;
                     }
-                }
+
+                    // A validated quoted field closes just before its separator,
+                    // including when the closing quote ended the preceding lane.
+                    quoted_ends = (quotes << 1) | Mask(state.previous_close);
+                    if (!state.boundaries(special, quotes, separators, doubled)) {
+#ifdef CSV_TRACE_CAPTURE
+                        CSV_TRACE_CAPTURE(reject, start, field_count, "Ambiguous quote placement");
 #endif
+                        return {start, row_start, field_count, false};
+                    }
+                    if (!separators) {
+                        carried_escape = carried_escape || doubled != 0;
+                        continue;
+                    }
+
+                    // Only extract line masks when a field ends here. A CR in
+                    // the last position needs one byte of lookahead, or a
+                    // pending LF check when it also ends the source window.
+                    const auto carriage_returns = pair_bits(left.cr, right.cr);
+                    const auto linefeeds = pair_bits(left.lf, right.lf);
+                    lines = carriage_returns | linefeeds;
+                    const auto cr = carriage_returns & separators;
+                    crlf = cr & ((linefeeds & separators) >> 1);
+                    if (cr >> last_bit) {
+                        if (base + scan_width == size) pending_linefeed = true;
+                        else if (join_crlf_ && data[base + scan_width] == '\n')
+                            crlf |= Mask{1} << last_bit;
+                    }
+                    // A leading LF may already belong to the preceding CR.
+                    separators &= ~((crlf << 1) | Mask(start > base));
+                    // A doubled quote in an unfinished field belongs to the
+                    // first separator, even at bit zero.
+                    doubled |= Mask(carried_escape);
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(masks, separators, doubled, lines, crlf);
+#endif
+                }
                 while (separators) {
                     const auto bit = first_mask_bit(separators);
                     const auto end = base + bit;
@@ -266,13 +219,19 @@ namespace csv { namespace internals { namespace simd {
                     start = next;
                     separators &= separators - 1;
                     doubled &= ~through;
-#ifdef CSV_EXPERIMENTAL_RESUME
                     if (Bounded && ends_row) {
-                        return suspend(cursor, raw_end, end, next, size,
-                            {base, state, separators, doubled, quoted_ends,
-                                lines, crlf, pending_linefeed, true});
-                    }
+                        if (budget->first_end == static_cast<size_t>(-1)) budget->first_end = end;
+                        if (--budget->remaining == 0) {
+                            if (next < base + scan_width) {
+                                *cursor = {base, state, separators, doubled, quoted_ends,
+                                    lines, crlf, pending_linefeed, true};
+                            }
+#ifdef CSV_TRACE_CAPTURE
+                            CSV_TRACE_CAPTURE(pause, end, next, separators);
 #endif
+                            return {next, next, 0, pending_linefeed && next == size};
+                        }
+                    }
                 }
                 carried_escape = doubled != 0;
             }
@@ -280,17 +239,6 @@ namespace csv { namespace internals { namespace simd {
         }
 
     private:
-#ifdef CSV_EXPERIMENTAL_RESUME
-        static CSV_FORCE_INLINE BlockResult suspend(BlockCursor* cursor, size_t* raw_end,
-            size_t end, size_t next, size_t size, const BlockCursor& rest) {
-            *raw_end = end;
-#ifdef CSV_TRACE_CAPTURE
-            CSV_TRACE_CAPTURE(pause, end, next, rest.separators);
-#endif
-            if (next < rest.base + scan_width) *cursor = rest;
-            return {next, next, 0, rest.pending_linefeed && next == size};
-        }
-#endif
         const SentinelVecs& sentinels_;
         std::uint64_t quote_mask_;
         bool join_crlf_;

@@ -415,31 +415,7 @@ namespace csv {
                 this->set_output(output);
                 const size_t previous_row_start = this->row_start_;
                 this->first_row_raw_end_ = ParserChunkResult::no_row;
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
-                const auto initial = this->current_dfa_state();
-                size_t budget = 1;
-                // Only a completed row in this same immutable window can
-                // resume. The first record and speculative starts use the DFA.
-                auto* cursor = resume_cursor(output_policy_);
-                if (cursor && !has_ws_trimming_ && !start_boundary_pending_ &&
-                    data_pos_ == row_start_ && !pending_linefeed_ &&
-                    (cursor->valid || bytes_.size() - data_pos_ >= simd::scan_width)) {
-                    const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
-                    const auto block = blocks.parse<true>(bytes_, data_pos_, output_policy_,
-                        cursor, &first_row_raw_end_);
-                    data_pos_ = block.next;
-                    row_start_ = block.row_start;
-                    field_count_ = block.field_count;
-                    pending_linefeed_ = block.pending_linefeed;
-                    if (first_row_raw_end_ != ParserChunkResult::no_row) budget = 0;
-#ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(handoff, block.next, block.field_count, budget != 0);
-#endif
-                }
-                auto result = this->parse_prepared_prefix(initial, budget, source_exhausted);
-#else
                 auto result = this->parse_prepared_prefix(this->current_dfa_state(), 1, source_exhausted);
-#endif
                 result.complete_prefix_length -= previous_row_start;
                 if (result.first_row_raw_end != ParserChunkResult::no_row) {
                     result.first_row_raw_end -= previous_row_start;
@@ -504,6 +480,37 @@ namespace csv {
             void parse(size_t& remaining_rows) {
                 const auto& in = this->bytes_;
 
+#if CSV_SIMD_ENABLED
+                simd::BlockCursor* cursor = nullptr;
+#ifdef CSV_EXPERIMENTAL_RESUME
+                // The first row of a new window always goes through the DFA.
+                if (Bounded && (!start_boundary_pending_ || remaining_rows > 1))
+                    cursor = resume_cursor(output_policy_);
+#endif
+                // A new slice can start inside a quoted field. Once the DFA
+                // finishes that row, both modes can consume whole blocks.
+                if ((!Bounded || cursor) && !has_ws_trimming_ &&
+                    ((cursor && cursor->valid) || in.size() - data_pos_ >= simd::scan_width)) {
+                    if (start_boundary_pending_) {
+                        size_t first = 1;
+                        parse<true>(first);
+                        if (first) return;
+                        if (Bounded) --remaining_rows;
+                        if (pending_linefeed_) return;
+                    }
+                    const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
+                    simd::BlockBudget budget{cursor, remaining_rows, first_row_raw_end_};
+                    const auto result = blocks.parse<Bounded>(in, data_pos_, output_policy_, &budget);
+                    data_pos_ = result.next;
+                    row_start_ = result.row_start;
+                    field_count_ = result.field_count;
+                    pending_linefeed_ = result.pending_linefeed;
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(handoff, data_pos_, field_count_, Bounded && remaining_rows != 0);
+#endif
+                    if (Bounded && !remaining_rows) return;
+                }
+#endif
                 // Resolve any pending state from the previous chunk in speculative parsing
                 if (this->start_boundary_pending_) {
                     this->resolve_pending_linefeed_at_start(in);
@@ -511,26 +518,6 @@ namespace csv {
                     this->start_boundary_pending_ = false;
                 }
 
-#if CSV_SIMD_ENABLED
-                // A speculative slice can start inside a field. Finish its
-                // first record with the DFA before consuming whole blocks.
-                // Bounded reads, including headers, never batch ahead.
-                // Trimming needs the DFA to identify the field edges.
-                IF_CONSTEXPR (!Bounded) {
-                    if (in.size() - data_pos_ >= simd::scan_width && !has_ws_trimming_) {
-                        size_t first = 1;
-                        parse<true>(first);
-                        if (first || pending_linefeed_) return;
-                        const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
-                        // The DFA already recorded the first row's raw end.
-                        const auto result = blocks.parse(in, data_pos_, output_policy_);
-                        data_pos_ = result.next;
-                        row_start_ = result.row_start;
-                        field_count_ = result.field_count;
-                        pending_linefeed_ = result.pending_linefeed;
-                    }
-                }
-#endif
                 // BEGIN PROTECTED DFA LOOP (checked by csv_parser_dfa_loop)
                 while (this->data_pos_ < in.size()) {
                     const size_t raw_end = this->data_pos_;

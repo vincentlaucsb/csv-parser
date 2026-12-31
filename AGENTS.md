@@ -77,6 +77,17 @@ the simpler implementation when timings are inconclusive. Reconsider it
 when representative benchmarks show a clear, repeatable regression. Use
 `CSV_FORCE_INLINE` for small helpers on the per-row path.
 
+### When the task is to simplify a path
+
+Name the dispatch or duplicate traversal to remove before editing. In
+review, show where its callers now converge and which code disappeared.
+Count alternate implementations behind build flags too. One shared loop
+can still specialize at compile time.
+
+If a benchmark regresses, profile the shared path first. Keep any second
+implementation in a separate experiment until the tradeoff is reviewed.
+A faster fixture alone doesn't justify another way to walk the same fields.
+
 ### No fucking sandbagging
 
 Optimize for the inputs users read. A benchmark fixture must never

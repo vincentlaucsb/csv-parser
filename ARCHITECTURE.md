@@ -15,6 +15,7 @@ Operational/testing guidance:
 - [Coverage review before merge](CODECOV_AGENTS.md#before-recommending-merge)
 - [Testing failure paths](tests/AGENTS.md#testing-failure-paths) covers real inputs, callable injection and when to share test helpers.
 - [Test organization](tests/AGENTS.md#test-organization) — feature folders, fixtures and CMake registration
+- [Simplifying a path](AGENTS.md#when-the-task-is-to-simplify-a-path) covers dispatch changes and benchmark regressions.
 - [Parser benchmarks](benchmarks/AGENTS.md) — scanner timing, end-to-end reads and reporting
 - include/external/AGENTS.md — upstream-first rule for the vendored header
 - include/external/README.md — upstream releases, pinned vendoring, and sync automation

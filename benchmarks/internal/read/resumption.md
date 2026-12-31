@@ -1,22 +1,18 @@
 # Should a bound read save the rest of a block?
 
-The original scanner gained 23% when counting short records but lost
-13.8% when filling an owning struct. Staging a plain row in one call
-turned the latter result into a gain in three comparisons. The library
-keeps the original dispatch while other workloads remain uncertain.
-Use the [offline explorer](../../../tools/trace/README.md) to inspect
-the experiment or record the ordinary path separately.
+The [explorer](../../../tools/trace/README.md) uses one separator loop
+for bounded and unbounded scans. Serial bindings save unused masks at
+the row limit in the experiment. Default bounded reads still use the
+DFA.
 
-## Short record follow-up
+## Earlier short record experiment
 
-The new candidate at `f5c1f9f` uses the frozen executables described
-below. For increasing sparse columns, the serial binding can walk the
-separator bits for one complete, unquoted row in the current block.
-It skips unselected values, checks each numeric prefix against its
-known end and counts trailing fields. This replaces per-field callbacks
-with one typed call. Row width, conversion errors, view ownership and
-publication still go through the usual checks. Replay row 3 of
-`orchard.csv` to see this path in `csv_binding.hpp`.
+The measurements below predate consolidation. In the original trial
+counting short records gained 23% while filling an owning struct lost
+13.8%. A follow-up at `f5c1f9f` added a separate walk for unquoted
+rows with increasing sparse columns. It recovered throughput on that
+input but duplicated field traversal. We removed it along with the
+extra dispatch in the binding.
 
 | AVX2, one worker | Base GB/s | Candidate GB/s | Paired change | Repeat | Matrix |
 |---|---:|---:|---:|---:|---:|
@@ -34,7 +30,7 @@ reads improved in both run orders in all three runs. Individual pairs
 ranged from −13.9% to +55.8% in the first run and +1.5% to +37.4% on
 repeat. Treat the magnitude with caution. The small input has just 128
 quoted rows and includes opening the file. Its quoted fields preclude
-the new plain row path.
+the former plain row path.
 
 All 33 negative matrix medians were rerun over eight more pairs.
 Twenty remained negative. Short four-worker owning reads fell 1.9%
