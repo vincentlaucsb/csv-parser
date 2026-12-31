@@ -6,9 +6,10 @@
 
 #include <cstring>
 #include <string>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
+#include "col_names.hpp"
 #include "common.hpp"
 #include "csv_exceptions.hpp"
 #include "data_type.hpp"
@@ -156,14 +157,16 @@ namespace csv {
 
         class JsonConverter {
         public:
-            explicit JsonConverter(const std::vector<std::string>& column_names)
-                : column_names_(column_names) {
-                escaped_object_keys_.reserve(column_names_.size());
-                column_positions_.reserve(column_names_.size());
+            explicit JsonConverter(ConstColNamesPtr col_names)
+                : col_names_(std::move(col_names)) {
+                if (!col_names_) {
+                    return;
+                }
 
-                for (size_t i = 0; i < column_names_.size(); ++i) {
-                    escaped_object_keys_.push_back('"' + json_escape_string(column_names_[i]) + "\":");
-                    column_positions_[column_names_[i]] = i;
+                const auto& names = col_names_->get_col_names();
+                escaped_object_keys_.reserve(names.size());
+                for (const auto& name : names) {
+                    escaped_object_keys_.push_back('"' + json_escape_string(name) + "\":");
                 }
             }
 
@@ -171,7 +174,7 @@ namespace csv {
             // include keys, which are already escaped in the constructor.
             template<bool Object, typename FieldAt>
             std::string row_to_json(size_t field_count, FieldAt field_at) const {
-                const size_t count = (std::min)(field_count, column_names_.size());
+                const size_t count = (std::min)(field_count, escaped_object_keys_.size());
                 std::string out = Object ? "{" : "[";
                 for (size_t i = 0; i < count; ++i) {
                     IF_CONSTEXPR (Object) out += escaped_object_keys_[i];
@@ -234,19 +237,18 @@ namespace csv {
             }
 
             size_t index_of(const std::string& column, CSVError& error) const {
-                const auto it = column_positions_.find(column);
-                if (it == column_positions_.end()) {
+                const int index = col_names_ ? col_names_->index_of(column) : CSV_NOT_FOUND;
+                if (index == CSV_NOT_FOUND) {
                     fail(error, CSVErrorCode::ColumnNotFound,
                         make_prefixed_message(ERROR_COLUMN_NOT_FOUND, column));
                     return 0;
                 }
 
-                return it->second;
+                return static_cast<size_t>(index);
             }
 
-            std::vector<std::string> column_names_;
+            ConstColNamesPtr col_names_;
             std::vector<std::string> escaped_object_keys_;
-            std::unordered_map<std::string, size_t> column_positions_;
         };
     }
 }

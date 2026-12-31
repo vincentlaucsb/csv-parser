@@ -197,12 +197,12 @@ namespace csv {
 
         const internals::JsonConverter& get_frame_json_converter() const {
             return frame->json_converter_.get_or_create([this]() {
-                return std::make_shared<internals::JsonConverter>(frame->columns());
+                return std::make_shared<internals::JsonConverter>(frame->storage_.names());
             });
         }
 
         internals::JsonConverter make_detached_json_converter() const {
-            return internals::JsonConverter(this->get_col_names());
+            return internals::JsonConverter(row->col_names_ptr());
         }
 
         DataFrameCell make_cell(size_t col_index) {
