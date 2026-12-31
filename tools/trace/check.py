@@ -50,6 +50,8 @@ with TemporaryDirectory(dir=BUILD) as temp:
     for run in (simd, scalar):
         actual = [e['detail'].split(' ') for e in run['events'] if e['kind'] == 'publish']
         assert [(i, bytes.fromhex(s).decode()) for i, s in actual] == expected
+        decoded = next(e for e in run['events'] if e['row'] == 4 and e['kind'] == 'decoded')
+        assert (decoded['a'], decoded['b'], bytes.fromhex(decoded['detail'])) == (50, 54, b'A"B')
     events = simd['events']
     assert [e['row'] for e in events if e['kind'] == 'load' and e['a'] == 21] == [2]
     assert any(e['kind'] == 'reuse' and e['row'] == 3 and e['a'] == 36 for e in events)

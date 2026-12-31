@@ -172,9 +172,11 @@ namespace csv_trace {
                 emit(site, "ignore", window + pos, window + pos + length, field);
         }
 
-        void value(Site site, const char* kind, size_t pos, size_t field, const char* data, size_t length) {
+        void value(Site site, const char* kind, size_t pos, size_t field,
+            const char* data, size_t length, size_t input_length = 0) {
+            // Decoding can turn two input quotes into one output byte.
             if (events.size() < cap)
-                emit(site, kind, window + pos, window + pos + length, field, sample(data, length));
+                emit(site, kind, window + pos, window + pos + (input_length ? input_length : length), field, sample(data, length));
         }
 
         void stage(Site site, size_t start, size_t end, size_t fields) {

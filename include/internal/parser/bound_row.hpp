@@ -101,7 +101,7 @@ namespace csv {
                     if (ws_flags_) field = get_trimmed(field, *ws_flags_);
                     sink_->field(sink_->context, slot_, field);
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(value, doubled ? "decoded" : "slice", row_start + start, column, field.data(), field.size());
+                    CSV_TRACE_CAPTURE(value, doubled ? "decoded" : "slice", row_start + start, column, field.data(), field.size(), length);
 #endif
                     ++slot_;
                 }
