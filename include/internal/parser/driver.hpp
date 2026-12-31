@@ -57,10 +57,13 @@ namespace csv {
 
         GuessScore calculate_score(csv::string_view head, const CSVFormat& format);
 
-        /** Guess the delimiter used by a delimiter-separated values file. */
+        /** Guess the delimiter used by a delimiter-separated values file.
+         *
+         *  Rows are scored with the quoting and trimming of `dialect`.
+         */
         CSVGuessResult guess_format(
             csv::string_view head, const std::vector<char>& delims, CSVError& error,
-            RecordSample* sample = nullptr);
+            const CSVFormat& dialect = CSVFormat(), RecordSample* sample = nullptr);
 
         template<typename TStream>
         size_t read_stream_bytes(TStream& source, char* destination, size_t size, CSVError& error) {

@@ -51,7 +51,7 @@ namespace csv {
         }
 
         CSVGuessResult guess_format(csv::string_view head, const std::vector<char>& delims, CSVError& error,
-            RecordSample* sample) {
+            const CSVFormat& dialect, RecordSample* sample) {
             error.clear();
             if (sample) *sample = {};
             if (delims.empty()) {
@@ -73,7 +73,7 @@ namespace csv {
             if (error) return {',', 0, 0};
             head = head.substr(bom_skip);
 
-            CSVFormat format;
+            CSVFormat format = dialect;
             size_t max_score = 0;
             size_t header = 0;
             size_t n_cols = 0;

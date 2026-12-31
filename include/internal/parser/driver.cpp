@@ -274,12 +274,11 @@ namespace csv {
             const bool infer_n_cols = (source_format.get_header() < 0 && source_format.get_col_names().empty());
 
             if (infer_delimiter || infer_header || infer_n_cols) {
-                // Delimiter scoring uses default quoting and no trimming. Custom
-                // dialects need a sample with the reader's actual parse flags.
+                // The capacity hint samples custom dialects on its own.
                 const bool reuse = source_format.is_quoting_enabled() && source_format.quote_char == '"'
                     && source_format.trim_chars.empty();
                 auto guess_result = guess_format(window_.bytes, source_format.get_possible_delims(), error_,
-                    reuse ? &guessed_sample_ : nullptr);
+                    source_format, reuse ? &guessed_sample_ : nullptr);
                 if (error_) return;
                 if (infer_delimiter) {
                     if (!resolved.format.try_delimiter(guess_result.delim, error_)) return;
