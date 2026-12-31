@@ -1,5 +1,6 @@
 """Build two native readers and package their observations for file:// replay."""
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -48,14 +49,86 @@ def fingerprint(path):
     return digest.hexdigest()
 
 
-def site(sources, file, line):
+# Match the statement that did the work. The hook often runs several
+# lines later, or (for publication) after the reader returned to main.
+OPERATIONS = {
+    'header': 'parse_orchestrator_->parse_header(',
+    'startup': 'bound_scanner_->parse_prefix(',
+    'resume': 'bound_scanner_->resume_prefix(',
+    'dense': 'plan.read_record(',
+    'load': 'const auto low = load_lane(',
+    'candidates': 'const auto special = pair_bits(',
+    'parity': 'const auto quoted = quote_parity(',
+    'masks': 'separators &= ~((crlf << 1)',
+    'pause': '*cursor = rest;',
+    'reuse': 'separators = cursor->separators;',
+    'fallback': 'parse_prepared_prefix(initial, budget, source_exhausted)',
+    'tail': 'parse_prepared_prefix(initial, budget, source_exhausted)',
+    'scan': '++data_pos_;',
+    'skip': 'data_pos_ = simd::find_next_non_special(',
+    'number': 'next = read(sink.record,',
+    'ignore': 'if (!selected(column)) return;',
+    'slice': 'sink_->field(sink_->context,',
+    'decoded': 'simd::compact_doubled_quotes(',
+    'stage': 'sink_->row(sink_->context,',
+    'publish': 'internals::commit_bound_value(internals::bound_destination(',
+    'error': 'return code != CSVErrorCode::None;',
+}
+PLAIN_ROW = {
+    'number': 'cursor.read(dest)',
+    'ignore': 'while (fields && column < indices_[I])',
+    'slice': 'Plan::template stage_value<I>(staged_,',
+}
+
+
+def excerpt(lines, at):
+    # Skip instrumentation, retaining original line numbers across each gap.
+    # Stop at other preprocessor branches to avoid showing both alternatives.
+    visible = []
+    recording = False
+    for n, line in enumerate(lines, 1):
+        if line == '#ifdef CSV_TRACE_CAPTURE':
+            recording = True
+        elif recording:
+            if line in ('#endif', '#else'):
+                recording = False
+        elif line.strip():
+            visible.append((n, line))
+    center = next(i for i, (n, _) in enumerate(visible) if n == at)
+    lo = hi = center
+    while lo > 0 and center - lo < 3 and not visible[lo - 1][1].startswith('#'):
+        lo -= 1
+    while hi + 1 < len(visible) and hi - center < 3 and not visible[hi + 1][1].startswith('#'):
+        hi += 1
+    return visible[lo:hi + 1]
+
+
+@lru_cache(maxsize=None)
+def operation(file, line, kind):
     path = Path(file).resolve()
+    hook = path.read_text(encoding='utf-8').splitlines()[int(line) - 1]
+    if 'CSV_TRACE_CAPTURE(' not in hook and not (kind == 'error' and 'trace.failure(' in hook):
+        raise ValueError(f'Stale {kind} capture at {path.name}:{line}. Rebuild without --no-build.')
+    if kind == 'reject':
+        anchor = ('if (state.previous_close) return' if 'Text after' in hook
+                  else 'if (!state.boundaries(')
+    elif path.name == 'csv_binding.hpp':
+        anchor = PLAIN_ROW[kind]
+    else:
+        anchor = OPERATIONS[kind]
+    if kind in ('publish', 'error'):
+        path = ROOT / 'include/internal' / ('csv_binding.hpp' if kind == 'publish' else 'csv_error.hpp')
+    lines = path.read_text(encoding='utf-8').splitlines()
+    matches = [n for n, text in enumerate(lines, 1) if anchor in text]
+    if len(matches) != 1:
+        raise ValueError(f'Expected one source statement for {kind} in {path.name}, found {matches}')
     name = path.relative_to(ROOT).as_posix()
-    key = f'{name}:{line}'
-    if key not in sources:
-        lines = path.read_text(encoding='utf-8').splitlines()
-        at = int(line) - 1
-        sources[key] = [max(0, at - 3) + 1, lines[max(0, at - 3):at + 4]]
+    return f'{name}:{matches[0]}', excerpt(lines, matches[0])
+
+
+def site(sources, file, line, kind):
+    key, code = operation(file, line, kind)
+    sources[key] = code
     return key
 
 
@@ -84,7 +157,8 @@ def run(mode, path, args, sources):
             stream, file, number, kind, *fields, detail = line.split('\t')
             start, end, row, col, window, limit = map(int, fields)
             event = dict(kind=kind, a=start, b=end, row=row, col=col, w=window, z=limit,
-                         site=site(sources, file, number), detail=detail)
+                         site=site(sources, file, number, kind), detail=detail,
+                         hook=f'{Path(file).resolve().relative_to(ROOT).as_posix()}:{number}')
             if stream == 'E':
                 events.append(event)
             else:
@@ -94,7 +168,7 @@ def run(mode, path, args, sources):
                 block = source.read(width).hex()
                 source.seek(start)
                 index.append(dict(event, detail=reason, masks=masks, block=block,
-                                  excerpt=source.read(80).hex(), handoff=site(sources, file, number)))
+                                  excerpt=source.read(80).hex(), handoff=site(sources, file, number, 'fallback')))
     return dict(backend=backend, width=width, blocks=blocks, reused=reused, rows=rows,
                 count=count, skipped=skipped, truncated=truncated, consumed=consumed,
                 digest=str(digest), error=error.decode(errors='replace'), totals=totals,

@@ -15,7 +15,26 @@ def capture(source, output, *flags):
                     '--check', '--no-build', *flags], check=True)
     html = output.read_text(encoding='utf-8')
     payload = html.split('<script id="capture" type="application/json">')[1].split('</script>')[0]
-    sample = json.loads(payload)['samples'][0]
+    data = json.loads(payload)
+    sample = data['samples'][0]
+    for key, code in data['sources'].items():
+        path, line = key.rsplit(':', 1)
+        original = (HERE.parents[1] / path).read_text(encoding='utf-8').splitlines()
+        assert int(line) in dict(code)
+        for number, text in code:
+            assert text == original[number - 1]
+            assert 'CSV_TRACE_CAPTURE' not in text and 'trace.' not in text
+    for run in sample['runs']:
+        for event in run['events'] + run['index']:
+            key = event['site']
+            active = dict(data['sources'][key])[int(key.rsplit(':', 1)[1])]
+            assert key != event['hook']
+            if event['kind'] == 'publish':
+                assert 'commit_bound_value' in active
+            if event['kind'] == 'reuse':
+                assert 'cursor->separators' in active
+            if 'handoff' in event:
+                assert event['handoff'] in data['sources']
     for run in sample['runs']:
         assert sum(run['totals']) == sample['size'] == source.stat().st_size
         assert run['consumed'] == sum(run['totals'][:7])

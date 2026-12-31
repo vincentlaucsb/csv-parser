@@ -27,6 +27,13 @@ Doxygen HTML page can also use
    storage retained by the binding. Switch files for the complete,
    two-column mapping in `dense.csv`.
 
+**Native source** highlights the C++ statement behind each event. For
+example, **Publish** shows the binding copying staged values into the
+caller's destinations. The generator matches statements by source text
+and keeps their original line numbers. Gaps omit blank lines and tracing
+code. The event's `hook` in the embedded data records where the recorder
+observed it. Rebuild after changing C++ so both locations stay current.
+
 The page shows a developer experiment. Normal serial bound reads keep
 the DFA. The [paired measurements](../../benchmarks/internal/read/resumption.md)
 explain why. Scanner timings alone gave a different answer from

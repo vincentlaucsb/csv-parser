@@ -33,6 +33,7 @@ try {
     await click('#on');
     await page.getByRole('button', { name: 'Reuse', exact: true }).click();
     assert.match(await text('#step'), /ROW 3.*REUSE/);
+    assert.match(await text('#code .hit'), /separators = cursor->separators/);
     await page.keyboard.press('ArrowLeft');
     assert.match(await text('#step'), /RESUME/);
     await click('#next');
@@ -42,6 +43,7 @@ try {
     assert.match(await text('#position'), /DFA \[84, 94\)/);
     await click('#next');
     assert.match(await text('#step'), /FALLBACK/);
+    assert.match(await text('#code .hit'), /parse_prepared_prefix/);
     await click('#later');
     assert.match(await text('#position'), /DFA \[94, 105\)/);
     await click('#later');
@@ -71,6 +73,10 @@ try {
     await open('build/hostile.html');
     await click('#replayTab');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    assert.match(await text('#source'), /csv_binding\.hpp:\d+$/);
+    assert.match(await text('#code .hit'), /commit_bound_value/);
+    assert.doesNotMatch(await text('#code'), /CSV_TRACE_CAPTURE/);
+    assert.ok(await page.locator('#code').evaluate(el => el.scrollWidth <= el.clientWidth));
     assert.ok((await text('#members')).includes('é</script>'));
     assert.deepEqual(failures, []);
     console.log('Offline replay and fallback navigation passed.');
