@@ -36,6 +36,9 @@ namespace csv { namespace internals { namespace simd {
             // The caller skips quoted text containing no quotes.
             if (quotes || previous_close) {
                 const auto quoted = quote_parity(quotes) ^ (Mask{0} - inside);
+#ifdef CSV_CAPTURE
+                CSV_CAPTURE(parity, quoted);
+#endif
                 const auto opens = quotes & quoted;
                 const auto closes = quotes & ~quoted;
                 if ((opens & ~((special << 1) | Mask(previous_special))) ||
@@ -106,6 +109,9 @@ namespace csv { namespace internals { namespace simd {
                     lines = cursor->lines;
                     crlf = cursor->crlf;
                     pending_linefeed = cursor->pending_linefeed;
+#ifdef CSV_CAPTURE
+                    CSV_CAPTURE(reuse, base, start, separators);
+#endif
                 } else {
                     const auto low = load_lane(data + base);
                     const auto high = load_lane(data + base + SIMD_BLOCK_SIZE);
@@ -114,14 +120,25 @@ namespace csv { namespace internals { namespace simd {
                     // With quoting disabled the quote sentinel repeats the
                     // delimiter. In quoted text only a quote can end the run.
                     const auto quotes = pair_bits(low_quotes, high_quotes) & quote_mask;
+#ifdef CSV_CAPTURE
+                    CSV_CAPTURE(load, base, quotes, state.inside);
+#endif
                     if (state.inside && !quotes) continue;
 
                     const auto left = classify(low, low_quotes, sentinels);
                     const auto right = classify(high, high_quotes, sentinels);
                     const auto special = pair_bits(left.special, right.special);
+#ifdef CSV_CAPTURE
+                    CSV_CAPTURE(special, special);
+#endif
                     if (!special) {
                         // Ordinary text after a closing quote requires the DFA.
-                        if (state.previous_close) return {start, row_start, field_count, false};
+                        if (state.previous_close) {
+#ifdef CSV_CAPTURE
+                            CSV_CAPTURE(reject, start, field_count, "Text after a closing quote");
+#endif
+                            return {start, row_start, field_count, false};
+                        }
                         state.previous_special = false;
                         continue;
                     }
@@ -129,8 +146,12 @@ namespace csv { namespace internals { namespace simd {
                     // A validated quoted field closes just before its separator,
                     // including when the closing quote ended the preceding lane.
                     quoted_ends = (quotes << 1) | Mask(state.previous_close);
-                    if (!state.boundaries(special, quotes, separators, doubled))
+                    if (!state.boundaries(special, quotes, separators, doubled)) {
+#ifdef CSV_CAPTURE
+                        CSV_CAPTURE(reject, start, field_count, "Ambiguous quote placement");
+#endif
                         return {start, row_start, field_count, false};
+                    }
                     if (!separators) {
                         carried_escape = carried_escape || doubled != 0;
                         continue;
@@ -154,6 +175,9 @@ namespace csv { namespace internals { namespace simd {
                     // A doubled quote in an unfinished field belongs to the
                     // first separator, even at bit zero.
                     doubled |= Mask(carried_escape);
+#ifdef CSV_CAPTURE
+                    CSV_CAPTURE(masks, separators, doubled, lines, crlf);
+#endif
                 }
                 while (separators) {
                     const auto bit = first_mask_bit(separators);
@@ -191,6 +215,9 @@ namespace csv { namespace internals { namespace simd {
                     doubled &= ~through;
                     if (Bounded && ends_row) {
                         *raw_end = end;
+#ifdef CSV_CAPTURE
+                        CSV_CAPTURE(pause, end, next, separators);
+#endif
                         if (next < base + scan_width) {
                             *cursor = {base, state, separators, doubled, quoted_ends,
                                 lines, crlf, pending_linefeed, true};

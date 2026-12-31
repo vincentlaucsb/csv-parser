@@ -127,6 +127,9 @@ namespace csv {
             const auto result = parse_orchestrator_->parse_header(window_, limit, error_);
             if (error_) return;
             const bool need_more = limit != 0 && !result.completed_row();
+#ifdef CSV_CAPTURE
+            CSV_CAPTURE(header, window_.offset, result.skipped_prefix_length, result.complete_prefix_length);
+#endif
             // Fold a partial stream preview into the requested data window so
             // speculation sees its full budget. A file preview ending inside
             // a record retries from the record boundary (issue #337).

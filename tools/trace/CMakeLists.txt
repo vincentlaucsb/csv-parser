@@ -1,0 +1,33 @@
+if(CSV_ENABLE_THREADS OR NOT CSV_ENABLE_EXCEPTIONS)
+    message(FATAL_ERROR "The native trace needs CSV_ENABLE_THREADS=OFF and exceptions enabled")
+endif()
+
+# Recompile the reader privately. Mixing macro settings in a single
+# executable would give the scanner conflicting inline definitions.
+get_target_property(sources csv SOURCES)
+get_target_property(root csv SOURCE_DIR)
+list(TRANSFORM sources PREPEND "${root}/")
+add_executable(csv_trace EXCLUDE_FROM_ALL main.cpp ${sources})
+target_link_libraries(csv_trace PRIVATE csv_float_backend)
+target_compile_features(csv_trace PRIVATE cxx_std_17)
+target_compile_definitions(csv_trace PRIVATE CSV_ENABLE_THREADS=0 CSV_EXPERIMENTAL_RESUME=1)
+if(MSVC)
+    target_compile_options(csv_trace PRIVATE /FI${CMAKE_CURRENT_SOURCE_DIR}/recorder.hpp /MP4)
+else()
+    target_compile_options(csv_trace PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/recorder.hpp)
+endif()
+if(CSV_NO_SIMD)
+    target_compile_definitions(csv_trace PRIVATE CSV_NO_SIMD=1)
+    if(MSVC)
+        target_compile_options(csv_trace PRIVATE /Od)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(csv_trace PRIVATE -fno-vectorize -fno-slp-vectorize)
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(csv_trace PRIVATE -fno-tree-vectorize)
+    endif()
+endif()
+
+# Same public binding against the stock, uninstrumented library.
+add_executable(csv_trace_control EXCLUDE_FROM_ALL main.cpp)
+target_link_libraries(csv_trace_control PRIVATE csv)
+target_compile_features(csv_trace_control PRIVATE cxx_std_17)

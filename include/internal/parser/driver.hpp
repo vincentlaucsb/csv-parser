@@ -296,6 +296,9 @@ namespace csv {
                 if (!sentinels) return false;
                 const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);
                 if (!consumed) return false;
+#ifdef CSV_CAPTURE
+                CSV_CAPTURE(dense, window_.offset, consumed);
+#endif
                 consume_window(consumed, false);
                 return true;
             }

@@ -70,6 +70,9 @@ namespace csv {
                         if (!next) break;
                         const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next];
                         if (boundary < ParseFlags::DELIMITER) break;
+#ifdef CSV_CAPTURE
+                        CSV_CAPTURE(value, "number", start - bytes_.data(), column, start, next - start);
+#endif
                         ++slot_;
                         if (boundary != ParseFlags::DELIMITER || next + 1 == end ||
                             (*parse_flags_)[next[1]] != ParseFlags::NOT_SPECIAL)
@@ -82,6 +85,9 @@ namespace csv {
                 }
 
                 void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
+#ifdef CSV_CAPTURE
+                CSV_CAPTURE(field, row_start + start, column, length, sink_->columns);
+#endif
                     if (!selected(column)) return;
                     begin_row();
                     auto field = bytes_.substr(row_start + start, length);
@@ -91,6 +97,9 @@ namespace csv {
                     }
                     if (ws_flags_) field = get_trimmed(field, *ws_flags_);
                     sink_->field(sink_->context, slot_, field);
+#ifdef CSV_CAPTURE
+                    CSV_CAPTURE(value, doubled ? "decoded" : "slice", row_start + start, column, field.data(), field.size());
+#endif
                     ++slot_;
                 }
 
@@ -104,6 +113,9 @@ namespace csv {
                         }
                     }
                     sink_->row(sink_->context, width, bytes_.substr(start, end - start), source_start_ + start);
+#ifdef CSV_CAPTURE
+                    CSV_CAPTURE(stage, start, end, width);
+#endif
                     slot_ = 0;
                     started_ = false;
                 }
