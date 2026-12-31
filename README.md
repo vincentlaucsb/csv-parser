@@ -380,6 +380,10 @@ Questions about extremely edge-case behavior (e.g. "what should `,,,` return?") 
 
 ## Documentation
 
+[Step through a CSV record](https://vincentlaucsb.github.io/csv-parser/trace.html)
+to see how the reader handles quoted commas and fills a struct. The
+[trace guide](tools/trace/README.md) shows how to record a local file.
+
 In addition to the [Features & Examples](#features--examples) below, an [extensive documentation site](https://vincentlaucsb.github.io/csv-parser/) contains more examples, details, interesting features, and instructions for less common use cases.
 
 ## Sponsors

@@ -43,6 +43,11 @@ the opposite order.
 
 \snippet{trimleft} tests/bound_reads/test_bound_reads.cpp Local trade variables
 
+[Replay a bound read](trace.html) to see why the comma in `"Fig, red"`
+stays in one field. Switch between two native recordings to compare
+scalar scanning with an experimental SIMD path. Open **Summary** to
+find where that path hands a field back to the state machine.
+
 You can bind members of an existing object too. For instance,
 `csv::column("ticker", trade.symbol)` reads `ticker` into `trade.symbol`.
 To select the first few columns in order, pass destinations directly to

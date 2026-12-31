@@ -317,6 +317,54 @@ the callback returns.
 Guarded capacity estimates use the file preview or splitter sample and
 leave small inputs on normal growth.
 
+### Experimental serial resumption
+
+The [trace recorder](../../tools/trace/README.md) enables this branch
+only in its own build. It changes no public API or worker handoff.
+
+```mermaid
+flowchart LR
+  R[try_read_row with a binding] --> B{Buffered row}
+  B -->|yes| C[convert_ordinary]
+  B -->|no| D{Dense plan}
+  D -->|yes| T[next_typed]
+  D -->|no| N[next_bound]
+  T -->|incomplete| N
+  N --> W{Same retained window}
+  W -->|no| P[parse_prefix with DFA]
+  W -->|yes| S[resume_prefix]
+  S -->|default or ineligible| A[DFA]
+  S -->|experimental SIMD without trim| X[Restore masks or load a block]
+  X -->|tail or rejection| A
+  X -->|row stop| F[BoundOutput staging]
+  A --> F
+  P --> F
+  F --> V[Check width and conversion]
+  C --> J[Commit or report error]
+  T -->|complete| J
+  V --> J
+  click S "../../include/internal/parser/core.hpp"
+  click N "../../include/internal/parser/driver.cpp"
+  click X "../../include/internal/simd/blocks.hpp"
+```
+
+The driver clears resume eligibility on consumption, repositioning and
+before calling the sink. Only a successful read with a retained suffix
+restores it. A new chunk clears the cursor in BoundOutput. The cursor
+holds offsets and bits, never pointers. Quote state belongs to the end
+of the classified block. The scanner owns the next logical row. Only
+the latter advances on a pause. Scalar conversion can advance staging
+slots independently. After a rejection the DFA starts at the first
+uncommitted field. The next record may try blocks again.
+
+The DFA has its own single-lane cache in CSVScanner. Dense string
+conversion uses BoundStringScan within one read_record call. Neither
+shares the experimental cursor. Stoppable callbacks can resume within
+one visitor, but use DirectOutput and keep the DFA. The JavaScript
+bridge calls parse_prefix on a fresh batch and compacts bytes in place.
+Neither caller opts in. Parallel validation and unbounded parse_chunk
+keep the existing block traversal.
+
 ## Serial callback execution
 
 ```mermaid
@@ -462,6 +510,7 @@ flowchart LR
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | The caller finishes each record before checking the next row. A failure preserves earlier results in the batch. |
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
+| Experimental serial bound resume | BoundOutput, same window | Saved masks or full blocks, DFA on startup, trim, tails or rejection | Caller, developer trace only |
 | Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |

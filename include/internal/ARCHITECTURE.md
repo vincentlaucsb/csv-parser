@@ -11,6 +11,9 @@ The scanner and [doubled-quote decoder](https://github.com/vincentlaucsb/csv-par
 resolved dialect. The block parser calls the selected output policy
 directly. It returns the row offset, field count and first uncommitted
 byte to the scanner, which owns the state across chunks.
+The [trace explorer](trace.html) also shows an opt-in experiment.
+Its serial bound output saves the remaining masks between reads of the
+same window. Default builds keep bounded reads on the DFA.
 Follow the [hot path guidance](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/AGENTS.md#hot-paths-and-indirection)
 when routing fields directly to the selected output policy.
 
