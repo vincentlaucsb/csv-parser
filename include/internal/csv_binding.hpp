@@ -519,7 +519,7 @@ namespace csv {
         static size_t stage_plain_row(void* context, const char* row, size_t start, Mask fields) {
             auto& binding = *static_cast<CSVBinding*>(context);
             binding.plan_->begin(binding.staged_);
-            return binding.stage_plain<0>(row, start, fields, 0, 0);
+            return binding.template stage_plain<0>(row, start, fields, 0, 0);
         }
 #endif
 
