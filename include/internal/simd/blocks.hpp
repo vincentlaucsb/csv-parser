@@ -71,6 +71,9 @@ namespace csv { namespace internals { namespace simd {
         bool pending_linefeed;
         bool valid;
     };
+
+    template<class Output>
+    CSV_FORCE_INLINE bool stage_plain_row(Output&, size_t, Mask, size_t&) { return false; }
 #endif
 
     class BlockParser {
@@ -98,7 +101,13 @@ namespace csv { namespace internals { namespace simd {
 
             // Snapshot the broadcasts once. Publishing fields can otherwise
             // force a reload through the scanner after each call.
+#ifdef CSV_EXPERIMENTAL_RESUME
+            // A bounded call often consumes just the saved separators.
+            // Avoid copying all four broadcasts before looking at them.
+            typename std::conditional<Bounded, const SentinelVecs&, const SentinelVecs>::type sentinels = sentinels_;
+#else
             const auto sentinels = sentinels_;
+#endif
             const auto quote_mask = static_cast<Mask>(quote_mask_);
             QuoteState state;
             bool carried_escape = false;
@@ -204,6 +213,24 @@ namespace csv { namespace internals { namespace simd {
 #endif
 #ifdef CSV_EXPERIMENTAL_RESUME
                 }
+                // With a complete unquoted record, the binding can stage
+                // its selected fields with a single call. A lone low
+                // bit means a blank line, which has no fields.
+                const Mask endings = lines & separators;
+                if (Bounded && endings && !field_count && start >= base) {
+                    const auto last = endings & (Mask{0} - endings);
+                    const auto fields = separators & (last | (last - 1));
+                    const auto relative = fields >> (start - base);
+                    if (!(quoted_ends & fields) && relative != 1 &&
+                        stage_plain_row(output, start, relative, field_count)) {
+                        const auto end = base + first_mask_bit(last);
+                        const auto next = end + 1 + ((crlf & last) != 0);
+                        output.end_row(row_start, end, field_count);
+                        return suspend(cursor, raw_end, end, next, size,
+                            {base, state, separators & ~fields, doubled, quoted_ends,
+                                lines, crlf, pending_linefeed, true});
+                    }
+                }
 #endif
                 while (separators) {
                     const auto bit = first_mask_bit(separators);
@@ -241,15 +268,9 @@ namespace csv { namespace internals { namespace simd {
                     doubled &= ~through;
 #ifdef CSV_EXPERIMENTAL_RESUME
                     if (Bounded && ends_row) {
-                        *raw_end = end;
-#ifdef CSV_TRACE_CAPTURE
-                        CSV_TRACE_CAPTURE(pause, end, next, separators);
-#endif
-                        if (next < base + scan_width) {
-                            *cursor = {base, state, separators, doubled, quoted_ends,
-                                lines, crlf, pending_linefeed, true};
-                        }
-                        return {next, next, 0, pending_linefeed && next == size};
+                        return suspend(cursor, raw_end, end, next, size,
+                            {base, state, separators, doubled, quoted_ends,
+                                lines, crlf, pending_linefeed, true});
                     }
 #endif
                 }
@@ -259,6 +280,17 @@ namespace csv { namespace internals { namespace simd {
         }
 
     private:
+#ifdef CSV_EXPERIMENTAL_RESUME
+        static CSV_FORCE_INLINE BlockResult suspend(BlockCursor* cursor, size_t* raw_end,
+            size_t end, size_t next, size_t size, const BlockCursor& rest) {
+            *raw_end = end;
+#ifdef CSV_TRACE_CAPTURE
+            CSV_TRACE_CAPTURE(pause, end, next, rest.separators);
+#endif
+            if (next < rest.base + scan_width) *cursor = rest;
+            return {next, next, 0, rest.pending_linefeed && next == size};
+        }
+#endif
         const SentinelVecs& sentinels_;
         std::uint64_t quote_mask_;
         bool join_crlf_;

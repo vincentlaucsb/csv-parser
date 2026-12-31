@@ -336,7 +336,10 @@ flowchart LR
   S -->|default or ineligible| A[DFA]
   S -->|experimental SIMD without trim| X[Restore masks or load a block]
   X -->|tail or rejection| A
-  X -->|row stop| F[BoundOutput staging]
+  X -->|plain row in one block and increasing sparse columns| G[CSVBinding stage_plain]
+  G --> F[BoundOutput end_row]
+  X -->|other rows| H[Stage fields separately]
+  H --> F
   A --> F
   P --> F
   F --> V[Check width and conversion]
@@ -356,6 +359,15 @@ of the classified block. The scanner owns the next logical row. Only
 the latter advances on a pause. Scalar conversion can advance staging
 slots independently. After a rejection the DFA starts at the first
 uncommitted field. The next record may try blocks again.
+
+For an eligible sparse binding, the first line ending in the validated
+separator mask bounds a complete row. If that row starts in the same
+block and has no quoted fields, the binding walks its separators once
+in physical order. It counts skipped and trailing fields for the width
+check. The scanner keeps the rest of the block for the next call.
+Blank lines, reordered or repeated columns and rows spanning blocks
+use the existing field callbacks. A failed conversion still goes through
+the reader's usual width and publication checks.
 
 The DFA has its own single-lane cache in CSVScanner. Dense string
 conversion uses BoundStringScan within one read_record call. Neither
@@ -510,7 +522,7 @@ flowchart LR
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | The caller finishes each record before checking the next row. A failure preserves earlier results in the batch. |
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
-| Experimental serial bound resume | BoundOutput, same window | Saved masks or full blocks, DFA on startup, trim, tails or rejection | Caller, developer trace only |
+| Experimental serial bound resume | BoundOutput, same window | Saved masks or full blocks, one staging call for eligible plain rows, DFA on startup, trim, tails or rejection | Caller, developer trace only |
 | Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
