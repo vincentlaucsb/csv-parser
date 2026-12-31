@@ -353,7 +353,8 @@ flowchart LR
 The driver clears resume eligibility on consumption, repositioning and
 before calling the sink. Only a successful read with a retained suffix
 restores it. A new chunk clears the cursor in BoundOutput. The cursor
-holds offsets and bits, never pointers. Quote state belongs to the end
+holds offsets and fixed-width masks. A different SIMD width causes a
+fresh scan at the next row boundary. Quote state belongs to the end
 of the classified block. The scanner owns the next logical row. Only
 the latter advances on a pause. Scalar conversion can advance staging
 slots independently. After a rejection the DFA starts at the first

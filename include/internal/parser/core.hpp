@@ -488,7 +488,7 @@ namespace csv {
                 // A new slice can start inside a quoted field. Once the DFA
                 // finishes that row, both modes can consume whole blocks.
                 if ((!Bounded || cursor) && !has_ws_trimming_ &&
-                    ((cursor && cursor->valid) || in.size() - data_pos_ >= simd::scan_width)) {
+                    ((cursor && cursor->width) || in.size() - data_pos_ >= simd::scan_width)) {
                     if (start_boundary_pending_) {
                         size_t first = 1;
                         parse<true>(first);

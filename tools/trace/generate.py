@@ -57,7 +57,7 @@ OPERATIONS = {
     'parity': 'const auto quoted = quote_parity(',
     'masks': 'separators &= ~((crlf << 1)',
     'pause': 'if (--budget->remaining == 0)',
-    'reuse': 'separators = cursor->separators;',
+    'reuse': 'separators = static_cast<Mask>(cursor->separators);',
     'fallback': 'while (this->data_pos_ < in.size())',
     'tail': 'while (this->data_pos_ < in.size())',
     'scan': '++data_pos_;',

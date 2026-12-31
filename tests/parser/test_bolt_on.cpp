@@ -67,10 +67,15 @@ TEST_CASE("A bounded batch saves the first unconsumed separator", "[simd][bolt]"
     const auto batch = scanner.parse_prefix(input, {}, events, {}, 3, true);
     REQUIRE(batch.complete_prefix_length == 15);
     CHECK(batch.first_row_raw_end == 5);
-    const auto& cursor = scanner.output_policy().cursor;
-    REQUIRE(cursor.valid);
+    auto& cursor = scanner.output_policy().cursor;
+    REQUIRE(cursor.width == simd::scan_width);
     CHECK(cursor.base == 6);
     CHECK(simd::first_mask_bit(cursor.separators) == 10);
+    if (GENERATE(false, true)) {
+        // A different SIMD width must reclassify from the row boundary.
+        cursor.width = simd::scan_width == 64 ? 32 : 64;
+        cursor.separators &= cursor.separators - 1;
+    }
     const auto next = scanner.resume_prefix(events, true);
     CHECK(next.first_row_raw_end == 3);
     CHECK(next.complete_prefix_length == 4);

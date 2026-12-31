@@ -2,8 +2,8 @@
 
 #include "scan.hpp"
 
-#if CSV_SIMD_ENABLED
 namespace csv { namespace internals { namespace simd {
+#if CSV_SIMD_ENABLED
     constexpr size_t last_bit = scan_width - 1;
 
     // Prefix XOR marks the bytes inside a quoted field. The caller
@@ -19,12 +19,14 @@ namespace csv { namespace internals { namespace simd {
 #endif
         return mask;
     }
+#endif
 
     struct QuoteState {
         bool inside = false;
         bool previous_close = false;
         bool previous_special = true;
 
+#if CSV_SIMD_ENABLED
         // Validate before emitting any boundary in these lanes. Inside
         // a conventional quoted field each adjacent close/open pair
         // represents one doubled quote. Literal quotes need the DFA.
@@ -52,23 +54,26 @@ namespace csv { namespace internals { namespace simd {
             previous_special = (special >> last_bit) != 0;
             return true;
         }
+#endif
     };
 
+    // Keep the scanner layout stable across library and consumer SIMD
+    // settings. Zero width invalidates the masks. Quote state describes
+    // the far end of the block, not the next logical row.
+    struct BlockCursor {
+        size_t base;
+        QuoteState state;
+        bool pending_linefeed;
+        std::uint8_t width;
+        std::uint64_t separators, doubled, quoted_ends, lines, crlf;
+    };
+
+#if CSV_SIMD_ENABLED
     struct BlockResult {
         size_t next;
         size_t row_start;
         size_t field_count;
         bool pending_linefeed;
-    };
-
-    // These masks describe the rest of a validated block. State is the
-    // parity at its far end. The scanner owns the next logical row offset.
-    struct BlockCursor {
-        size_t base;
-        QuoteState state;
-        Mask separators, doubled, quoted_ends, lines, crlf;
-        bool pending_linefeed;
-        bool valid;
     };
 
     struct BlockBudget {
@@ -103,18 +108,19 @@ namespace csv { namespace internals { namespace simd {
             bool carried_escape = false;
             bool pending_linefeed = false;
             auto* cursor = Bounded ? budget->cursor : nullptr;
-            const bool resume = Bounded && cursor->valid;
+            bool resume = Bounded && cursor->width == scan_width;
+            if (Bounded) cursor->width = 0;
             size_t base = resume ? cursor->base : start;
             for (; size - base >= scan_width; base += scan_width) {
                 Mask separators, doubled, quoted_ends, lines, crlf;
-                if (Bounded && cursor->valid) {
-                    cursor->valid = false;
+                if (resume) {
+                    resume = false;
                     state = cursor->state;
-                    separators = cursor->separators;
-                    doubled = cursor->doubled;
-                    quoted_ends = cursor->quoted_ends;
-                    lines = cursor->lines;
-                    crlf = cursor->crlf;
+                    separators = static_cast<Mask>(cursor->separators);
+                    doubled = static_cast<Mask>(cursor->doubled);
+                    quoted_ends = static_cast<Mask>(cursor->quoted_ends);
+                    lines = static_cast<Mask>(cursor->lines);
+                    crlf = static_cast<Mask>(cursor->crlf);
                     pending_linefeed = cursor->pending_linefeed;
 #ifdef CSV_TRACE_CAPTURE
                     CSV_TRACE_CAPTURE(reuse, base, start, separators);
@@ -223,8 +229,8 @@ namespace csv { namespace internals { namespace simd {
                         if (budget->first_end == static_cast<size_t>(-1)) budget->first_end = end;
                         if (--budget->remaining == 0) {
                             if (next < base + scan_width) {
-                                *cursor = {base, state, separators, doubled, quoted_ends,
-                                    lines, crlf, pending_linefeed, true};
+                                *cursor = {base, state, pending_linefeed, scan_width,
+                                    separators, doubled, quoted_ends, lines, crlf};
                             }
 #ifdef CSV_TRACE_CAPTURE
                             CSV_TRACE_CAPTURE(pause, end, next, separators);
@@ -243,5 +249,5 @@ namespace csv { namespace internals { namespace simd {
         std::uint64_t quote_mask_;
         bool join_crlf_;
     };
-}}}
 #endif
+}}}
