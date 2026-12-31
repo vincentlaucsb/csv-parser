@@ -92,7 +92,8 @@ try {
     assert.match(await text('#position'), /DFA \[84, 94\)/);
     await click('#next');
     assert.match(await text('#step'), /FALLBACK/);
-    assert.match(await text('#code .hit'), /parse_prepared_prefix/);
+    assert.match(await text('#source'), /parser\/core\.hpp:\d+$/);
+    assert.match(await text('#code .hit'), /while \(this->data_pos_ < in\.size\(\)\)/);
     await click('#later');
     assert.match(await text('#position'), /DFA \[94, 105\)/);
     await click('#later');
