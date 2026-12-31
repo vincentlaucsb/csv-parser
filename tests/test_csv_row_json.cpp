@@ -208,29 +208,24 @@ TEST_CASE("JSON normalizes digits around decimal points and exponents", "[csv_ro
     CHECK_FALSE(error);
 }
 
-TEST_CASE("JSON number formatting recognizes only ASCII whitespace and digits", "[csv_row_to_json]") {
-    const std::string spaces = " \t\n\v\f\r";
-    const std::string digits = "0123456789";
-    for (int byte = 0; byte < 256; ++byte) {
-        CAPTURE(byte);
-        const char ch = static_cast<char>(byte);
-        CHECK(internals::is_ascii_space(ch) == (spaces.find(ch) != std::string::npos));
-        CHECK(internals::is_ascii_digit(ch) == (digits.find(ch) != std::string::npos));
-    }
-}
-
-TEST_CASE("JSON numeric helpers leave prior output intact when no number is appended", "[csv_row_to_json]") {
-    std::string out = "prefix";
-    SECTION("Empty or whitespace-only input") {
-        const auto value = GENERATE(as<std::string>{}, "", " \t\n\v\f\r");
-        internals::append_json_number(out, value);
-        CHECK(out == "prefix");
-    }
-    SECTION("Missing, malformed or out-of-range hexadecimal digits") {
-        const auto value = GENERATE(as<std::string>{}, "0x", "0x2G", "0x8000000000000000");
-        CHECK_FALSE(internals::append_json_hex_integer(out, value));
-        CHECK(out == "prefix");
-    }
+TEST_CASE("JSON preserves nonnumeric text and exact decimal spelling", "[csv_row_to_json]") {
+    const auto names = std::make_shared<internals::ColNames>(std::vector<std::string>{"value"});
+    const internals::JsonConverter converter(names);
+    const auto json = [&](csv::string_view value) {
+        return converter.row_to_json<false>(1, [&](size_t) { return value; });
+    };
+    CHECK(json({}) == "[null]");
+    CHECK(json(" \t\n\v\f\r") == "[null]");
+    CHECK(json(" true ") == R"([" true "])");
+    CHECK(json(" 2024-01-31 ") == R"([" 2024-01-31 "])");
+    CHECK(json("-000") == "[-0]");
+    CHECK(json("-0x0") == "[0]");
+    CHECK(json("0x") == R"(["0x"])");
+    CHECK(json("0x2G") == R"(["0x2G"])");
+    CHECK(json("0x8000000000000000") == R"(["0x8000000000000000"])");
+    CHECK(json("+0001234567890123456789012345") == "[1234567890123456789012345]");
+    CHECK(json("  -001.2300E+07 ") == "[-1.2300E+07]");
+    CHECK(json(csv::string_view("a\0b", 3)) == R"(["a\u0000b"])");
 }
 
 TEST_CASE("Checked serialization reports unknown names and mismatched widths", "[explicit_errors]") {

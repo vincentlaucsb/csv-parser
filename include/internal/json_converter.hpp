@@ -4,7 +4,6 @@
 
 #pragma once
 
-#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,131 +27,54 @@ namespace csv {
             "\\u001c", "\\u001d", "\\u001e", "\\u001f"
         };
 
-        CSV_INLINE_VARIABLE const char* const json_quote_escape_sequence = "\\\"";
-        CSV_INLINE_VARIABLE const char* const json_backslash_escape_sequence = "\\\\";
+        inline void append_json_escaped(std::string& out, csv::string_view s) {
+            size_t start = 0;
+            for (size_t i = 0; i < s.size(); ++i) {
+                const auto c = static_cast<unsigned char>(s[i]);
+                if (c >= 0x20 && c != '"' && c != '\\') continue;
 
-        CSV_CONST inline const char* json_escape_sequence(unsigned char c) noexcept {
-            if (c < 0x20) {
-                return json_control_escape_sequences[c];
+                if (i != start) out.append(s.data() + start, i - start);
+                out += c < 0x20 ? json_control_escape_sequences[c] : (c == '"' ? "\\\"" : "\\\\");
+                start = i + 1;
             }
-
-            if (c == '"') {
-                return json_quote_escape_sequence;
-            }
-
-            if (c == '\\') {
-                return json_backslash_escape_sequence;
-            }
-
-            return nullptr;
+            if (start < s.size()) out.append(s.data() + start, s.size() - start);
         }
 
-        inline std::size_t json_extra_space(csv::string_view s) noexcept {
-            std::size_t result = 0;
-
-            for (csv::string_view::size_type i = 0; i < s.size(); ++i) {
-                const unsigned char c = static_cast<unsigned char>(s[i]);
-                const char* escape_sequence = json_escape_sequence(c);
-                if (escape_sequence) {
-                    result += std::strlen(escape_sequence) - 1;
-                }
-            }
-
-            return result;
-        }
-
-        inline void append_json_escaped(std::string& out, csv::string_view s) noexcept {
-            const std::size_t extra = json_extra_space(s);
-            if (extra == 0) {
-                out.append(s.data(), s.size());
-                return;
-            }
-
-            const std::size_t original_size = out.size();
-            out.resize(original_size + s.size() + extra);
-            char* dest = &out[original_size];
-            std::size_t pos = 0;
-
-            for (csv::string_view::size_type i = 0; i < s.size(); ++i) {
-                const unsigned char c = static_cast<unsigned char>(s[i]);
-                const char* escape_sequence = json_escape_sequence(c);
-                if (escape_sequence) {
-                    const std::size_t escape_length = std::strlen(escape_sequence);
-                    std::memcpy(dest + pos, escape_sequence, escape_length);
-                    pos += escape_length;
-                } else {
-                    dest[pos++] = static_cast<char>(c);
-                }
-            }
-        }
-
-        inline std::string json_escape_string(csv::string_view s) noexcept {
+        inline std::string json_escape_string(csv::string_view s) {
             std::string out;
-            out.reserve(s.size() + json_extra_space(s));
             append_json_escaped(out, s);
             return out;
         }
 
-        CSV_CONST inline bool is_ascii_space(char c) noexcept {
-            return c == ' ' || (c >= '\t' && c <= '\r');
+        // Keep std::to_string's temporary buffer out of the decimal formatter on MSVC.
+#ifdef _MSC_VER
+        __declspec(noinline)
+#endif
+        inline void append_hex_as_decimal(std::string& out, std::int64_t value) {
+            out += std::to_string(value);
         }
 
-        CSV_CONST inline bool is_ascii_digit(char c) noexcept {
-            return c >= '0' && c <= '9';
-        }
-
-        /** Append a numeric field as a JSON number.
-         *
-         *  data_type() accepts surrounding whitespace, a '+' sign, leading zeros,
-         *  and a '.' without a digit on one side, none of which JSON allows.
-         */
-        inline void append_json_number(std::string& out, csv::string_view value) noexcept {
-            size_t first = 0;
-            size_t last = value.size();
-            while (first < last && is_ascii_space(value[first])) {
-                ++first;
+        /** Keep decimal precision and exponent spelling while fixing CSV-only syntax. */
+        inline void append_json_number(std::string& out, csv::string_view number, const CSVFieldScalar& scalar) {
+            const bool negative = number.front() == '-';
+            if (negative || number.front() == '+') number.remove_prefix(1);
+            if (scalar.type <= DataType::CSV_INT64 && number.size() > 1 &&
+                (number[1] == 'x' || number[1] == 'X')) {
+                append_hex_as_decimal(out, scalar.integer);
+                return;
             }
 
-            while (last > first && is_ascii_space(value[last - 1])) {
-                --last;
-            }
+            if (negative) out += '-';
+            while (number.size() > 1 && number.front() == '0' && classify_scalar::is_ascii_digit(number[1]))
+                number.remove_prefix(1);
 
-            if (first < last && (value[first] == '+' || value[first] == '-')) {
-                if (value[first] == '-') {
-                    out += '-';
-                }
-                ++first;
-            }
-
-            while (first + 1 < last && value[first] == '0' && is_ascii_digit(value[first + 1])) {
-                ++first;
-            }
-
-            if (first < last && value[first] == '.') {
-                out += '0';
-            }
-
-            for (size_t i = first; i < last; ++i) {
-                out += value[i];
-                if (value[i] == '.' && (i + 1 == last || !is_ascii_digit(value[i + 1]))) {
+            if (number.front() == '.') out += '0';
+            for (size_t i = 0; i < number.size(); ++i) {
+                out += number[i];
+                if (number[i] == '.' &&
+                    (i + 1 == number.size() || !classify_scalar::is_ascii_digit(number[i + 1])))
                     out += '0';
-                }
             }
-        }
-
-        /** JSON has no hexadecimal literal, so write 0x-prefixed integers in decimal. */
-        inline bool append_json_hex_integer(std::string& out, csv::string_view value) {
-            if (value.find_first_of("xX") == csv::string_view::npos) {
-                return false;
-            }
-
-            long long parsed = 0;
-            if (!classify_scalar::parse_hex(value.data(), value.data() + value.size(), parsed)) {
-                return false;
-            }
-
-            out += std::to_string(parsed);
-            return true;
         }
 
         class JsonConverter {
@@ -222,12 +144,16 @@ namespace csv {
             }
 
             void append_json_value(std::string& out, csv::string_view value) const {
-                const DataType type = internals::data_type(value);
-                if (type >= DataType::CSV_INT8 && type <= DataType::CSV_DOUBLE) {
-                    if (type > DataType::CSV_INT64 || !append_json_hex_integer(out, value)) {
-                        append_json_number(out, value);
-                    }
-                } else if (type == DataType::CSV_NULL) {
+                // Use the same trimmed span for classification and number formatting. Strings keep their whitespace.
+                const auto span = value.empty() ? classify_scalar::scalar_span{} :
+                    classify_scalar::trim_ascii(value.data(), value.data() + value.size());
+                CSVFieldScalar scalar;
+                scalar.type = span.first == span.last ? DataType::CSV_NULL :
+                    classify_scalar::classify_scalar<DataType, false, CSVFieldScalar&>(
+                        span.first, span.last, scalar, CSVFieldPolicyPack{});
+                if (scalar.type >= DataType::CSV_INT8 && scalar.type <= DataType::CSV_DOUBLE) {
+                    append_json_number(out, {span.first, size_t(span.last - span.first)}, scalar);
+                } else if (scalar.type == DataType::CSV_NULL) {
                     out += "null";
                 } else {
                     out += '"';
