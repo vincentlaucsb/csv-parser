@@ -8,6 +8,7 @@ import subprocess
 parser = argparse.ArgumentParser()
 parser.add_argument('output')
 parser.add_argument('--pairs', type=int, default=0)
+parser.add_argument('--candidate', default='after')
 parser.add_argument('--only', default='')
 args = parser.parse_args()
 
@@ -45,7 +46,7 @@ with open(args.output, 'w', newline='') as log:
                     for pair in range(args.pairs + 1):
                         builds = ['before', 'after'] if args.pairs else ['before']
                         for version in builds[::-1] if pair % 2 == 0 else builds:
-                            folder = Path('build', version + '-' + backend)
+                            folder = Path('build', (args.candidate if version == 'after' else version) + '-' + backend)
                             exe = next(folder.rglob('csv_parser_resume.exe'))
                             output = subprocess.check_output([exe, path, mode, str(workers),
                                                               str(count), sep], text=True).split()
