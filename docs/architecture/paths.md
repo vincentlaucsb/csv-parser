@@ -104,6 +104,7 @@ flowchart LR
   V -->|borrows descriptors| B[CallbackBatch]
   B --> I[Shared input slice or repaired seam]
   B --> E[Decoded escape storage on first use]
+  click W "../../include/internal/parser/driver.hpp"
   click B "../../include/internal/parser/callback_batch.hpp"
   click W "../../include/internal/raw_csv_data.hpp"
   click V "../../include/internal/csv_row.hpp"
@@ -403,7 +404,7 @@ seek nor a saved scanner. Each invocation creates a fresh visitor.
 flowchart LR
   Q[Reader queue] -->|pending rows first| D[Caller drains validated batches]
   Q -->|needs input| S[Existing coordinator]
-  S --> W{Split window}
+  S --> W{next_staged_window splits input?}
   W -->|yes| V[Validate ready prefixes and repair seams]
   W -->|no| L[Local compact scan]
   L --> B[CallbackBatch with input owner and decoded bytes]
@@ -417,10 +418,17 @@ flowchart LR
   J -->|another callback| Q
   J -->|ordinary or bound read| O[Restore first unread offset in resident bytes]
   click S "../../include/internal/parser/scheduler.hpp"
+  click W "../../include/internal/parser/driver.hpp"
   click B "../../include/internal/parser/callback_batch.hpp"
   click H "../../include/internal/csv_callback.hpp"
   click O "../../include/internal/csv_reader.cpp"
 ```
+
+Bound reads and compact callbacks share `next_staged_window`. A local
+scan finishes the last row at EOF and appends its payload directly.
+Only split windows use the pool. Bound reads pass the conversion plan
+and collect staged records. Callbacks pass column names and collect
+spans for delivery on the caller thread.
 
 ## Callback delivery
 

@@ -1072,8 +1072,10 @@ namespace csv {
             BoundQueue<Binding>& queue;
 
             void operator()() const {
-                const auto& plan = *static_cast<const typename Binding::Plan*>(reader.active_plan_.get());
-                reader.parser->next_bound_window(reader._chunk_size, plan, *queue.shared());
+                using Plan = typename Binding::Plan;
+                using Record = typename Binding::Record;
+                reader.parser->next_staged_window<internals::parser::BoundChunkParser<Plan, Record>, std::vector<Record>>(
+                    reader._chunk_size, static_cast<const Plan*>(reader.active_plan_.get()), *queue.shared());
             }
         };
 

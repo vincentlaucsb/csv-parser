@@ -321,6 +321,10 @@ loop as unbounded reads. The row budget controls when to save the
 remaining masks. BoundOutput still selects and stages fields. See the
 [serial resumption diagram](../../docs/architecture/paths.md#serial-resumption).
 
+Background bindings and compact callbacks share `next_staged_window`
+in the [driver](parser/driver.hpp). It runs one local scan or releases
+validated slices in order. Each caller keeps its own window budget.
+
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,
 `T` holds the selected fields. The worker uses a reader-owned conversion plan
 to stage records independently of the binding and caller destinations. Each
