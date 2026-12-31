@@ -27,6 +27,14 @@ Doxygen HTML page can also use
    storage retained by the binding. Switch files for the complete,
    two-column mapping in `dense.csv`.
 
+On **Publish**, the cursor stays at the row boundary. Mint brackets
+above the input show the visible spans that supplied the struct.
+A dense read only records the whole row, so it gets one bracket.
+On screens at least 1,280 pixels wide, **Published vector** lists
+the values published up to the current step. Rewinding removes later
+entries. This replay history copies values from the trace. The native
+demo reuses a single struct.
+
 **Native source** highlights the C++ statement behind each event. For
 example, **Publish** shows the binding copying staged values into the
 caller's destinations. The generator matches statements by source text
@@ -67,7 +75,7 @@ For a custom binding, edit `Entry` and `try_bind_columns` in
 `std::string` for an owning destination. Adjust the storage labels in
 [the viewer](../../docs/assets/trace.html) too. If you change the member
 list, update the ordered checksum, publication event in
-[recorder.hpp](recorder.hpp) and the member view in `inspect()`.
+[recorder.hpp](recorder.hpp) and the views in `inspect()` and `publishedVector()`.
 Run the same command to recompile both readers.
 
 ## What the recorder measures
