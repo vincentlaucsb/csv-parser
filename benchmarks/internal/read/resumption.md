@@ -5,6 +5,45 @@ for bounded and unbounded scans. Serial bindings save unused masks at
 the row limit in the experiment. Default bounded reads still use the
 DFA.
 
+## Shared loop at dbdd4da3
+
+On short CSV, removing the extra field walk cost the experimental
+one-worker owning projection 15.6% and 8.3% on repeat versus e66c2f48.
+Counting 256 rows per call gained 47.6% on the same input. That benchmark
+now exercises block parsing across the batch, which the earlier initial
+parse_prefix call skipped. Neither figure predicts default throughput.
+
+Default versus master 2b90d39 was noisy. Four cases lost ground twice.
+Each had opposite signs by run order in at least one trial.
+
+| Default, one worker | First | Repeat |
+|---|---:|---:|
+| Short borrowed projection | −8.3% | −2.8% |
+| Quoted 256-row scan | −6.2% | −9.8% |
+| Quoted owning rows | −3.3% | −5.4% |
+| Wide multiline 256-row scan | −7.7% | −5.1% |
+
+The four-worker quoted projection swung from −9.6% to +16.0%.
+Recheck on a quiet host before drawing a performance conclusion.
+
+[Raw times in ns](results/shared-loop.json) use fixture/case/workers
+keys. Use the [driver](resume.cpp) and [fixtures](resume.py) here for
+all four builds. On Debian 13, AMD EPYC 9V74, GCC 14.2, compile the
+driver and a unity source including the internal .cpp files in this
+order with g++ -std=c++17 -O3 -DNDEBUG -mavx2 -pthread -Iinclude.
+
+    col_names csv_format csv_reader csv_row csv_utility
+    parser/driver parser/guessing parser/mmap
+
+Define CSV_EXPERIMENTAL_RESUME=1 only for oldpr and final. Run each
+executable with file, case, workers, row count and delimiter. Pin to
+CPU 2 for serial and 2–5 for four workers. Each group warmed the file
+and builds once, then ran eight pairs in alternating order. Odd pairs
+ran master, default, oldpr, final. Even pairs reversed that order.
+Repeats started in reverse order. Report the median paired change
+100 × (baseline time / candidate time − 1). Counts and workload
+checksums matched. The four-worker CSVs processed speculative chunks.
+
 ## Earlier short record experiment
 
 The measurements below predate consolidation. In the original trial
