@@ -51,10 +51,9 @@ flowchart LR
   click M "../../include/internal/simd/scan.hpp"
 ```
 
-With SIMD enabled, unbounded scans and experimental bound reads
-without trimming use the resolved
-delimiter and quote for both paths. Commas, tabs, pipes and semicolons
-follow the same rules. The DFA resolves pending state and completes the
+With SIMD enabled, unbounded scans and serial bound reads without
+trimming use the resolved delimiter and quote for both paths. Commas,
+tabs, pipes and semicolons follow the same rules. The DFA resolves pending state and completes the
 first record of the slice. The SIMD parser then scans two native vectors
 at a time, 64 bytes on AVX2 and 32 on SSE2 and NEON. Bit zero describes
 the first byte. The selected backend determines the mask width.
@@ -318,10 +317,10 @@ the callback returns.
 Guarded capacity estimates use the file preview or splitter sample and
 leave small inputs on normal growth.
 
-### Experimental serial resumption
+### Serial resumption
 
-The [trace recorder](../../tools/trace/README.md) enables this branch
-only in its own build. It changes no public API or worker handoff.
+The [trace recorder](../../tools/trace/README.md) shows how serial
+bindings reuse a block across calls to `try_read_row`.
 
 ```mermaid
 flowchart LR
@@ -334,8 +333,8 @@ flowchart LR
   N --> W{Same retained window}
   W -->|no| P[parse_prefix with DFA]
   W -->|yes| S[resume_prefix]
-  S -->|default or ineligible| A[DFA]
-  S -->|experimental SIMD without trim| X[Restore masks or load a block]
+  S -->|scalar or trimming| A[DFA]
+  S -->|SIMD without trimming| X[Restore masks or load a block]
   X -->|tail or rejection| A
   X -->|complete fields| H[BoundOutput]
   A --> H
@@ -367,10 +366,10 @@ masks. An unlimited scan compiles out the budget check.
 
 The DFA has its own single-lane cache in CSVScanner. Dense string
 conversion uses BoundStringScan within one read_record call. Neither
-shares the experimental cursor. Stoppable callbacks can resume within
+shares the bound cursor. Stoppable callbacks can resume within
 one visitor, but use DirectOutput and keep the DFA. The JavaScript
 bridge calls parse_prefix on a fresh batch and compacts bytes in place.
-Neither caller opts in. Parallel validation and unbounded parse_chunk
+Neither caller saves block masks. Parallel validation and unbounded parse_chunk
 keep the existing block traversal.
 
 ## Serial callback execution
@@ -518,8 +517,8 @@ flowchart LR
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | The caller finishes each record before checking the next row. A failure preserves earlier results in the batch. |
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
-| Experimental serial bound resume | BoundOutput, same window | Same field loop as unbounded reads, saved masks at the row limit, DFA on startup, trim, tails or rejection | Caller, developer trace only |
-| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
+| Serial bound resume | BoundOutput, same window | Same field loop as unbounded reads, saved masks at the row limit, DFA on startup, trim, tails or rejection | Caller |
+| Background bound scanner fallback | Field readers | Unbounded slices | Background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
 | Document page or row | Indexed snapshot with sparse edits and optional projection | Advance only through the requested prefix | Caller, serialized access |

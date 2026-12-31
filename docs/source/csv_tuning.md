@@ -45,8 +45,9 @@ the opposite order.
 
 [Replay a bound read](trace.html) to see why the comma in `"Fig, red"`
 stays in one field. Switch between two native recordings to compare
-scalar scanning with an experimental SIMD path. Open **Summary** to
-find where that path hands a field back to the state machine.
+scalar and SIMD scanning. Step through **Pause** and **Reuse** to see
+how two rows share one block. Open **Summary** to find where the SIMD
+scanner hands a field back to the state machine.
 
 You can bind members of an existing object too. For instance,
 `csv::column("ticker", trade.symbol)` reads `ticker` into `trade.symbol`.

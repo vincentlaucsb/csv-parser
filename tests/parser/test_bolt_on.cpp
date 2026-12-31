@@ -13,7 +13,7 @@ namespace {
     // boundaries. Equal decoded rows alone could hide a replayed event.
     struct Trace {
         using Sink = std::vector<std::array<size_t, 5>>;
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+#if CSV_SIMD_ENABLED
         simd::BlockCursor cursor{};
         friend simd::BlockCursor* resume_cursor(Trace& trace) { return &trace.cursor; }
 #endif
@@ -59,7 +59,7 @@ namespace {
     }
 }
 
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+#if CSV_SIMD_ENABLED
 TEST_CASE("A bounded batch saves the first unconsumed separator", "[simd][bolt]") {
     CSVScanner<Trace> scanner(make_parse_flags(',', '"'), WhitespaceMap{});
     Trace::Sink events;

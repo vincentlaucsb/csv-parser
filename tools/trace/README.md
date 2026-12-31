@@ -43,10 +43,11 @@ and keeps their original line numbers. Gaps omit blank lines and tracing
 code. The event's `hook` in the embedded data records where the recorder
 observed it. Rebuild after changing C++ so both locations stay current.
 
-The page shows a developer experiment. Normal serial bound reads keep
-the DFA. The [paired measurements](../../benchmarks/internal/read/resumption.md)
-explain why. Scanner timings alone gave a different answer from
-reading into a struct.
+Both recordings use the library’s normal serial reader. The SIMD build
+can reuse the remaining masks when the next read stays in the same
+window. The scalar build uses the DFA throughout. See the
+[paired measurements](../../benchmarks/internal/read/resumption.md)
+for scanner and struct timings.
 
 ## Make a private recording
 
@@ -120,13 +121,11 @@ The browser check uses the JavaScript package's Playwright and Chromium.
 Run `npm ci --ignore-scripts` and `npx playwright install chromium`
 in `javascript/` if needed. The documentation workflow runs both checks.
 Use `--no-build` only when the executables still match the source tree.
-Use `--stock` to record the default serial dispatch in separate builds.
 
 `CSV_BUILD_TRACE_EXPLORER` defaults off. The generator builds private
 `csv_trace` executables with threads disabled, one with the compiler's
 SIMD backend, one with `CSV_NO_SIMD=ON`. Only the private recorder gets
-the forced include and only the experiment gets
-`CSV_EXPERIMENTAL_RESUME`. `--check` compares the ordered result digest,
+the forced include. `--check` compares the ordered result digest,
 row count and first 160 error bytes with uninstrumented `csv` in each
 build. A missing SIMD backend stops the build.
 

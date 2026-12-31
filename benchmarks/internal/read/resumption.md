@@ -1,9 +1,11 @@
 # Should a bound read save the rest of a block?
 
 The [explorer](../../../tools/trace/README.md) uses one separator loop
-for bounded and unbounded scans. Serial bindings save unused masks at
-the row limit in the experiment. Default bounded reads still use the
-DFA.
+for bounded and unbounded scans. Serial SIMD bindings now save unused
+masks at the row limit. The first row of a new window, trimming and
+scalar builds still use the DFA. The measurements below predate that
+change. Their “default” and “experimental” labels refer to the builds
+at the listed commits.
 
 ## Shared loop at dbdd4da3
 

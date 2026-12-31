@@ -240,7 +240,7 @@ namespace csv {
             const WhitespaceMap* trim_ = nullptr;
         };
 
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+#if CSV_SIMD_ENABLED
         template<class Policy> inline simd::BlockCursor* resume_cursor(Policy&) noexcept { return nullptr; }
 #endif
 
@@ -482,11 +482,9 @@ namespace csv {
 
 #if CSV_SIMD_ENABLED
                 simd::BlockCursor* cursor = nullptr;
-#ifdef CSV_EXPERIMENTAL_RESUME
                 // The first row of a new window always goes through the DFA.
                 if (Bounded && (!start_boundary_pending_ || remaining_rows > 1))
                     cursor = resume_cursor(output_policy_);
-#endif
                 // A new slice can start inside a quoted field. Once the DFA
                 // finishes that row, both modes can consume whole blocks.
                 if ((!Bounded || cursor) && !has_ws_trimming_ &&

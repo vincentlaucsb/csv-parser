@@ -14,17 +14,13 @@ ROOT = HERE.parents[1]
 TEMPLATE = ROOT / 'docs/assets/trace.html'
 PAGE = 256
 PREVIEW = 64 * 1024
+BUILD = ROOT / 'build/trace'
 
 
-def folder_for(mode, stock):
-    return ROOT / ('build/trace-stock' if stock else 'build/trace') / mode
-
-
-def build(mode, control, stock):
-    folder = folder_for(mode, stock)
+def build(mode, control):
+    folder = BUILD / mode
     subprocess.run(['cmake', '-S', ROOT, '-B', folder, '-DCSV_DEVELOPER=OFF',
                     '-DCSV_BUILD_TRACE_EXPLORER=ON', '-DCSV_ENABLE_THREADS=OFF',
-                    '-DCSV_TRACE_RESUME=' + ('OFF' if stock else 'ON'),
                     '-DCSV_NO_SIMD=' + ('ON' if mode == 'scalar' else 'OFF'),
                     '-DCMAKE_BUILD_TYPE=Release'], check=True)
     targets = ['csv_trace', 'csv_trace_control'] if control else ['csv_trace']
@@ -32,8 +28,8 @@ def build(mode, control, stock):
                     '--target', *targets], check=True)
 
 
-def executable(mode, target, stock):
-    folder = folder_for(mode, stock) / 'tools/trace'
+def executable(mode, target):
+    folder = BUILD / mode / 'tools/trace'
     name = target + ('.exe' if os.name == 'nt' else '')
     for path in [folder / 'Release' / name, folder / name]:
         if path.exists():
@@ -128,14 +124,14 @@ def site(sources, file, line, kind):
 def run(mode, path, args, sources):
     flags = [path, args.id, args.name, args.delimiter, args.quote, str(args.cap),
              str(args.page), str(args.window)]
-    data = subprocess.check_output([executable(mode, 'csv_trace', args.stock), *flags]).decode().splitlines()
+    data = subprocess.check_output([executable(mode, 'csv_trace'), *flags]).decode().splitlines()
     backend, *values = data[0].split(' ')
     if (backend == 'Scalar') != (mode == 'scalar'):
         raise SystemExit(f'Expected {mode}, got {backend}. Check the compiler flags.')
     width, blocks, reused, rows, count, skipped, truncated, consumed, digest = map(int, values[:-1])
     error = bytes.fromhex(values[-1])
     if args.check:
-        control = subprocess.check_output([executable(mode, 'csv_trace_control', args.stock), *flags])
+        control = subprocess.check_output([executable(mode, 'csv_trace_control'), *flags])
         stats, message = control.replace(b'\r\n', b'\n').split(b'\n', 1)
         if stats.decode() != f'{rows} {digest}' or message[:160] != error:
             raise SystemExit(f'{mode} disagrees with the stock reader.')
@@ -208,7 +204,6 @@ def main():
     parser.add_argument('--cap', type=int, default=2000)
     parser.add_argument('--sha256')
     parser.add_argument('--no-build', action='store_true')
-    parser.add_argument('--stock', action='store_true')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
     if args.delimiter == r'\t':
@@ -222,14 +217,14 @@ def main():
     print('Traces contain input and field values. Keep private traces local.', file=sys.stderr)
     if not args.no_build:
         for mode in ('simd', 'scalar'):
-            build(mode, args.check, args.stock)
+            build(mode, args.check)
     sources = {}
     files = [args.file] if args.file else [HERE / 'orchard.csv', HERE / 'dense.csv']
     samples = [capture(path, args, sources) for path in files]
     revision = subprocess.check_output(['git', 'log', '-1', '--format=%H', '--', 'include',
                                         'tools/trace/main.cpp', 'tools/trace/recorder.hpp'],
                                        cwd=ROOT, text=True).strip()
-    bundle = dict(samples=samples, sources=sources, revision=revision, custom=bool(args.file), stock=args.stock)
+    bundle = dict(samples=samples, sources=sources, revision=revision, custom=bool(args.file))
     payload = json.dumps(bundle, separators=(',', ':')).replace('<', r'\u003c')
     html = TEMPLATE.read_text(encoding='utf-8')
     head, tail = html.split('<script id="capture" type="application/json">')
