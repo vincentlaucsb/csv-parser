@@ -8,7 +8,7 @@ struct Entry {
 
 int main(int argc, char** argv) {
     if (argc != 9) return 2;
-#ifdef CSV_CAPTURE
+#ifdef CSV_TRACE_CAPTURE
     auto& trace = csv_trace::recorder;
 #if defined(CSV_SIMD_AVX2)
     const char* backend = "AVX2";
@@ -27,7 +27,9 @@ int main(int argc, char** argv) {
     trace.cap = std::stoul(argv[6]);
     trace.page = std::stoul(argv[7]);
 #endif
+#ifndef CSV_TRACE_CAPTURE
     size_t count = 0;
+#endif
     csv::CSVFormat format;
     format.delimiter(argv[4][0]).header_row(0).variable_columns(csv::VariableColumnPolicy::THROW);
     if (argv[5][0]) format.quote(argv[5][0]);
@@ -42,9 +44,10 @@ int main(int argc, char** argv) {
             csv::column(argv[3], entry.name));
         if (!error) {
             while (reader->try_read_row(binding, error)) {
+#ifndef CSV_TRACE_CAPTURE
                 ++count;
-#ifdef CSV_CAPTURE
-                CSV_CAPTURE(publish, entry.id, entry.name.data(), entry.name.size());
+#else
+                CSV_TRACE_CAPTURE(publish, entry.id, entry.name.data(), entry.name.size());
 #endif
                 digest = digest * 131 + static_cast<uint64_t>(entry.id);
                 digest = digest * 131 + entry.name.size();
@@ -52,8 +55,8 @@ int main(int argc, char** argv) {
             }
         }
     }
-#ifdef CSV_CAPTURE
-    if (error) trace.emit({__FILE__, __LINE__}, "error", trace.consumed, trace.consumed);
+#ifdef CSV_TRACE_CAPTURE
+    if (error) trace.failure({__FILE__, __LINE__});
     trace.write(backend, digest, error ? error.message() : "");
 #else
     std::cout << count << ' ' << digest << '\n' << (error ? error.message() : "");

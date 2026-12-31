@@ -415,9 +415,9 @@ namespace csv {
                 this->set_output(output);
                 const size_t previous_row_start = this->row_start_;
                 this->first_row_raw_end_ = ParserChunkResult::no_row;
+#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
                 const auto initial = this->current_dfa_state();
                 size_t budget = 1;
-#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
                 // Only a completed row in this same immutable window can
                 // resume. The first record and speculative starts use the DFA.
                 auto* cursor = resume_cursor(output_policy_);
@@ -432,12 +432,14 @@ namespace csv {
                     field_count_ = block.field_count;
                     pending_linefeed_ = block.pending_linefeed;
                     if (first_row_raw_end_ != ParserChunkResult::no_row) budget = 0;
-#ifdef CSV_CAPTURE
-                    CSV_CAPTURE(handoff, block.next, block.field_count, budget != 0);
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(handoff, block.next, block.field_count, budget != 0);
 #endif
                 }
-#endif
                 auto result = this->parse_prepared_prefix(initial, budget, source_exhausted);
+#else
+                auto result = this->parse_prepared_prefix(this->current_dfa_state(), 1, source_exhausted);
+#endif
                 result.complete_prefix_length -= previous_row_start;
                 if (result.first_row_raw_end != ParserChunkResult::no_row) {
                     result.first_row_raw_end -= previous_row_start;
@@ -662,16 +664,16 @@ namespace csv {
                 }
 
                 // The DFA already classified this byte as NOT_SPECIAL.
-#ifdef CSV_CAPTURE
-                CSV_CAPTURE(scan, data_pos_, field_count_);
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(scan, data_pos_, field_count_);
 #endif
                 ++data_pos_;
 
 #if CSV_SIMD_ENABLED
                 data_pos_ = simd::find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
-#ifdef CSV_CAPTURE
-                    CSV_CAPTURE(skip, data_pos_);
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(skip, data_pos_);
 #endif
 #endif
 

@@ -2,11 +2,12 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 // Forced into every translation unit of the standalone recorder only.
-#define CSV_CAPTURE(method, ...) csv_trace::recorder.method({__FILE__, __LINE__}, __VA_ARGS__)
+#define CSV_TRACE_CAPTURE(method, ...) csv_trace::recorder.method({__FILE__, __LINE__}, __VA_ARGS__)
 
 namespace csv_trace {
     struct Site {
@@ -43,7 +44,7 @@ namespace csv_trace {
         bool active = false, resumed = false, truncated = false;
         const char* reason = nullptr;
         Site decision{}, transfer{};
-        size_t column = 0;
+        size_t column = 0, scan_column = 0;
         std::string evidence;
 
         void emit(Site site, const char* kind, size_t start, size_t end,
@@ -156,13 +157,14 @@ namespace csv_trace {
 
         void scan(Site site, size_t pos, size_t field) {
             search = pos + 1;
+            scan_column = field;
             if (active) emit(site, "scan", window + pos, window + search, field);
         }
 
         void skip(Site site, size_t next) {
             if (!active || next <= search) return;
             skipped += next - search;
-            emit(site, "skip", window + search, window + next);
+            emit(site, "skip", window + search, window + next, scan_column);
         }
 
         void field(Site site, size_t pos, size_t field, size_t length, const std::vector<size_t>& columns) {
@@ -177,6 +179,11 @@ namespace csv_trace {
 
         void stage(Site site, size_t start, size_t end, size_t fields) {
             emit(site, "stage", window + start, window + end, fields);
+        }
+
+        void failure(Site site) {
+            emit(site, "error", begin_row, consumed);
+            if (!truncated && rows > published) events.back().row = rows;
         }
 
         void publish(Site site, int id, const char* text, size_t size) {
