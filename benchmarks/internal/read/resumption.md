@@ -1,12 +1,73 @@
 # Should a bound read save the rest of a block?
 
-Keep this path experimental. In a counting scan, resuming a mask helped
-on short CSV records. Once we read a number and an owning string into a
-struct, the short CSV case slowed down on both runs. The library keeps
-its original dispatch. The [offline explorer](../../../tools/trace/README.md)
-lets you inspect the experiment and record the ordinary path separately.
+The original scanner gained 23% when counting short records but lost
+13.8% when filling an owning struct. Staging a plain row in one call
+turned the latter result into a gain in three comparisons. The library
+keeps the original dispatch while other workloads remain uncertain.
+Use the [offline explorer](../../../tools/trace/README.md) to inspect
+the experiment or record the ordinary path separately.
 
-## What changed
+## Short record follow-up
+
+The new candidate at `f5c1f9f` uses the frozen executables described
+below. For increasing sparse columns, the serial binding can walk the
+separator bits for one complete, unquoted row in the current block.
+It skips unselected values, checks each numeric prefix against its
+known end and counts trailing fields. This replaces per-field callbacks
+with one typed call. Row width, conversion errors, view ownership and
+publication still go through the usual checks. Replay row 3 of
+`orchard.csv` to see this path in `csv_binding.hpp`.
+
+| AVX2, one worker | Base GB/s | Candidate GB/s | Paired change | Repeat | Matrix |
+|---|---:|---:|---:|---:|---:|
+| Short CSV, sparse owning | 0.200 | 0.214 | +9.2% | +9.6% | +18.9% |
+| Short CSV, sparse borrowed | 0.210 | 0.228 | +7.1% | +10.1% | +4.8% |
+| Short CSV, one row at a time, counting | 0.528 | 0.575 | +12.2% | +14.7% | +8.0% |
+| Short CSV, unbounded scanner | 1.121 | 1.424 | +21.8% | +12.9% | +7.7% |
+| Quoted CSV, sparse owning | 0.166 | 0.169 | +0.6% | −4.2% | +12.2% |
+| Wide TSV, sparse owning | 0.450 | 0.454 | +0.0% | +3.2% | −0.5% |
+| Small quoted CSV, sparse owning | 0.011 | 0.011 | −6.0% | −4.5% | −3.2% |
+
+Rates come from the first 12 pairs. Repeat used another 12, then the
+matrix ran eight pairs for each of the 63 AVX2 cases. Short owning
+reads improved in both run orders in all three runs. Individual pairs
+ranged from −13.9% to +55.8% in the first run and +1.5% to +37.4% on
+repeat. Treat the magnitude with caution. The small input has just 128
+quoted rows and includes opening the file. Its quoted fields preclude
+the new plain row path.
+
+All 33 negative matrix medians were rerun over eight more pairs.
+Twenty remained negative. Short four-worker owning reads fell 1.9%
+and 8.3% despite gains in both earlier checks. Serial quoted callbacks
+fell 5.3% and 8.4%. The unbounded wide scan lost 13.2% and 13.7%,
+with a strong run-order effect. Neither callbacks nor the unbounded
+scan uses the new staging call. Small quoted owning reads reversed
+to +2.6% with opposite signs by order. The same file's 256-row
+scanner lost 13.1% and 12.8%. Code layout and machine load remain
+possible confounders. These results do not justify enabling this
+experimental dispatch in the library.
+
+The [follow-up archive](results/short-resume.json) uses the same format
+as the original. `span` tried known field ends and `quick` added a
+retained-window shortcut. Both were exploratory runs below seven pairs.
+`light` and `pin-light` removed the span change and tested the shortcut
+with and without CPU affinity. `plain` added whole-row staging.
+`simple` removed the window shortcut and shared the pause logic.
+The final version also preserves the DFA's zero offset for empty fields.
+`project`, `project-repeat`, `project-matrix` and `project-rerun` use
+that same final executable with no recorder. All runs checked row counts
+and workload checksums. Other work on the machine included documentation
+and browser checks during the matrix. The follow-up changes compile
+only for experimental SIMD. The original scalar and default comparisons
+remain below.
+
+To reproduce the matrix, add `project='f5c1f9f'` to the revision map
+and loop below. Give `project` the same experimental flag as `after`.
+Use `--candidate project --pairs 8` with `resume.py` and limit
+`--only` to the AVX2 cases from the first run. Repeat negative cases
+with the same executable.
+
+## Original experiment
 
 The clean checkout, local master and remote master all pointed to
 `2b90d39`. We built the [driver](resume.cpp) at `9dc1a5e` before editing

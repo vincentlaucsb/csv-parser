@@ -7,7 +7,7 @@ from statistics import median
 import sys
 
 
-def summarize(path):
+def summarize(path, *, skip_short=False):
     pairs = defaultdict(lambda: defaultdict(dict))
     with open(path, newline='') as source:
         for row in csv.DictReader(source):
@@ -15,6 +15,8 @@ def summarize(path):
                 case = '/'.join(row[key] for key in ['backend', 'file', 'case', 'workers'])
                 pairs[case][int(row['pair'])][row['build']] = int(row['bytes']) / int(row['ns'])
     for key, data in pairs.items():
+        if skip_short and len(data) < 7:
+            continue
         assert len(data) >= 7
         changes = [100 * (v['after'] / v['before'] - 1) for v in data.values()]
         yield key, [median(v[side] for v in data.values()) for side in ('before', 'after')] + [
@@ -35,10 +37,9 @@ def archive(paths):
                 case['samples'].append([int(row['pair']), row['build'], int(row['ns']), int(row['chunks'])])
         for key, case in cases.items():
             report[Path(path).stem + '/' + key] = case
-    for path in paths:
-        if Path(path).stem not in ('baseline', 'smoke'):
-            for key, values in summarize(path):
-                report[Path(path).stem + '/' + key]['rates_and_changes'] = [round(v, 4) for v in values]
+        # Keep exploratory samples without reporting underpowered comparisons.
+        for key, values in summarize(path, skip_short=True):
+            report[Path(path).stem + '/' + key]['rates_and_changes'] = [round(v, 4) for v in values]
     print('{')
     print(',\n'.join('  ' + json.dumps(key) + ': ' + json.dumps(case, separators=(',', ':'))
                       for key, case in report.items()))
