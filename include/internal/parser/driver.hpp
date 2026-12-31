@@ -322,7 +322,7 @@ namespace csv {
                         const auto parsed = parser.parse_chunk(
                             window.bytes, window.owner, rows, ParserChunkOptions({}, window.offset));
                         if (window.exhausted) parser.end_feed();
-                        csv_append_rows(output, std::move(rows));
+                        output.append_rows(std::move(rows));
                         speculative::ParallelCSVParseResult result;
                         result.complete_prefix_length = window.exhausted
                             ? window.bytes.size() : parsed.complete_prefix_length;

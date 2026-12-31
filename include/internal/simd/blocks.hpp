@@ -20,11 +20,11 @@ namespace csv { namespace internals { namespace simd {
         return mask;
     }
 #endif
-
+    /// Quote context carried across the boundary between two blocks.
     struct QuoteState {
-        bool inside = false;
-        bool previous_close = false;
-        bool previous_special = true;
+        bool inside = false;          ///< The next byte belongs to a quoted field.
+        bool previous_close = false;  ///< A closing quote may be doubled by the next byte.
+        bool previous_special = true; ///< The preceding byte permits an opening quote.
 
 #if CSV_SIMD_ENABLED
         // Validate before emitting any boundary in these lanes. Inside
@@ -57,15 +57,18 @@ namespace csv { namespace internals { namespace simd {
 #endif
     };
 
-    // Keep the scanner layout stable across library and consumer SIMD
-    // settings. Zero width invalidates the masks. Quote state describes
-    // the far end of the block, not the next logical row.
+    /// Saved block masks use a fixed layout even when the library and
+    /// consumer compile with different SIMD settings.
     struct BlockCursor {
-        size_t base;
-        QuoteState state;
-        bool pending_linefeed;
-        std::uint8_t width;
-        std::uint64_t separators, doubled, quoted_ends, lines, crlf;
+        size_t base;             ///< Block offset in the current input window.
+        QuoteState state;        ///< Quote context at the far end of the block.
+        bool pending_linefeed;   ///< The window ends in a CR that may precede LF.
+        std::uint8_t width;      ///< Bytes classified together, or zero if invalid.
+        std::uint64_t separators;  ///< Unconsumed field and record boundaries.
+        std::uint64_t doubled;     ///< Escaped quotes in remaining fields.
+        std::uint64_t quoted_ends; ///< Separators immediately after a closing quote.
+        std::uint64_t lines;       ///< CR and LF positions before quote filtering.
+        std::uint64_t crlf;        ///< CR positions where the LF is consumed too.
     };
 
 #if CSV_SIMD_ENABLED

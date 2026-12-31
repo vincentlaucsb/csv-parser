@@ -161,8 +161,8 @@ namespace csv {
             sink.push_back(std::move(row));
         }
 
-        template<class Row>
-        inline void csv_append_rows(internals::ThreadSafeDeque<Row>& sink, std::vector<Row>&& rows) {
+        template<class Queue, class Payload>
+        inline auto csv_append_rows(Queue& sink, Payload&& rows) -> decltype(sink.append_rows(std::move(rows))) {
             sink.append_rows(std::move(rows));
         }
 

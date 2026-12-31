@@ -121,7 +121,7 @@ namespace csv {
 
             void produce_borrowed(parser::CallbackQueue& queue) {
                 auto& source = *reader_.parser;
-                source.next_staged_window<CSVScanner<parser::CallbackOutput>, parser::CallbackBatch>(
+                source.template next_staged_window<CSVScanner<parser::CallbackOutput>, parser::CallbackBatch>(
                     source.row_window_budget(), reader_.col_names, queue);
             }
 

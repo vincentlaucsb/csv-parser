@@ -48,11 +48,11 @@ namespace csv {
                 offset = batch.base + batch.rows[batch.first].start;
                 return true;
             }
-        };
 
-        inline void csv_append_rows(CallbackQueue& queue, CallbackBatch&& batch) {
-            if (batch.first < batch.rows.size()) queue.push_back(std::move(batch));
-        }
+            void append_rows(CallbackBatch&& batch) {
+                if (batch.first < batch.rows.size()) push_back(std::move(batch));
+            }
+        };
 
         struct CallbackOutput {
             using Sink = CallbackBatch;
