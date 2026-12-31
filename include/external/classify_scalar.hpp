@@ -1,5 +1,5 @@
 /*
-classify_scalar, version 1.1.4
+classify_scalar, version 1.1.5
 https://github.com/vincentlaucsb/classify_scalar
 
 MIT License
@@ -28,7 +28,7 @@ SOFTWARE.
 #pragma once
 
 #if defined(CLASSIFY_SCALAR_VERSION)
-#if CLASSIFY_SCALAR_VERSION >= 10104
+#if CLASSIFY_SCALAR_VERSION >= 10105
 #define CLASSIFY_SCALAR_SKIP_HEADER
 #else
 #error "A newer classify_scalar.hpp was included after an older copy. Include the newest copy first."
@@ -36,8 +36,8 @@ SOFTWARE.
 #else
 #define CLASSIFY_SCALAR_VERSION_MAJOR 1
 #define CLASSIFY_SCALAR_VERSION_MINOR 1
-#define CLASSIFY_SCALAR_VERSION_PATCH 4
-#define CLASSIFY_SCALAR_VERSION 10104
+#define CLASSIFY_SCALAR_VERSION_PATCH 5
+#define CLASSIFY_SCALAR_VERSION 10105
 #endif
 
 #ifndef CLASSIFY_SCALAR_SKIP_HEADER
@@ -1655,6 +1655,19 @@ CLASSIFY_SCALAR_FORCE_INLINE bool parse_float_with_decimal(
 } // namespace detail
 
 typedef detail::parse_state parse_state;
+
+/// Recognize the same six ASCII whitespace bytes as the classifier.
+using detail::is_ascii_space;
+
+/// Recognize decimal digits with the classifier's ASCII lookup table.
+CLASSIFY_SCALAR_FORCE_INLINE bool is_ascii_digit(unsigned char c) noexcept {
+    return detail::ascii_digits[c];
+}
+
+/// Trim ASCII whitespace from both ends. Null or reversed bounds give a null span.
+CLASSIFY_SCALAR_FORCE_INLINE scalar_span trim_ascii(const char* first, const char* last) noexcept {
+    return detail::parsing::trim_span<true>(first, last);
+}
 
 /// Ordered set of scalar policies; earlier policies have higher priority.
 template<typename... Policies>
