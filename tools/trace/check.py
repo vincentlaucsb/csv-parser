@@ -79,6 +79,11 @@ with TemporaryDirectory(dir=BUILD) as temp:
         assert not run['count'] and run['totals'][6] == 3 and run['rows'] == 20
     path.write_bytes(b'id\tname\n1\tone\n2\ttwo')
     assert capture(path, out, '--delimiter', r'\t')[0]['rows'] == 2
+    # The first row outgrows the preview. Only the retry can publish it.
+    path.write_bytes(b'id,skip,name\n1,x,' + b'a' * 500000 + b'\n')
+    retry = capture(path, BUILD / 'retry.html', '--window', '512000', '--cap', '30')[0]
+    assert sum(e['kind'] == 'number' for e in retry['events']) == 2
+    assert retry['rows'] == 1
     path.write_bytes(b'id,lot,name\n' + b'1,a,x\r\n'*80000)
     for run in capture(path, out, '--window', '512000', '--cap', '8'):
         assert run['totals'][6] >= 1  # CR ends the file preview at byte 499999.

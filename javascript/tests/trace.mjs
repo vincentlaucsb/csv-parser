@@ -33,7 +33,8 @@ try {
     await click('#on');
     await page.getByRole('button', { name: 'Reuse', exact: true }).click();
     assert.match(await text('#step'), /ROW 3.*REUSE/);
-    assert.match(await text('#code .hit'), /separators = cursor->separators/);
+    assert.match(await text('#source'), /simd\/blocks\.hpp:\d+$/);
+    assert.match(await text('#code .hit'), /cursor->separators/);
     await page.keyboard.press('ArrowLeft');
     assert.match(await text('#step'), /RESUME/);
     await click('#next');
@@ -124,6 +125,10 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
         await click('#return');
     }
+    await open('build/retry.html');
+    await click('#replayTab');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    assert.equal((await text('#members > div:first-child code')).match(/col 0\b/g)?.length, 1);
     await open('build/hostile.html');
     await click('#replayTab');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
