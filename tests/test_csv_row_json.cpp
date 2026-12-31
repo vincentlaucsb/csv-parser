@@ -24,6 +24,17 @@ CSVRow make_csv_row(std::vector<std::string> data, std::vector<std::string> col_
     return row;
 }
 
+TEST_CASE("JSON projections without column metadata report missing names", "[csv_row_to_json]") {
+    const CSVRow row;
+    const internals::JsonConverter converter(row.col_names_ptr());
+    const auto field = [](size_t) { return csv::string_view{}; };
+    CSVError error;
+    CHECK(converter.try_row_to_json<true>(0, field, {}, error) == "{}");
+    CHECK_FALSE(error);
+    CHECK(converter.try_row_to_json<true>(0, field, {"missing"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+}
+
 TEST_CASE("json_escape_string() Test", "[json_escape_string]") {
     using internals::json_escape_string;
 
