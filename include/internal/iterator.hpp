@@ -73,7 +73,15 @@ namespace csv {
             using difference_type = std::ptrdiff_t;
             using pointer = const Proxy*;
             using reference = const Proxy&;
-            using iterator_category = std::random_access_iterator_tag;
+            // Dereference borrows the iterator's own cache, not a stable
+            // multipass reference. Keep standard dispatch input-only.
+            // Direct position arithmetic remains available; legacy
+            // std::distance is linear and negative std::advance and
+            // reverse-iterator adaptation are unsupported.
+            using iterator_category = std::input_iterator_tag;
+#ifdef CSV_HAS_CXX20
+            using iterator_concept = std::input_iterator_tag;
+#endif
 
             indexed_proxy_iterator() = default;
             indexed_proxy_iterator(Owner* owner, size_t index, Accessor accessor = Accessor())
