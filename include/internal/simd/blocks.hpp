@@ -58,6 +58,16 @@ namespace csv { namespace internals { namespace simd {
         bool pending_linefeed;
     };
 
+    // These masks describe the rest of a validated block. State is the
+    // parity at its far end. The scanner owns the next logical row offset.
+    struct BlockCursor {
+        size_t base;
+        QuoteState state;
+        Mask separators, doubled, quoted_ends, lines, crlf;
+        bool pending_linefeed;
+        bool valid;
+    };
+
     class BlockParser {
     public:
         BlockParser(const ParseFlagMap& flags, const SentinelVecs& sentinels) noexcept
@@ -68,8 +78,9 @@ namespace csv { namespace internals { namespace simd {
         // Start on a record boundary and publish only complete fields.
         // Return the row state at the first uncommitted field, even when
         // that field began in an earlier span of text.
-        template<class OutputPolicy>
-        BlockResult parse(csv::string_view bytes, size_t start, OutputPolicy& output) const {
+        template<bool Bounded = false, class OutputPolicy>
+        BlockResult parse(csv::string_view bytes, size_t start, OutputPolicy& output,
+            BlockCursor* cursor = nullptr, size_t* raw_end = nullptr) const {
             size_t row_start = start;
             size_t field_count = 0;
             const char* data = bytes.data();
@@ -82,55 +93,68 @@ namespace csv { namespace internals { namespace simd {
             QuoteState state;
             bool carried_escape = false;
             bool pending_linefeed = false;
-            for (size_t base = start; size - base >= scan_width; base += scan_width) {
-                const auto low = load_lane(data + base);
-                const auto high = load_lane(data + base + SIMD_BLOCK_SIZE);
-                const auto low_quotes = matches(low, sentinels.v_quote);
-                const auto high_quotes = matches(high, sentinels.v_quote);
-                // With quoting disabled the quote sentinel repeats the
-                // delimiter. In quoted text only a quote can end the run.
-                const auto quotes = pair_bits(low_quotes, high_quotes) & quote_mask;
-                if (state.inside && !quotes) continue;
+            const bool resume = Bounded && cursor->valid;
+            size_t base = resume ? cursor->base : start;
+            for (; size - base >= scan_width; base += scan_width) {
+                Mask separators, doubled, quoted_ends, lines, crlf;
+                if (Bounded && cursor->valid) {
+                    cursor->valid = false;
+                    state = cursor->state;
+                    separators = cursor->separators;
+                    doubled = cursor->doubled;
+                    quoted_ends = cursor->quoted_ends;
+                    lines = cursor->lines;
+                    crlf = cursor->crlf;
+                    pending_linefeed = cursor->pending_linefeed;
+                } else {
+                    const auto low = load_lane(data + base);
+                    const auto high = load_lane(data + base + SIMD_BLOCK_SIZE);
+                    const auto low_quotes = matches(low, sentinels.v_quote);
+                    const auto high_quotes = matches(high, sentinels.v_quote);
+                    // With quoting disabled the quote sentinel repeats the
+                    // delimiter. In quoted text only a quote can end the run.
+                    const auto quotes = pair_bits(low_quotes, high_quotes) & quote_mask;
+                    if (state.inside && !quotes) continue;
 
-                const auto left = classify(low, low_quotes, sentinels);
-                const auto right = classify(high, high_quotes, sentinels);
-                const auto special = pair_bits(left.special, right.special);
-                if (!special) {
-                    // Ordinary text after a closing quote requires the DFA.
-                    if (state.previous_close) return {start, row_start, field_count, false};
-                    state.previous_special = false;
-                    continue;
-                }
+                    const auto left = classify(low, low_quotes, sentinels);
+                    const auto right = classify(high, high_quotes, sentinels);
+                    const auto special = pair_bits(left.special, right.special);
+                    if (!special) {
+                        // Ordinary text after a closing quote requires the DFA.
+                        if (state.previous_close) return {start, row_start, field_count, false};
+                        state.previous_special = false;
+                        continue;
+                    }
 
-                // A validated quoted field closes just before its separator,
-                // including when the closing quote ended the preceding lane.
-                const auto quoted_ends = (quotes << 1) | Mask(state.previous_close);
-                Mask separators, doubled;
-                if (!state.boundaries(special, quotes, separators, doubled))
-                    return {start, row_start, field_count, false};
-                if (!separators) {
-                    carried_escape = carried_escape || doubled != 0;
-                    continue;
-                }
+                    // A validated quoted field closes just before its separator,
+                    // including when the closing quote ended the preceding lane.
+                    quoted_ends = (quotes << 1) | Mask(state.previous_close);
+                    if (!state.boundaries(special, quotes, separators, doubled))
+                        return {start, row_start, field_count, false};
+                    if (!separators) {
+                        carried_escape = carried_escape || doubled != 0;
+                        continue;
+                    }
 
-                // Only extract line masks when a field ends here. A CR in
-                // the last position needs one byte of lookahead, or a
-                // pending LF check when it also ends the source window.
-                const auto carriage_returns = pair_bits(left.cr, right.cr);
-                const auto linefeeds = pair_bits(left.lf, right.lf);
-                const auto lines = carriage_returns | linefeeds;
-                const auto cr = carriage_returns & separators;
-                auto crlf = cr & ((linefeeds & separators) >> 1);
-                if (cr >> last_bit) {
-                    if (base + scan_width == size) pending_linefeed = true;
-                    else if (join_crlf_ && data[base + scan_width] == '\n')
-                        crlf |= Mask{1} << last_bit;
+                    // Only extract line masks when a field ends here. A CR in
+                    // the last position needs one byte of lookahead, or a
+                    // pending LF check when it also ends the source window.
+                    const auto carriage_returns = pair_bits(left.cr, right.cr);
+                    const auto linefeeds = pair_bits(left.lf, right.lf);
+                    lines = carriage_returns | linefeeds;
+                    const auto cr = carriage_returns & separators;
+                    crlf = cr & ((linefeeds & separators) >> 1);
+                    if (cr >> last_bit) {
+                        if (base + scan_width == size) pending_linefeed = true;
+                        else if (join_crlf_ && data[base + scan_width] == '\n')
+                            crlf |= Mask{1} << last_bit;
+                    }
+                    // A leading LF may already belong to the preceding CR.
+                    separators &= ~((crlf << 1) | Mask(start > base));
+                    // A doubled quote in an unfinished field belongs to the
+                    // first separator, even at bit zero.
+                    doubled |= Mask(carried_escape);
                 }
-                // A leading LF may already belong to the preceding CR.
-                separators &= ~((crlf << 1) | Mask(start > base));
-                // A doubled quote in an unfinished field belongs to the
-                // first separator, even at bit zero.
-                doubled |= Mask(carried_escape);
                 while (separators) {
                     const auto bit = first_mask_bit(separators);
                     const auto end = base + bit;
@@ -165,6 +189,14 @@ namespace csv { namespace internals { namespace simd {
                     start = next;
                     separators &= separators - 1;
                     doubled &= ~through;
+                    if (Bounded && ends_row) {
+                        *raw_end = end;
+                        if (next < base + scan_width) {
+                            *cursor = {base, state, separators, doubled, quoted_ends,
+                                lines, crlf, pending_linefeed, true};
+                        }
+                        return {next, next, 0, pending_linefeed && next == size};
+                    }
                 }
                 carried_escape = doubled != 0;
             }

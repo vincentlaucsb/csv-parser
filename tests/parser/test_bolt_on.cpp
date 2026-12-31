@@ -362,19 +362,20 @@ TEST_CASE("Serial projection keeps boundaries across repeated windows", "[bound_
     std::string bytes = "\xef\xbb\xbfid" + sep + "unused" + sep + "note\r\n";
     std::vector<std::string> expected;
     std::mt19937 random(912);
-    for (size_t i = 0; i < 2048; ++i) {
+    for (size_t i = 0; i < 16384; ++i) {
         const std::string padding(i % 139, 'x');
         bytes += std::to_string(i) + sep + std::to_string(random()) + sep;
         if (i % 7) {
             bytes += "\"" + padding + "\"\"" + sep + "\n\xc3\xa9\"";
             expected.push_back(padding + "\"" + sep + "\n\xc3\xa9");
         } else expected.emplace_back();
-        if (i != 2047) bytes += i % 3 ? "\r\n" : "\n";
+        if (i != 16383) bytes += i % 3 ? "\r\n" : "\n";
     }
     CSVFormat format;
     CSVError config;
     REQUIRE(format.try_delimiter(delimiter, config));
-    format.threading(false).header_row(0).chunk_size(317);
+    format.threading(false).header_row(0);
+    REQUIRE(format.try_chunk_size(CSV_CHUNK_SIZE_FLOOR + 317, config));
     csv_test::for_reader_sources(bytes, format, [&](CSVReader& reader, CSVError& error) {
         size_t id = 0;
         csv::string_view text;

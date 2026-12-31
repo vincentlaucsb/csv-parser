@@ -32,6 +32,9 @@ namespace csv {
                 void begin_chunk(csv::string_view bytes, std::shared_ptr<void> owner, size_t source_start,
                     const ParseFlagMap& parse_flags, const WhitespaceMap& ws_flags,
                     bool has_ws_trimming, const ColNamesPtr&) {
+#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+                    cursor_.valid = false;
+#endif
                     decoded_.reset();
                     source_ = std::move(owner);
                     bytes_ = bytes;
@@ -134,6 +137,12 @@ namespace csv {
                     started_ = true;
                 }
 
+#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+                simd::BlockCursor cursor_{};
+                friend simd::BlockCursor* resume_cursor(BoundOutput& output) noexcept {
+                    return &output.cursor_;
+                }
+#endif
                 Sink* sink_ = nullptr;
                 csv::string_view bytes_;
                 size_t source_start_ = 0;

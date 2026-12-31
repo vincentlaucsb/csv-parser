@@ -240,6 +240,10 @@ namespace csv {
             const WhitespaceMap* trim_ = nullptr;
         };
 
+#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+        template<class Policy> inline simd::BlockCursor* resume_cursor(Policy&) noexcept { return nullptr; }
+#endif
+
         /** Shared byte scanner, with synchronous field and record hooks on its output policy.
          *
          *  Field offsets are relative to their record, while record offsets are relative
@@ -411,7 +415,26 @@ namespace csv {
                 this->set_output(output);
                 const size_t previous_row_start = this->row_start_;
                 this->first_row_raw_end_ = ParserChunkResult::no_row;
-                auto result = this->parse_prepared_prefix(this->current_dfa_state(), 1, source_exhausted);
+                const auto initial = this->current_dfa_state();
+                size_t budget = 1;
+#if CSV_SIMD_ENABLED && defined(CSV_EXPERIMENTAL_RESUME)
+                // Only a completed row in this same immutable window can
+                // resume. The first record and speculative starts use the DFA.
+                auto* cursor = resume_cursor(output_policy_);
+                if (cursor && !has_ws_trimming_ && !start_boundary_pending_ &&
+                    data_pos_ == row_start_ && !pending_linefeed_ &&
+                    (cursor->valid || bytes_.size() - data_pos_ >= simd::scan_width)) {
+                    const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
+                    const auto block = blocks.parse<true>(bytes_, data_pos_, output_policy_,
+                        cursor, &first_row_raw_end_);
+                    data_pos_ = block.next;
+                    row_start_ = block.row_start;
+                    field_count_ = block.field_count;
+                    pending_linefeed_ = block.pending_linefeed;
+                    if (first_row_raw_end_ != ParserChunkResult::no_row) budget = 0;
+                }
+#endif
+                auto result = this->parse_prepared_prefix(initial, budget, source_exhausted);
                 result.complete_prefix_length -= previous_row_start;
                 if (result.first_row_raw_end != ParserChunkResult::no_row) {
                     result.first_row_raw_end -= previous_row_start;
