@@ -39,6 +39,9 @@ csv_bench_add_executable(csv_parser_indexed_bench internal/indexed_editor/csv_pa
 target_link_libraries(csv_parser_indexed_bench PRIVATE csv_indexed)
 
 if(CSV_ENABLE_EXCEPTIONS AND CSV_COMPILER_HAS_EXCEPTIONS)
+    csv_bench_add_executable(csv_parser_resume internal/read/resume.cpp)
+    target_link_libraries(csv_parser_resume PRIVATE csv)
+
     csv_bench_add_executable(csv_parser_iterators internal/iterators/iterators.cpp)
     target_link_libraries(csv_parser_iterators PRIVATE csv)
 
