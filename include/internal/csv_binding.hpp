@@ -88,6 +88,9 @@ namespace csv {
             BoundStringScan* strings;
 
             CSV_FORCE_INLINE bool delimiter(char expected) {
+#ifdef CSV_TRACE_CAPTURE
+                if (pos != end) CSV_TRACE_CAPTURE(typed_span, *this, "separator", pos, pos + 1);
+#endif
                 return pos != end && *pos++ == expected;
             }
 
@@ -95,8 +98,14 @@ namespace csv {
             CSV_FORCE_INLINE typename std::enable_if<std::is_integral<T>::value, bool>::type
             read(T& value) {
                 std::int64_t parsed;
-                return classify_scalar::parse_integer_prefix(pos, end, parsed) &&
-                    assign_scalar(parsed, value) == CSVConversionError::None;
+#ifdef CSV_TRACE_CAPTURE
+                const char* before = pos;
+#endif
+                const bool success = classify_scalar::parse_integer_prefix(pos, end, parsed);
+#ifdef CSV_TRACE_CAPTURE
+                if (strings && pos > before) CSV_TRACE_CAPTURE(typed_span, *this, "integer", before, pos);
+#endif
+                return success && assign_scalar(parsed, value) == CSVConversionError::None;
             }
 
             CSV_FORCE_INLINE bool read(bool& value) {
@@ -131,12 +140,18 @@ namespace csv {
 
             template<class String>
             bool read_quoted(String& value) {
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(typed_span, *this, "marker", pos, pos + 1);
+#endif
                 const char marker = *pos++;
                 const char* start = pos;
                 auto* owned = storage(value);
                 size_t pairs = 0;
                 while (pos != end) {
                     const auto quote = static_cast<const char*>(std::memchr(pos, marker, end - pos));
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(typed_span, *this, "search", pos, quote ? quote + 1 : end);
+#endif
                     if (!quote || quote + 1 == end) return false;
                     const auto action = quote_action(strings->flags[quote[1]]);
                     if (action == QuoteAction::Doubled) {
@@ -178,8 +193,16 @@ namespace csv {
                 const auto base = strings->bytes.data();
                 pos = base + simd::find_next_non_special(strings->bytes, pos - base,
                     strings->sentinels, false, strings->masks);
+#ifdef CSV_TRACE_CAPTURE
+                if (pos > start) CSV_TRACE_CAPTURE(typed_span, *this, "vector", start, pos);
 #endif
-                while (pos != end && flags[*pos] == ParseFlags::NOT_SPECIAL) ++pos;
+#endif
+                while (pos != end && flags[*pos] == ParseFlags::NOT_SPECIAL) {
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(typed_span, *this, "text", pos, pos + 1);
+#endif
+                    ++pos;
+                }
                 stage_bound_value(csv::string_view(start, pos - start), value);
                 return true;
             }
@@ -357,6 +380,9 @@ namespace csv {
                 if (*cursor.pos == '\r') ++cursor.pos;
                 if (cursor.pos == cursor.end || *cursor.pos != '\n') return 0;
 
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(typed_span, cursor, "terminator", bytes.data() + length, cursor.pos + 1);
+#endif
                 IF_CONSTEXPR (view_count != 0) *row.backing() = owner;
                 row.failed = row.width = sizeof...(T);
 #if CSV_ENABLE_THREADS

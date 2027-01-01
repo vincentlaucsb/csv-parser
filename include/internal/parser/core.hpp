@@ -219,6 +219,9 @@ namespace csv {
                 }
                 else if (n) std::memcpy(out, value.data(), n);
                 arena_.commit(column, n);
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(commit, arena_, row_start + start, column, length, n);
+#endif
             }
 
             CSV_FORCE_INLINE void end_row(size_t start, size_t raw_end, size_t width) {
@@ -228,8 +231,8 @@ namespace csv {
                     return;
                 }
 #ifdef CSV_TRACE_CAPTURE
-                CSV_TRACE_CAPTURE(packed, start, raw_end, width, record,
-                    Packed::header(width) + Packed::load(record + 4 * (width + 1)));
+                const auto size = Packed::header(width) + Packed::load(record + 4 * (width + 1));
+                CSV_TRACE_CAPTURE(packed, start, raw_end, width, record, size);
 #endif
                 CSVRow row(arena_.owner(), start, record, width, raw_end - start);
                 if (output_) csv_push_row(*output_, std::move(row));
@@ -303,7 +306,12 @@ namespace csv {
             }
 
             CONSTEXPR_17 ParseFlags compound_parse_flag(const char ch) const noexcept {
-                return quote_escape_flag(parse_flag(ch), this->quote_escape_);
+                const auto raw = parse_flag(ch);
+                const auto effective = quote_escape_flag(raw, this->quote_escape_);
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(dispatch, *this, raw, effective);
+#endif
+                return effective;
             }
 
             void set_output(RowSink& output) noexcept {
@@ -475,6 +483,9 @@ namespace csv {
             size_t field_start_ = UNINITIALIZED_FIELD;
             size_t field_length_ = 0;
             bool start_boundary_pending_ = false;
+#ifdef CSV_TRACE_CAPTURE
+            friend struct ::csv_trace::Recorder;
+#endif
 
             CONSTEXPR_17 bool ws_flag(const char ch) const noexcept {
                 return ws_flags_.data()[ch + CHAR_OFFSET];
@@ -508,7 +519,7 @@ namespace csv {
                     field_count_ = result.field_count;
                     pending_linefeed_ = result.pending_linefeed;
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(handoff, data_pos_, field_count_, Bounded && remaining_rows != 0);
+                    CSV_TRACE_CAPTURE(handoff, *this, Bounded && remaining_rows != 0);
 #endif
                     if (Bounded && !remaining_rows) return;
                 }
@@ -654,7 +665,7 @@ namespace csv {
 
                 // The DFA already classified this byte as NOT_SPECIAL.
 #ifdef CSV_TRACE_CAPTURE
-                CSV_TRACE_CAPTURE(scan, data_pos_, field_count_);
+                CSV_TRACE_CAPTURE(scan, *this);
 #endif
                 ++data_pos_;
 
@@ -662,7 +673,7 @@ namespace csv {
                 data_pos_ = simd::find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(skip, data_pos_);
+                CSV_TRACE_CAPTURE(skip, *this);
 #endif
 #endif
 
@@ -670,6 +681,9 @@ namespace csv {
                     data_pos_++;
 
                 field_length_ = data_pos_ - (field_start_ + row_start_);
+#ifdef CSV_TRACE_CAPTURE
+                csv_trace::recorder.in_run = false;
+#endif
             }
 
             /** Finish parsing the current field. */
@@ -688,6 +702,9 @@ namespace csv {
             }
 
             void finish_row(size_t raw_end) {
+#ifdef CSV_TRACE_CAPTURE
+                csv_trace::recorder.complete(*this);
+#endif
                 if (this->field_length_ > 0
                     || this->field_start_ != UNINITIALIZED_FIELD
                     || this->field_count_ != 0) {
@@ -706,6 +723,9 @@ namespace csv {
             }
 
             void finish_eof() {
+#ifdef CSV_TRACE_CAPTURE
+                csv_trace::recorder.complete(*this);
+#endif
                 const bool empty_last_field = this->row_start_ < this->bytes_.size()
                     && (parse_flag(this->bytes_.back()) == ParseFlags::DELIMITER
                         || parse_flag(this->bytes_.back()) == ParseFlags::QUOTE);
@@ -715,6 +735,9 @@ namespace csv {
                 }
 
                 if (this->field_count_ != 0) {
+#ifdef CSV_TRACE_CAPTURE
+                    if (data_pos_ < bytes_.size()) CSV_TRACE_CAPTURE(eof, *this);
+#endif
                     this->data_pos_ = this->bytes_.size();
                     this->emit_row(this->data_pos_, this->data_pos_);
                 }
@@ -774,6 +797,9 @@ namespace csv {
             }
 
             ParserChunkResult finish_parse(ParserDFAState start_state) {
+#ifdef CSV_TRACE_CAPTURE
+                csv_trace::recorder.complete(*this);
+#endif
                 this->ending_state_ = this->current_dfa_state();
                 this->initial_state_ = this->ending_state_.pending_linefeed
                     ? this->ending_state_

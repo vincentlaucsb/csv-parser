@@ -195,7 +195,8 @@ namespace csv {
                 const auto chunk = window.bytes.substr(skip);
                 const auto offset = window.offset + skip;
 #ifdef CSV_TRACE_CAPTURE
-                if (!limit) CSV_TRACE_CAPTURE(begin, window.offset, window.bytes.size(), skip, false, true);
+                if (limit) CSV_TRACE_CAPTURE(heading, window.offset, window.bytes.size(), skip);
+                else CSV_TRACE_CAPTURE(begin, window.offset, window.bytes.size(), skip, false, true);
 #endif
                 const auto result = limit
                     ? parser.parse_prefix(chunk, window.owner, parser.output(),

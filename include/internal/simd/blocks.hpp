@@ -116,6 +116,12 @@ namespace csv { namespace internals { namespace simd {
             size_t base = resume ? cursor->base : start;
             for (; size - base >= scan_width; base += scan_width) {
                 Mask separators, doubled, quoted_ends, lines, crlf;
+#ifdef CSV_TRACE_CAPTURE
+                const auto snapshot = [&] {
+                    return csv_trace::recorder.block(base, start, row_start, field_count, state,
+                        pending_linefeed, Bounded ? budget : nullptr);
+                };
+#endif
                 if (resume) {
                     resume = false;
                     state = cursor->state;
@@ -126,7 +132,7 @@ namespace csv { namespace internals { namespace simd {
                     crlf = static_cast<Mask>(cursor->crlf);
                     pending_linefeed = cursor->pending_linefeed;
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(reuse, base, start, separators);
+                    CSV_TRACE_CAPTURE(reuse, base, start, separators, snapshot(), doubled, quoted_ends, lines, crlf);
 #endif
                 } else {
                     const auto low = load_lane(data + base);
@@ -137,7 +143,7 @@ namespace csv { namespace internals { namespace simd {
                     // delimiter. In quoted text only a quote can end the run.
                     const auto quotes = pair_bits(low_quotes, high_quotes) & quote_mask;
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(load, base, quotes, state.inside);
+                    CSV_TRACE_CAPTURE(load, base, quotes, state.inside, snapshot());
 #endif
                     if (state.inside && !quotes) continue;
 
@@ -191,7 +197,7 @@ namespace csv { namespace internals { namespace simd {
                     // first separator, even at bit zero.
                     doubled |= Mask(carried_escape);
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(masks, separators, doubled, lines, crlf);
+                    CSV_TRACE_CAPTURE(masks, separators, doubled, lines, crlf, quoted_ends, snapshot());
 #endif
                 }
                 while (separators) {
@@ -201,6 +207,9 @@ namespace csv { namespace internals { namespace simd {
                     const auto mark = separators & (Mask{0} - separators);
                     size_t next = end + 1;
                     const bool ends_row = (lines & mark) != 0;
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(boundary, end, field_count, snapshot(), separators, doubled, quoted_ends, lines, crlf, mark);
+#endif
                     if (start != end) {
                         const size_t strip = (quoted_ends & mark) != 0;
                         // BoundOutput may stage several consecutive scalars.
@@ -236,7 +245,7 @@ namespace csv { namespace internals { namespace simd {
                                     separators, doubled, quoted_ends, lines, crlf};
                             }
 #ifdef CSV_TRACE_CAPTURE
-                            CSV_TRACE_CAPTURE(pause, end, next, separators);
+                            CSV_TRACE_CAPTURE(pause, end, next, separators, snapshot(), doubled, quoted_ends, lines, crlf);
 #endif
                             return {next, next, 0, pending_linefeed && next == size};
                         }

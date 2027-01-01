@@ -21,6 +21,37 @@ The AVX2 CSVRow recording has one handoff at byte 84. The DFA finishes
 the window. Choose **orchard.csv · Sparse mapping** to see how reading
 one bound row at a time changes the handoffs.
 
+## Compare the replay with a debugger
+
+Start on **Masks** and switch to **Scalar**. The comma at byte 29 in
+`"Fig, red"` has raw flag `DELIMITER`. With `quote_escape_` set, the
+effective flag is `NOT_SPECIAL`. Step once to see the space at byte 30.
+The file offset is the window start (12) plus `data_pos_` (18).
+`field_start_` is relative to `row_start_`. The scanner assigns
+`field_length_` after the run, so it can stay unchanged for several steps.
+
+**Live state** keeps each variable in place as you step. Gray shows
+its last recorded value, even after the parser leaves that scope. A
+dash means the variable has no recorded value yet. Mint marks a change
+since the previous observation of that variable in the same scope.
+Hover for the earlier step. Rewinding or dragging the slider uses only
+observations up to that step. Use the **Show** button to scroll to the
+current scope. Pointer offsets count bytes from the
+base shown in the panel. Expressions such as `used-length` and
+`room(next_)` show the field start and remaining storage.
+
+The DFA records one step per ordinary scalar advance. For a quote or
+line ending the recorder compares the cursor at dispatch with the next
+native stop. Try **Escaped quote** or **CRLF** to see a two-byte advance.
+At EOF the DFA may defer the last quote without moving. In that case
+`finish_eof()` advances the cursor after pushing the field.
+
+The mint bar shows the operation’s full file range. The grid shows up
+to 256 bytes of context and labels partial views. A block load is
+lookahead. Picking a boundary, converting a number and committing a field
+can refer to bytes already examined. Only the driver counts committed
+bytes in **Summary**.
+
 ## Find a fallback
 
 1. Open **Summary** for `orchard.csv`. The two recordings read the same
@@ -46,7 +77,7 @@ one bound row at a time changes the handoffs.
 
 On **Publish**, the cursor stays at the row boundary. Mint brackets
 above the input show the visible spans that supplied the struct.
-A dense read only records the whole row, so it gets one bracket.
+A dense read accepts a complete record in one call, so it gets one bracket.
 On screens at least 1,280 pixels wide, **Published vector** lists
 the values published up to the current step. Rewinding removes later
 entries. This replay history copies values from the trace. The native
@@ -115,9 +146,13 @@ within the recorded block. A check that needs a byte outside the block
 can leave the cause unknown. The restart stays at the first uncommitted
 field. The excluded punctuation track is derived from recorded quote parity,
 quotes and candidates. Missing tracks mean the parser skipped that work
-or did not save it. The DFA events show field scans and vector advances.
-The protected transition loop has no probes. Dense reads expose the
-record span and published values, without the scanner's field events.
+or did not save it. The protected transition loop has no probes.
+The recorder observes its flag lookup, field loop and exit points.
+A SIMD search can use cached masks or inspect multiple lanes in one
+call. Its range shows the pointer advance. The dense reader records
+ordinary scalar text byte by byte, integer prefixes and quoted searches
+with `std::memchr`. The trace makes no claim about instructions inside
+library calls. If a typed read fails, the scanner retries the same input.
 
 The preview holds 64 KiB and each field preview holds up to 160 bytes.
 `--cap` defaults to 2,000 events per run and accepts up to 10,000. Counts
