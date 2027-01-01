@@ -157,11 +157,13 @@ namespace csv {
         /** Convert this DataFrameRow into a std::ranges::input_range of strings,
          *  respecting the sparse overlay (edited values take precedence).
          *
+         *  The parent frame, or detached row and overlay, must outlive the range.
+         *  Structural edits invalidate it.
          *  @note Requires C++20 or later.
          */
         auto to_sv_range() const {
             return std::views::iota(size_t{0}, this->size())
-                | std::views::transform([this](size_t i) { return std::string(this->make_cell(i).get_sv()); });
+                | std::views::transform([proxy = *this](size_t i) { return std::string(proxy.make_cell(i).get_sv()); });
         }
 #endif
 
