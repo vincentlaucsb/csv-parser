@@ -81,6 +81,15 @@ namespace csv_trace {
             consumed += count;
         }
 
+        void bom(Site site, size_t skip) {
+            advance(0, skip);
+            prefix += skip;
+            window = limit = skip;
+            heading_now = true;
+            emit(site, "prefix", 0, skip, 0, {}, State{}.add("skip", skip));
+            heading_now = false;
+        }
+
         void heading(Site site, size_t offset, size_t size, size_t skip) {
             active = heading_now = true;
             window = offset + skip;

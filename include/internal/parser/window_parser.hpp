@@ -7,9 +7,9 @@ namespace csv {
     namespace internals {
         namespace parser {
         template<bool EagerClassify = false>
-        class CSVParseOrchestrator : public ICSVParseOrchestrator {
+        class WindowParser : public WindowParserInterface {
         public:
-            explicit CSVParseOrchestrator(const CSVParseOrchestratorArgs& args)
+            explicit WindowParser(const WindowParserArgs& args)
                 : serial_parser_(args.parse_flags, args.ws_flags, args.col_names),
                   parse_flags_(args.parse_flags), ws_flags_(args.ws_flags)
 #if CSV_ENABLE_THREADS
@@ -45,10 +45,6 @@ namespace csv {
                 return this->speculative_diagnostics_;
             }
 
-            bool utf8_bom() const noexcept override {
-                return this->utf8_bom_;
-            }
-
             void set_output(RowCollection& output) override {
 #if CSV_ENABLE_THREADS
                 local_parser_.reset();
@@ -79,10 +75,9 @@ namespace csv {
             }
 
             CSVParseWindowResult parse_window(
-                const CSVSourceWindow& window, size_t budget, CSVError& error
+                const CSVSourceWindow& window, size_t budget
             ) override {
-                const size_t skip = scan_window_prefix(window.bytes, error);
-                if (error) return {};
+                const size_t skip = skip_linefeed(window.bytes);
 #if CSV_ENABLE_THREADS
                 const auto chunk = window.bytes.substr(skip);
                 const size_t base_offset = window.offset + skip;
@@ -103,24 +98,22 @@ namespace csv {
             }
 
             CSVParseWindowResult parse_direct(const CSVSourceWindow& window,
-                const ParseDirectWindow& parse, CSVError& error) override {
-                const auto skip = scan_window_prefix(window.bytes, error);
-                if (error) return {};
+                const ParseDirectWindow& parse) override {
+                const auto skip = skip_linefeed(window.bytes);
                 const auto input = window.bytes.substr(skip);
                 const auto result = parse(input, window.offset + skip, window.exhausted, parse_flags_, ws_flags_);
                 note_linefeed(result, input.size());
                 return window_result(result.complete_prefix_length, skip);
             }
 
-            CSVParseWindowResult parse_header(const CSVSourceWindow& window, size_t limit,
-                CSVError& error) override {
-                const size_t skip = scan_window_prefix(window.bytes, error);
-                if (error || limit == 0) return window_result(0, skip);
+            CSVParseWindowResult parse_header(const CSVSourceWindow& window, size_t limit) override {
+                const size_t skip = skip_linefeed(window.bytes);
+                if (limit == 0) return window_result(0, skip);
                 return parse_rows(window, skip, limit);
             }
 
             CSVParseWindowResult parse_bound(const CSVSourceWindow& window,
-                BoundRowSink& sink, bool resume, CSVError& error) override {
+                BoundRowSink& sink, bool resume) override {
                 if (resume) {
 #ifdef CSV_TRACE_CAPTURE
                     CSV_TRACE_CAPTURE(begin, window.offset, window.bytes.size(), 0, true);
@@ -135,11 +128,9 @@ namespace csv {
                 }
                 if (!bound_scanner_) bound_scanner_.reset(new BoundScanner(parse_flags_, ws_flags_));
 #if CSV_EXCEPTIONS_ENABLED
-                const bool checked_bom = bom_scanned_;
                 const bool pending_linefeed = pending_linefeed_;
 #endif
-                const size_t skip = scan_window_prefix(window.bytes, error);
-                if (error) return {};
+                const size_t skip = skip_linefeed(window.bytes);
                 const auto chunk = window.bytes.substr(skip);
                 CSV_TRY {
 #ifdef CSV_TRACE_CAPTURE
@@ -155,8 +146,7 @@ namespace csv {
                     return window_result(result.complete_prefix_length, skip);
                 }
                 CSV_CATCH((...), {
-                    // The driver did not advance past the BOM or split CRLF.
-                    bom_scanned_ = checked_bom;
+                    // The driver will retry from the same side of the split CRLF.
                     pending_linefeed_ = pending_linefeed;
                     throw;
                 })
@@ -164,9 +154,8 @@ namespace csv {
 
 #if CSV_ENABLE_THREADS
             CSVParseWindowResult parse_bound_window(const CSVSourceWindow& window, size_t budget,
-                const ParseBoundWindow& parse, CSVError& error) override {
-                const size_t skip = scan_window_prefix(window.bytes, error);
-                if (error) return {};
+                const ParseBoundWindow& parse) override {
+                const size_t skip = skip_linefeed(window.bytes);
                 auto input = window;
                 input.bytes.remove_prefix(skip);
                 input.offset += skip;
@@ -216,14 +205,8 @@ namespace csv {
                 return window_result(consumed, skip);
             }
 
-            // Source offsets include the BOM and the LF of a CRLF split
-            // across windows. Neither byte sequence belongs to a record.
-            size_t scan_window_prefix(csv::string_view chunk, CSVError& error) {
-                if (!bom_scanned_) {
-                    const size_t skip = get_bom_skip(chunk, utf8_bom_, error);
-                    bom_scanned_ = !error;
-                    return skip;
-                }
+            // A CR at the end of the last window already ended the record.
+            size_t skip_linefeed(csv::string_view chunk) noexcept {
                 if (!pending_linefeed_ || chunk.empty()) return 0;
                 pending_linefeed_ = false;
                 return parse_flags_[chunk.front()] == ParseFlags::NEWLINE ? 1 : 0;
@@ -292,9 +275,6 @@ namespace csv {
 #endif
             SpeculativeParseDiagnostics speculative_diagnostics_;
 
-            /** Whether the first source window has been checked for a Unicode BOM. */
-            bool bom_scanned_ = false;
-            bool utf8_bom_ = false;
             bool pending_linefeed_ = false;
             ParseFlagMap parse_flags_;
             WhitespaceMap ws_flags_;
@@ -309,12 +289,12 @@ namespace csv {
 #endif
         };
 
-        inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
-            const CSVParseOrchestratorArgs& args) {
+        inline std::unique_ptr<WindowParserInterface> make_window_parser(
+            const WindowParserArgs& args) {
             if (args.format.is_eager_field_classification_enabled()) {
-                return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<true>(args));
+                return std::unique_ptr<WindowParserInterface>(new WindowParser<true>(args));
             }
-            return std::unique_ptr<ICSVParseOrchestrator>(new CSVParseOrchestrator<false>(args));
+            return std::unique_ptr<WindowParserInterface>(new WindowParser<false>(args));
         }
         }
     }

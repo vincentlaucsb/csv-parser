@@ -42,8 +42,7 @@ namespace csv {
 
         /** Return leading BOM bytes to skip, reporting unsupported Unicode encodings.
          *
-         *  BOM handling happens at the source-window level (CSVParseOrchestrator and
-         *  format guessing); CSVParserCore only ever sees BOM-free bytes.
+         *  Readers and standalone format guesses each check the raw preview once.
          */
         size_t get_bom_skip(csv::string_view data, bool& utf8_bom, CSVError& error);
 
@@ -57,11 +56,11 @@ namespace csv {
 
         GuessScore calculate_score(csv::string_view head, const CSVFormat& format);
 
-        /** Guess the delimiter used by a delimiter-separated values file.
+        /** Score delimiter candidates on the preview after the BOM.
          *
          *  Rows are scored with the quoting and trimming of `dialect`.
          */
-        CSVGuessResult guess_format(
+        CSVGuessResult score_delimiters(
             csv::string_view head, const std::vector<char>& delims, CSVError& error,
             const CSVFormat& dialect = CSVFormat(), RecordSample* sample = nullptr);
 
@@ -147,7 +146,14 @@ namespace csv {
         error.clear();
         auto head = internals::parser::get_csv_head(filename, error);
         if (error) return {',', 0, 0};
-        return internals::parser::guess_format(head, delims, error);
+        if (delims.empty()) {
+            internals::fail_static(error, CSVErrorCode::InvalidFormat, "At least one delimiter is required.");
+            return {',', 0, 0};
+        }
+        bool utf8_bom;
+        const size_t skip = internals::get_bom_skip(head, utf8_bom, error);
+        if (error) return {',', 0, 0};
+        return internals::parser::score_delimiters(csv::string_view(head).substr(skip), delims, error);
     }
 
 #if CSV_EXCEPTIONS_ENABLED
@@ -183,13 +189,12 @@ namespace csv {
         using ParseDirectWindow = std::function<ParserChunkResult(
             csv::string_view, size_t, bool, const ParseFlagMap&, const WhitespaceMap&)>;
 
-        class ICSVParseOrchestrator {
+        class WindowParserInterface {
         public:
-            virtual ~ICSVParseOrchestrator() {}
+            virtual ~WindowParserInterface() {}
 
             virtual size_t worker_count() const noexcept = 0;
             virtual SpeculativeParseDiagnostics diagnostics() const noexcept = 0;
-            virtual bool utf8_bom() const noexcept = 0;
             virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
 
             virtual void set_output(RowCollection&) = 0;
@@ -198,23 +203,23 @@ namespace csv {
 #endif
             virtual CSVRow pop_header() = 0;
             virtual CSVParseWindowResult parse_window(
-                const CSVSourceWindow&, size_t budget, CSVError& error
+                const CSVSourceWindow&, size_t budget
             ) = 0;
 
             virtual CSVParseWindowResult parse_direct(
-                const CSVSourceWindow&, const ParseDirectWindow&, CSVError&) = 0;
+                const CSVSourceWindow&, const ParseDirectWindow&) = 0;
             virtual CSVParseWindowResult parse_header(
-                const CSVSourceWindow&, size_t limit, CSVError&) = 0;
+                const CSVSourceWindow&, size_t limit) = 0;
             virtual CSVParseWindowResult parse_bound(
-                const CSVSourceWindow&, BoundRowSink&, bool resume, CSVError&) = 0;
+                const CSVSourceWindow&, BoundRowSink&, bool resume) = 0;
 #if CSV_ENABLE_THREADS
             virtual CSVParseWindowResult parse_bound_window(
-                const CSVSourceWindow&, size_t, const ParseBoundWindow&, CSVError&) = 0;
+                const CSVSourceWindow&, size_t, const ParseBoundWindow&) = 0;
 #endif
         };
 
         // The factory borrows the driver's settings only during construction.
-        struct CSVParseOrchestratorArgs {
+        struct WindowParserArgs {
             const ParseFlagMap& parse_flags;
             const WhitespaceMap& ws_flags;
             const CSVFormat& format;
@@ -223,19 +228,12 @@ namespace csv {
             bool source_size_known;
         };
 
-        inline std::unique_ptr<ICSVParseOrchestrator> make_csv_parse_orchestrator(
-            const CSVParseOrchestratorArgs& args);
+        inline std::unique_ptr<WindowParserInterface> make_window_parser(
+            const WindowParserArgs& args);
 
-        /** Abstract base class for source adapters.
-         *
-         *  It preserves the existing parser API while delegating byte-level
-         *  parsing to CSVParserCore.
-         */
-        class CSVParserDriverBase : public CSVParserCore<> {
+        /** Resolve the preview and feed each source window to the same parser. */
+        class CSVParserDriverBase {
         public:
-            CSVParserDriverBase() = default;
-            CSVParserDriverBase(const CSVFormat&, const ColNamesPtr&);
-
             virtual ~CSVParserDriverBase() {}
 
             /** Source errors are read by the consumer only after joining its scheduler. */
@@ -262,8 +260,7 @@ namespace csv {
             void next_rows() { next(row_window_budget()); }
 
             void set_output(RowCollection& output) {
-                CSVParserCore<>::set_output(output);
-                parse_orchestrator_->set_output(output);
+                window_parser_->set_output(output);
             }
 
             void set_output(ReaderQueue<CSVRow>& queue) {
@@ -273,7 +270,7 @@ namespace csv {
                     return;
                 }
 #endif
-                parse_orchestrator_->set_output(queue.local());
+                window_parser_->set_output(queue.local());
             }
 
             void next_direct(const ParseDirectWindow& parse, bool retain_suffix);
@@ -284,14 +281,11 @@ namespace csv {
 
             template<class Plan, class Record>
             CSV_FORCE_INLINE bool next_typed(const Plan& plan, Record& row) {
-                // Leave BOM processing and window refills to next_bound.
-                if (refill_window_ || window_.offset == 0 || eof_ || error_) return false;
-                const auto* sentinels = this->scalar_sentinels();
-                if (!sentinels) return false;
+                if (refill_window_ || eof_ || error_ || !scalar_eligible_) return false;
 #ifdef CSV_TRACE_CAPTURE
                 CSV_TRACE_CAPTURE(attempt, window_.offset, window_.bytes.size());
 #endif
-                const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);
+                const size_t consumed = plan.read_record(window_.bytes, simd_sentinels_, parse_flags_, window_.owner, row);
 #ifdef CSV_TRACE_CAPTURE
                 CSV_TRACE_CAPTURE(dense, window_.offset, consumed);
 #endif
@@ -336,22 +330,18 @@ namespace csv {
 #endif
 
             virtual SpeculativeParseDiagnostics speculative_diagnostics() const noexcept {
-                return this->parse_orchestrator_
-                    ? this->parse_orchestrator_->diagnostics()
+                return this->window_parser_
+                    ? this->window_parser_->diagnostics()
                     : SpeculativeParseDiagnostics();
             }
 
             virtual size_t parse_worker_count() const noexcept {
-                return this->parse_orchestrator_
-                    ? this->parse_orchestrator_->worker_count()
+                return this->window_parser_
+                    ? this->window_parser_->worker_count()
                     : 1;
             }
 
-            virtual bool utf8_bom() const noexcept {
-                return this->parse_orchestrator_
-                    ? this->parse_orchestrator_->utf8_bom()
-                    : false;
-            }
+            bool utf8_bom() const noexcept { return utf8_bom_; }
 
         protected:
             /** @name Current Stream/File State */
@@ -365,9 +355,8 @@ namespace csv {
             size_t source_size_ = 0;
             ///@}
 
-            std::unique_ptr<ICSVParseOrchestrator> parse_orchestrator_;
-
-            void resolve_format_from_head(const CSVFormat& source_format, CSVSourceWindow&& preview);
+            void resolve_format_from_head(const CSVFormat& source_format, const ColNamesPtr& col_names,
+                CSVSourceWindow&& preview);
             bool uses_automatic_source_budget() const noexcept { return !format.format.chunk_size_explicitly_set_; }
 
             virtual CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) = 0;
@@ -383,6 +372,13 @@ namespace csv {
             bool prepare_window(size_t bytes);
             void consume_window(size_t consumed, bool refill);
             bool retry_incomplete_window(size_t budget, bool short_window, size_t consumed);
+
+            std::unique_ptr<WindowParserInterface> window_parser_;
+            ParseFlagMap parse_flags_;
+            WhitespaceMap ws_flags_;
+            simd::SentinelVecs simd_sentinels_;
+            bool scalar_eligible_ = false;
+            bool utf8_bom_ = false;
 
             // View of the entire backing allocation or mapping, owned by window_.
             // Queued width errors and bound replay use it until the next physical read.

@@ -137,8 +137,12 @@ with TemporaryDirectory(dir=BUILD) as temp:
         if not run['width']:
             assert [e['a'] for e in run['events'] if e['kind'] == 'text' and e['row'] == 1] == list(range(10, 14))
     path.write_bytes(b'\xef\xbb\xbfid,lot,name\r\n154,\t ,"a,\r\nb""c"\r\n155,,z')
-    check_scalar(capture(path, out)[1], path)
-    check_scalar(capture(path, out, '--rows')[1], path)
+    for flags in [(), ('--rows',)]:
+        runs = capture(path, out, *flags)
+        for run in runs:
+            first = run['events'][0]
+            assert (first['kind'], first['row'], first['a'], first['b']) == ('prefix', 0, 0, 3)
+        check_scalar(runs[1], path)
     path.write_bytes(b'id,lot,name\n1,x,"A"')
     for flags in [(), ('--rows',)]:
         run = capture(path, out, *flags)[1]

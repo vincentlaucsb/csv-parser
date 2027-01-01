@@ -192,6 +192,42 @@ TEST_CASE("Format guessing translates errors only at the public boundary", "[exp
     }
 }
 
+TEST_CASE("Format guessing and reading skip one leading BOM", "[read_unicode_bom][guess_format]") {
+    const std::string bom = "\xef\xbb\xbf";
+    // A leftover BOM before the opening quote makes the commas look
+    // like delimiters. A second BOM in the data must survive unchanged.
+    const std::string header = bom + "\"a,b,c,d,e,f\"|count\r\n";
+    const std::string input = header + bom + "fruit|17\r\n";
+    CSVError error;
+    SECTION("Standalone guess") {
+        FileGuard file("tests/data/fake_data/guess_bom_header.csv");
+        csv_test::write_fixture(file, input);
+        const auto guessed = try_guess_format(file.filename, error, {',', '|'});
+        REQUIRE_FALSE(error);
+        CHECK(guessed.delim == '|');
+        CHECK(guessed.n_cols == 2);
+    }
+    SECTION("Inferred format") {
+        csv_test::for_reader_sources(input, CSVFormat::guess_csv(), [&](CSVReader& reader, CSVError& failure) {
+            REQUIRE(reader.utf8_bom());
+            CHECK(reader.get_col_names() == std::vector<std::string>{"a,b,c,d,e,f", "count"});
+            CSVRow row;
+            REQUIRE(reader.try_read_row(row, failure));
+            CHECK(row.byte_offset() == header.size());
+            CHECK(row.try_field(0, failure).get_sv() == bom + "fruit");
+            CHECK(row.try_field(1, failure).get_sv() == "17");
+            CHECK_FALSE(failure);
+        });
+    }
+    SECTION("Consecutive BOMs") {
+        csv_test::for_reader_sources(bom + input.substr(header.size()), CSVFormat::guess_csv(),
+            [&](CSVReader& reader, CSVError&) {
+                REQUIRE(reader.utf8_bom());
+                CHECK(reader.get_col_names() == std::vector<std::string>{bom + "fruit", "17"});
+            });
+    }
+}
+
 TEST_CASE("Format guessing counts the trailing empty field at EOF", "[guess_format]") {
     const std::string sample = "left|\"escaped\"\"quote\"|";
     CSVError error;

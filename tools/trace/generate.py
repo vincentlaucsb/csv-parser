@@ -48,7 +48,7 @@ def fingerprint(path):
 # Match the statement that did the work. The hook often runs several
 # lines later, or (for publication) after the reader returned to main.
 OPERATIONS = {
-    'header': 'parse_orchestrator_->parse_header(',
+    'header': 'window_parser_->parse_header(',
     'window': 'parser.parse_chunk(chunk, window.owner, parser.output(), offset)',
     'packed': 'auto record = arena_.finish(width)',
     'read': 'while (reader->try_read_row(row, error))',
@@ -127,7 +127,9 @@ def operation(file, line, kind):
     hook = path.read_text(encoding='utf-8').splitlines()[int(line) - 1]
     if 'CSV_TRACE_CAPTURE(' not in hook and not (kind == 'error' and 'trace.failure(' in hook):
         raise ValueError(f'Stale {kind} capture at {path.name}:{line}. Rebuild without --no-build.')
-    if kind == 'reject':
+    if kind == 'prefix' and 'CSV_TRACE_CAPTURE(bom,' in hook:
+        anchor = 'window_.bytes.remove_prefix(window_.offset)'
+    elif kind == 'reject':
         anchor = ('if (state.previous_close) return' if 'Text after' in hook
                   else 'if (!state.boundaries(')
     else:

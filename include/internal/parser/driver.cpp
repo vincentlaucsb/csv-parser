@@ -1,5 +1,5 @@
 #include "driver.hpp"
-#include "orchestrator.hpp"
+#include "window_parser.hpp"
 
 #include <cassert>
 #include <cerrno>
@@ -84,11 +84,6 @@ namespace csv {
 #pragma region CSVParserDriverBase
 #endif
 
-        CSVParserDriverBase::CSVParserDriverBase(
-            const CSVFormat& source_format,
-            const ColNamesPtr& col_names
-        ) : CSVParserCore<>(source_format, col_names) {}
-
         bool CSVParserDriverBase::prepare_window(size_t bytes) {
             if (eof_ || error_) return false;
             if (refill_window_) {
@@ -113,7 +108,7 @@ namespace csv {
 
         void CSVParserDriverBase::next(size_t bytes) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
-                return parse_orchestrator_->parse_window(window, budget, error_);
+                return window_parser_->parse_window(window, budget);
             }, false);
         }
 
@@ -124,7 +119,7 @@ namespace csv {
             if (preview) window_.preview = CSVSourceWindow::Preview::None;
             else if (!prepare_window(bytes)) return;
             const bool short_window = preview || retained || window_.staged_budget != 0;
-            const auto result = parse_orchestrator_->parse_header(window_, limit, error_);
+            const auto result = window_parser_->parse_header(window_, limit);
             if (error_) return;
             const bool need_more = limit != 0 && !result.completed_row();
 #ifdef CSV_TRACE_CAPTURE
@@ -140,7 +135,7 @@ namespace csv {
         }
 
         CSVRow CSVParserDriverBase::pop_header_row() {
-            auto row = parse_orchestrator_->pop_header();
+            auto row = window_parser_->pop_header();
             // Blank preamble rows affect the header index but were never counted.
             if (guessed_sample_.rows && row.size()) --guessed_sample_.rows;
             return row;
@@ -157,7 +152,7 @@ namespace csv {
                 sample.bytes -= window_.offset;
             } else {
                 const auto preview = window_.bytes.substr(0, 64 * 1024);
-                sample = scan_row_widths(preview, parse_flags_, whitespace_flags(), false, [](size_t) {});
+                sample = scan_row_widths(preview, parse_flags_, ws_flags_, false, [](size_t) {});
             }
             // Ignore a partial final record and avoid extrapolating from very few rows.
             if (sample.rows < 64) return 0;
@@ -172,7 +167,7 @@ namespace csv {
         bool CSVParserDriverBase::retry_incomplete_window(size_t budget, bool short_window, size_t consumed) {
             if (eof_ || error_) return false;
             // Retry from the record boundary after a preview, a retained
-            // suffix, or a skipped BOM or linefeed reduced the available space.
+            // suffix, or a skipped linefeed reduced the available space.
             if (short_window || consumed != 0) return true;
             if (probe_source_eof()) {
                 window_.exhausted = true;
@@ -205,7 +200,7 @@ namespace csv {
 
         void CSVParserDriverBase::next_direct(const ParseDirectWindow& parse, bool retain_suffix) {
             read_window(format.format.get_chunk_size(), [&](const CSVSourceWindow& window, size_t) {
-                return parse_orchestrator_->parse_direct(window, parse, error_);
+                return window_parser_->parse_direct(window, parse);
             }, retain_suffix);
         }
 
@@ -214,7 +209,7 @@ namespace csv {
                 const bool resume = resume_bound_;
                 // If the sink throws, retry from the driver's last completed record.
                 resume_bound_ = false;
-                return parse_orchestrator_->parse_bound(window, sink, resume, error_);
+                return window_parser_->parse_bound(window, sink, resume);
             }, true);
             resume_bound_ = produced && !refill_window_;
             return produced;
@@ -223,7 +218,7 @@ namespace csv {
 #if CSV_ENABLE_THREADS
         void CSVParserDriverBase::next_bound_window(size_t bytes, const ParseBoundWindow& parse) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
-                return parse_orchestrator_->parse_bound_window(window, budget, parse, error_);
+                return window_parser_->parse_bound_window(window, budget, parse);
             }, false);
         }
 #endif
@@ -248,12 +243,12 @@ namespace csv {
             error_.clear();
             eof_ = false;
             resume_bound_ = false;
-            parse_orchestrator_->reset_with_initial_state({});
+            window_parser_->reset_with_initial_state({});
         }
 #endif
 
         void CSVParserDriverBase::resolve_format_from_head(const CSVFormat& source_format,
-            CSVSourceWindow&& preview) {
+            const ColNamesPtr& col_names, CSVSourceWindow&& preview) {
             if (error_) return;
             window_ = std::move(preview);
             resident_bytes_ = window_.bytes;
@@ -268,6 +263,15 @@ namespace csv {
                 return;
             }
 
+            // Keep resident_bytes_ anchored at byte zero for diagnostics and
+            // replay. Scoring and scanning start after the same single BOM.
+            window_.offset = get_bom_skip(window_.bytes, utf8_bom_, error_);
+            if (error_) return;
+            window_.bytes.remove_prefix(window_.offset);
+#ifdef CSV_TRACE_CAPTURE
+            if (utf8_bom_) CSV_TRACE_CAPTURE(bom, window_.offset);
+#endif
+
             auto& resolved = format;
             resolved.format = source_format;
 
@@ -280,9 +284,10 @@ namespace csv {
                 // The capacity hint samples custom dialects on its own.
                 const bool reuse = source_format.is_quoting_enabled() && source_format.quote_char == '"'
                     && source_format.trim_chars.empty();
-                auto guess_result = guess_format(window_.bytes, source_format.get_possible_delims(), error_,
+                auto guess_result = score_delimiters(window_.bytes, source_format.possible_delimiters, error_,
                     source_format, reuse ? &guessed_sample_ : nullptr);
                 if (error_) return;
+                if (guessed_sample_.bytes) guessed_sample_.bytes += window_.offset;
                 if (infer_delimiter) {
                     if (!resolved.format.try_delimiter(guess_result.delim, error_)) return;
                 }
@@ -296,11 +301,14 @@ namespace csv {
             }
 
             const char delimiter = resolved_delimiter(resolved.format);
-            this->set_parse_flags(resolved.format.no_quote ? make_parse_flags(delimiter)
-                : make_parse_flags(delimiter, resolved.format.quote_char));
+            parse_flags_ = resolved.format.no_quote ? make_parse_flags(delimiter)
+                : make_parse_flags(delimiter, resolved.format.quote_char);
+            ws_flags_ = make_ws_flags(resolved.format.trim_chars);
+            simd_sentinels_ = simd::SentinelVecs(delimiter, parse_flags_.quote);
+            scalar_eligible_ = scalar_dialect(delimiter, parse_flags_.quote, !resolved.format.trim_chars.empty());
 
-            parse_orchestrator_ = make_csv_parse_orchestrator({
-                parse_flags_, whitespace_flags(), resolved.format, col_names_, source_size_, !unknown_size
+            window_parser_ = make_window_parser({
+                parse_flags_, ws_flags_, resolved.format, col_names, source_size_, !unknown_size
             });
             const size_t workers = parse_worker_count();
             // An exhausted preview still contains unparsed rows, but a single

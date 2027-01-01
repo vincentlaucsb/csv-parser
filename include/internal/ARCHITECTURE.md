@@ -112,18 +112,18 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - CSVParserCore uses the row output policy to build owning CSVRow values. The bound
     output policy stages typed values for selected fields as the scanner
     completes them.
-  - Receives source windows after leading BOM handling by the orchestrator.
+  - Receives source windows after the driver checks the preview for a BOM.
   - Seed a partial chunk through `ParserChunkOptions`. The returned
     `ParserChunkResult` reports the ending state and complete prefix
     before EOF handling. Both source adapters use the format-based
-    driver, which still resets the scanner for replay and split CRLF.
+    driver. The window parser resets scanner state for replay and split CRLF.
   - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
 
 - CSVParserDriverBase
-  - Internal source-adapter base that preserves the parser driver API used by CSVReader.
-  - Delegates byte parsing to CSVParserCore.
-  - Lives under `csv::internals::parser`; files in `include/internal/parser/`
-    intentionally share that namespace.
+  - Resolves the format, tracks the unread window and retries incomplete
+    records. The driver owns a `WindowParser` through its interface.
+  - Keeps the resolved delimiter, trim flags and SIMD sentinels for
+    sampling and direct typed reads. Only the scanners own row writers.
 
 - speculative/chunk_parser.hpp
   - Compatibility include for speculative chunk helpers.
@@ -144,8 +144,8 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     other workers finish the window. It releases the pool mutex before
     validation and drains all workers before returning.
 
-- parser/orchestrator.hpp
-  - The driver passes `CSVParseOrchestratorArgs` to the factory, which
+- parser/window_parser.hpp
+  - The driver passes `WindowParserArgs` to the factory, which
     selects eager or lazy classification once. The factory and constructor
     borrow settings only during construction. See the
     [constructor argument guidance](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/AGENTS.md#constructor-arguments).
@@ -155,8 +155,8 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     stay local. Workers fill each speculative slice with the requested
     record type. Validation and repair precede transfer to the shared queue.
     Only the caller commits a validated record to its destination variables.
-  - Owns Unicode BOM handling: scans the first source window once, rejects UTF-16/UTF-32,
-    and hands parsers a BOM-free view while reporting completed prefixes in source bytes.
+  - Handles a CRLF split across windows, including retries when a bound
+    destination throws. Each scanner writes directly to its selected sink.
 
 - MmapParser
   - Reads chunks from memory maps and handles chunk-transition remainder.
@@ -189,25 +189,16 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 
 ### Relationship diagrams
 
-Parser hierarchy:
+The driver passes windows to a parser that owns its scanners.
 
 ```text
-                  +----------------------+
-                  |   CSVParserCore      |
-                  | byte parser state    |
-                  +----------+-----------+
-                             ^
-                  +----------+-----------+
-                  | CSVParserDriverBase  |
-                  | source adapter base  |
-                  +----------+-----------+
-                             ^
-                 +-----------+---------+
-                 |                     |
-        +--------+--------+    +-------+--------+
-        |   MmapParser    |    |  StreamParser  |
-        | concrete source |    | concrete source|
-        +-----------------+    +----------------+
+CSVReader
+  └─ MmapParser or StreamParser (CSVParserDriverBase)
+       ├─ preview, resolved format and unread bytes
+       └─ WindowParser
+            ├─ serial row scanner
+            ├─ bound scanner on demand
+            └─ speculative parser and task pool on demand
 ```
 
 ### Record ownership
@@ -244,7 +235,7 @@ Operationally:
    cycle runs synchronously on the caller thread and speculative parsing is
    disabled. In thread-enabled builds this runtime opt-out still uses
    the same `SingleThreadDeque<CSVRow>` as a compile-time threadless build.
-   The driver binds the output at initialization. The orchestrator selects
+   The driver binds the output at initialization. The window parser selects
    the matching scanner specialization once per window, so row emission
    always calls a concrete queue. A background coordinator uses
    `ThreadSafeDeque` even with a single parser worker. The consumer drains
@@ -421,7 +412,7 @@ A single-threaded application can still have two threads touching parser state.
 The consumer may wake after rows have been queued and call metadata accessors
 while `CSVReadScheduler`'s worker finishes the current source window. Queue
 synchronization protects row transport; it does not by itself protect state in
-the source adapter or parse orchestrator.
+the source adapter or window parser.
 
 `CSVReader` intentionally has no public EOF accessor. Source exhaustion can be
 observed while parsed rows remain queued, so it is not the same as reader
@@ -469,13 +460,12 @@ stream `SECTION`s so ThreadSanitizer exercises both source adapters.
 
 ### Unicode BOM handling and source offsets
 
-`CSVParseOrchestrator` checks the first source window once, before dispatching
-serial or speculative parsing. It rejects UTF-16/UTF-32 with a transcoder error
-and records a leading UTF-8 BOM for `CSVReader::utf8_bom()`. Only that first BOM
-is removed; another BOM remains part of the CSV data. Parser cores and
-speculative chunks carry no BOM state. Format guessing separately checks and
-strips the leading BOM once per `guess_format()` call, before scoring delimiter
-candidates.
+The driver checks the preview once, even for an explicit format. It
+rejects UTF-16 and UTF-32 and records a leading UTF-8 BOM for
+`CSVReader::utf8_bom()`. The driver advances the view and its absolute
+offset together. Delimiter scoring and parsing see the same bytes, so
+a second BOM belongs to the first field. Standalone `guess_format()`
+checks its own preview before calling the same scoring function.
 
 Each adapter returns a preview of up to 500,000 bytes as the driver's first
 `CSVSourceWindow`. Files compare the byte count with the file size. Streams
@@ -485,18 +475,15 @@ the driver can signal EOF. A partial stream preview joins the first full
 data window. Header parsing can request more input if the selected header
 is incomplete. A preview too short to classify a BOM occurs only at EOF.
 
-Source adapters advance in original source bytes while parsers receive
-`chunk.substr(skip)` at `base_offset + skip`:
+Offsets always count bytes from the original input.
 
-- `RawCSVData::source_start` identifies the source position of the parsed view.
-  A first row after a UTF-8 BOM starts at byte 3, and its `raw_length()` excludes
-  those three bytes. Field offsets are relative to the decoded payload.
-- `CSVParseWindowResult::complete_prefix_length` includes the skipped bytes,
-  also reported as `skipped_prefix_length`. Mmap re-reads and stream leftovers
-  must begin after this prefix, even when the window completed no row.
-- Preview fallback uses `completed_row()` to distinguish parsed records from
-  source bytes consumed by BOM handling. A BOM-only source still consumes the
-  BOM and emits zero rows.
+- A first row after a UTF-8 BOM starts at byte 3. Its `raw_length()`
+  excludes those bytes. A BOM-only input produces no rows.
+- The driver retains the original preview for diagnostics. A retry
+  starts at the first unread byte, including after a long header.
+- When a window ends on CR, the next window can begin with LF.
+  `CSVParseWindowResult::complete_prefix_length` includes this skipped
+  byte. `completed_row()` distinguishes it from an actual row.
 
 Regression coverage lives in `tests/test_read_csv.cpp` (`[read_unicode_bom]`)
 for both adapters, guessed/explicit formats, encoding rejection, tiny inputs,
@@ -654,12 +641,12 @@ This invariant is canonical here and summarized in the root `AGENTS.md` guidance
   - parser/mmap.cpp (MmapParser next), parser/stream.hpp (StreamParser next)
 
 - Speculative parallel parsing changes:
-  - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp, parser/orchestrator.hpp, speculative/diagnostics.hpp, parser/mmap.cpp, parser/stream.hpp
+  - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp, parser/window_parser.hpp, speculative/diagnostics.hpp, parser/mmap.cpp, parser/stream.hpp
 
 - Reader worker/iteration behavior, worker-owned EOF, and concurrent diagnostics
   publication:
   - csv_reader.hpp, csv_reader.cpp, iterator.hpp, parser/scheduler.hpp,
-    parser/driver.hpp, parser/orchestrator.hpp
+    parser/driver.hpp, parser/window_parser.hpp
 
 - Field extraction, backing storage, and trimming/unescaping:
   - csv_row.hpp, csv_row.cpp, raw_csv_data.hpp, memory/*.hpp

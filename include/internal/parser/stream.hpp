@@ -3,7 +3,7 @@
 #include <cstring>
 
 #include "driver.hpp"
-#include "orchestrator.hpp"
+#include "window_parser.hpp"
 
 namespace csv {
     namespace internals {
@@ -27,9 +27,8 @@ namespace csv {
                 TStream& source,
                 const CSVFormat& format,
                 const ColNamesPtr& col_names = nullptr
-            ) : CSVParserDriverBase(format, col_names),
-                source_(source) {
-                this->resolve_format_from_head(format, read_preview(format.get_chunk_size()));
+            ) : source_(source) {
+                this->resolve_format_from_head(format, col_names, read_preview(format.get_chunk_size()));
             }
 
         private:

@@ -9,7 +9,7 @@ for larger budgets. These diagrams start after format and header resolution.
 
 ```mermaid
 flowchart LR
-  F[File or stream] --> D[Driver and header preview]
+  F[File or stream] --> D[Driver checks BOM and resolves format]
   D --> R[CSVReader]
   R --> O[Ordinary rows]
   R --> N[Bound reads]
@@ -34,7 +34,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  I[Source window] --> B[BOM and carried boundary state]
+  I[Source window] --> B[WindowParser handles split CRLF]
   B --> C[CSVScanner DFA]
   C -->|eligible after first record| Lanes[Load two SIMD vectors]
   Lanes --> X[simd::BlockParser]
@@ -212,7 +212,7 @@ flowchart LR
   K -->|prefetch one more window| D
   click H "../../include/internal/parser/driver.cpp"
   click D "../../include/internal/parser/scheduler.hpp"
-  click E "../../include/internal/parser/orchestrator.hpp"
+  click E "../../include/internal/parser/window_parser.hpp"
   click S "../../include/internal/speculative/scanner.hpp"
   click W "../../include/internal/speculative/parallel_parser.hpp"
   click V "../../include/internal/speculative/validator.hpp"
@@ -228,7 +228,7 @@ reader allocates one coordinator and starts its thread on first demand.
 Readers ask the queue whether to wait. After publication ends they join
 the task and drain remaining rows before reporting a worker failure.
 
-The orchestrator resolves the worker count once. Disabled threading and
+The window parser resolves the worker count once. Disabled threading and
 known sources below the size threshold use one worker. For streams of
 unknown length, the bytes seen so far must reach the threshold before a
 window can split. One-worker reads and windows that fit in one slice
@@ -396,7 +396,7 @@ flowchart LR
 
 A final input window can still contain unread rows. On a successful stop
 the driver keeps its suffix even when the source is exhausted. The
-orchestrator handles BOM and split CRLF. Continuation needs neither a
+window parser handles split CRLF. Continuation needs neither a
 seek nor a saved scanner. Each invocation creates a fresh visitor.
 
 ## Parallel callback execution
@@ -511,6 +511,10 @@ flowchart LR
 ```
 
 ## Optimization coverage
+
+All reader paths share the driver’s preview check. The driver skips a
+leading UTF-8 BOM before scoring delimiters, even if no header is read.
+With an explicit dialect, parsing starts at the same adjusted offset.
 
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|

@@ -50,14 +50,8 @@ namespace csv {
             return { header_row, mode_row_length, final_score, sample };
         }
 
-        CSVGuessResult guess_format(csv::string_view head, const std::vector<char>& delims, CSVError& error,
+        CSVGuessResult score_delimiters(csv::string_view head, const std::vector<char>& delims, CSVError& error,
             const CSVFormat& dialect, RecordSample* sample) {
-            error.clear();
-            if (sample) *sample = {};
-            if (delims.empty()) {
-                fail_static(error, CSVErrorCode::InvalidFormat, "At least one delimiter is required.");
-                return {',', 0, 0};
-            }
             /** Score each row-length group for every candidate delimiter.
              *  The highest score (row_length * count) wins, even if that
              *  row length is not the most frequent.
@@ -65,14 +59,6 @@ namespace csv {
              *  Header detection: If the first row is at least as wide as the
              *  winning group, use row 0. Otherwise use that group's first row.
              */
-            // The parser core does not handle BOMs, so strip one here (once, not
-            // per candidate). This also rejects UTF-16/UTF-32 before guessing
-            // scores mis-decoded bytes.
-            bool utf8_bom = false;
-            const size_t bom_skip = get_bom_skip(head, utf8_bom, error);
-            if (error) return {',', 0, 0};
-            head = head.substr(bom_skip);
-
             CSVFormat format = dialect;
             size_t max_score = 0;
             size_t header = 0;
@@ -88,10 +74,7 @@ namespace csv {
                     current_delim = cand_delim;
                     header = result.header;
                     n_cols = result.mode_row_length;
-                    if (sample) {
-                        *sample = result.sample;
-                        sample->bytes += bom_skip; // Match the source window's absolute offset.
-                    }
+                    if (sample) *sample = result.sample;
                 }
             }
 

@@ -8,8 +8,8 @@ namespace csv {
             csv::string_view filename,
             const CSVFormat& format,
             const ColNamesPtr& col_names
-        ) : CSVParserDriverBase(format, col_names), filename_(filename) {
-            resolve_format_from_head(format, read_preview(format.get_chunk_size()));
+        ) : filename_(filename) {
+            resolve_format_from_head(format, col_names, read_preview(format.get_chunk_size()));
         }
 
         CSVSourceWindow MmapParser::read_preview(size_t budget) {

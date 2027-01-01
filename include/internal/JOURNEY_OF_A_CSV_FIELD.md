@@ -10,9 +10,9 @@ have changed shape.
 Ordinary rows own decoded bytes. Bound reads can skip unselected fields.
 
 1. A source adapter (`MmapParser` or `StreamParser`) provides a byte window.
-2. `CSVParseOrchestrator` strips a leading UTF-8 BOM from the first window
-   (rejecting UTF-16/UTF-32), then chooses serial parsing or speculative
-   parallel parsing.
+2. The driver checks the preview for a BOM before resolving the format.
+   It skips one UTF-8 BOM and rejects UTF-16 and UTF-32. `WindowParser`
+   chooses serial or speculative parallel parsing for each window.
 3. The scanner reports field boundaries to the row output policy.
 4. The writer copies trimmed values into the payload and decodes quote pairs.
 5. A `CSVRow` retains the block containing the completed record.
@@ -40,7 +40,7 @@ There are two source paths:
   - Reads bytes into owned buffers, carrying incomplete trailing records
     into the next window.
 
-Both paths feed byte windows into the same orchestrator/parser core. Bugs may
+Both paths feed byte windows into the same window parser. Bugs may
 still exist in only one path because source ownership, window construction, and
 remainder handling are different.
 
@@ -68,7 +68,7 @@ Serial parsing is the simplest path:
 CSVReader
   -> CSVReadScheduler
   -> MmapParser / StreamParser
-  -> CSVParseOrchestrator::parse_serial_window()
+  -> WindowParser::parse_rows()
   -> CSVParserCore::parse_chunk()
   -> RowCollection
   -> CSVReader::read_row() / read_chunk() / iterator
@@ -129,7 +129,7 @@ does not know whether the row came from serial parsing or speculative parsing.
 Low-level flow:
 
 ```text
-source window bytes (BOM already stripped by CSVParseOrchestrator)
+source window bytes (driver already checked the preview for a BOM)
   |
   v
 make_speculative_parse_chunks()

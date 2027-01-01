@@ -22,7 +22,7 @@ set(_reader_sources
 		parser/guessing.cpp
 		parser/mmap.hpp
 		parser/mmap.cpp
-		parser/orchestrator.hpp
+		parser/window_parser.hpp
 		parser/scheduler.hpp
 		parser/stream.hpp
 		speculative/chunks.hpp

@@ -37,9 +37,9 @@ the factory to the constructor. Keep short, unambiguous signatures direct.
 
 Store small values by value. Borrow large inputs only for the duration
 of construction. If the object needs them later, copy the required state
-or transfer ownership explicitly. See `CSVParseOrchestratorArgs` in
+or transfer ownership explicitly. See `WindowParserArgs` in
 [parser/driver.hpp](parser/driver.hpp) and its use in
-[parser/orchestrator.hpp](parser/orchestrator.hpp).
+[parser/window_parser.hpp](parser/window_parser.hpp).
 
 ## Hot paths and indirection
 
