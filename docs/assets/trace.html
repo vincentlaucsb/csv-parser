@@ -48,6 +48,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .track.bytes .bracket{position:absolute;top:-9px;left:0;right:0;height:7px;border:2px solid var(--mint);border-bottom:0;border-radius:4px 4px 0 0}
 .track.bytes i.published{opacity:1;color:var(--mint);background:#19403d}
 .track.bytes i.focus{background:white;color:#0b1017;font-weight:bold}
+.track.bytes i.cause,#list mark{background:#ff94bd;color:#24101a;font-weight:bold;border-radius:3px}
+#list .cause{display:block;color:#ff94bd;margin-top:4px}
 .legend{padding:7px 20px 16px;color:var(--muted);font-size:12px;gap:16px}
 .transport{border-top:1px solid var(--line);background:#14202d;gap:8px}
 #seek{min-width:100px;flex:1}
@@ -276,6 +278,20 @@ function summary() {
   }
   list();
 }
+// Match QuoteState::boundaries using the captured masks. An opening
+// quote needs a special byte on its left, a closing quote on its right.
+// The block's outer neighbors aren't recorded. Leave uncertain edges alone.
+function quoteCause(f,width) {
+  const [base,quotes,,special,inside]=f.masks.split(' ').map(BigInt);
+  if (inside==null) return;
+  for (let i=0;i<width;i++) {
+    const bit=1n<<BigInt(i);
+    if (!(quotes & bit)) continue;
+    const open=Boolean(inside & bit);
+    if ((open && !i) || (!open && i===width-1)) continue;
+    if (!(special & (open ? bit>>1n : bit<<1n))) return Number(base)+i;
+  }
+}
 function list() {
   const reason = el('reason').value;
   filtered = sample.runs[0].index.filter(f=>!reason || reason===f.detail);
@@ -283,7 +299,7 @@ function list() {
   set('list','');
   set('strip','');
   for (const f of filtered) {
-    const title = 'Byte '+f.a+' · row '+f.row+' · '+f.detail;
+    const title = 'Byte '+f.a+' · row '+f.row+' · '+f.detail+(f.causeLabel?' · '+f.causeLabel:'');
     const marker = button(el('strip'),'',()=>jump(f));
     marker.title = title;
     marker.setAttribute('aria-label',title);
@@ -291,8 +307,19 @@ function list() {
     const row = button(el('list'),'',()=>jump(f));
     node('strong','Byte '+fmt(f.a),row,'gold');
     node('span','Row '+f.row+' · col '+f.col,row);
-    node('span',f.detail,row);
-    node('code',decode(f.excerpt).split(/\r|\n/)[0],row);
+    const reason=node('span',f.detail,row);
+    if (f.causeLabel) node('small',f.causeLabel,reason,'cause');
+    const code=node('code','',row);
+    const raw=bytes(f.excerpt);
+    const newline=raw.findIndex(v=>v===10 || v===13);
+    const line=newline<0?raw:raw.slice(0,newline);
+    const at=f.cause-f.a;
+    const decodePart=part=>new TextDecoder().decode(part);
+    if (at>=0 && at<line.length) {
+      code.append(decodePart(line.slice(0,at)));
+      node('mark',String.fromCharCode(line[at]),code);
+      code.append(decodePart(line.slice(at+1)));
+    } else code.textContent=decodePart(line);
     node('small',(f.b-f.a)+' B DFA →',row);
   }
 }
@@ -332,6 +359,13 @@ function choose(off, target) {
 function load() {
   sample=data.samples[el('file').selectedIndex];
   input=bytes(sample.bytes);
+  const simd=sample.runs[0];
+  for (const f of simd.index) {
+    f.cause=quoteCause(f,simd.width);
+    if (f.cause==null) continue;
+    const owner=simd.index.find(v=>v.a<=f.cause && f.cause<v.b);
+    f.causeLabel='Quote at byte '+fmt(f.cause)+(owner?' · row '+owner.row:'');
+  }
   current=null;
   set('size',fmt(sample.size)+' bytes');
   set('mapping',sample.id+' → id · '+sample.name+' → name');
@@ -468,6 +502,12 @@ function inspect(e) {
   const f=sample.runs[0].index.find(v=>v.a===e.a && v.row===e.row && v.w===e.w);
   if (f && ['reject','fallback'].includes(e.kind)) {
     current=f;
+    if (f.causeLabel) {
+      const ahead=f.cause>=f.b && f.b>f.a;
+      set('desc',f.causeLabel+'. '+(ahead
+        ? 'Lookahead reached a later row. The scanner rejected the whole block before emitting its fields.'
+        : 'The quote fails the block’s placement check. The DFA starts at the first uncommitted field.'));
+    }
     const base=Number(f.masks.split(' ')[0]);
     set('position',f.detail+' · block '+range(base,base+run.width)+' · DFA '+range(f.a,f.b)+' · col '+f.col);
   }
@@ -525,6 +565,7 @@ function draw(e,prior,f,cursor,spans) {
       const value=values(i,visible[i]);
       const cell=node('i',value,row);
       if (i===focus) cell.classList.add('focus');
+      if (handoff && base+i===f.cause && cls==='bytes') cell.classList.add('cause');
       if (vector && i===n/2) cell.classList.add('lane');
       if (color && value==='1') cell.classList.add('on');
       if (remaining && base+i<(remaining.kind==='pause'?remaining.b:remaining.a)) cell.classList.add('done');
@@ -563,14 +604,19 @@ function draw(e,prior,f,cursor,spans) {
   }
   set('legend',(byteRow.querySelector('.bracket')?'Brackets = published input   ·   ':'')+(vector?'1 = set   ·   dot = clear   |   lane boundary   ·   dim = consumed   ·   *derived from candidates and parity   ·   ':'')+
      '↵ LF   ␍ CR   ␠ space   ⇥ tab   ·   one cell per byte');
-  const hot=grid.querySelector('.bytes .focus');
+  const cause=byteRow.querySelector('.cause');
+  if (cause) {
+    cause.title+=' · '+f.causeLabel;
+    el('legend').prepend('Pink = offending quote (derived)   ·   ');
+  }
+  const hot=cause || grid.querySelector('.bytes .focus');
   grid.scrollLeft=prevScroll;
   if (hot) {
     const x=hot.getBoundingClientRect().left-grid.getBoundingClientRect().left;
     // Leave space for the preceding fields when a row ends on a narrow screen.
     const end=['stage','pause','dense','publish'].includes(e.kind);
     const limit=grid.clientWidth-40;
-    if (x<115 || x>limit) grid.scrollLeft+=x-(end?limit-2:grid.clientWidth*.5);
+    if (x<115 || x>limit) grid.scrollLeft+=x-(end?limit-2:(115+limit)/2);
   }
 }
 function show(at) {

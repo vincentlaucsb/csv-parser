@@ -13,9 +13,10 @@ Doxygen HTML page can also use
    Another 33 went to the DFA after a rejection. The remaining 48 bytes
    cover the header, the first data row and ordinary DFA work.
 2. Select **Byte 84**. The first uncommitted field starts at 84, one
-   byte before the rejected block [85, 149). Lookahead saw ambiguous
-   quoting. The rejection describes the block, so the replay does
-   not pinpoint a single offending character.
+   byte before the rejected block [85, 149). The pink quote in
+   `Pe"ach` is at byte 112 in row 10. All three blocks include it.
+   The scanner checks the whole block before emitting any fields,
+   so even rows 8 and 9 fall back to the DFA.
 3. Step forward once. The DFA takes over at 84 and consumes [84, 94).
    Switch to **Scalar** for the same row. That build used the DFA from
    the start. It never rejected a block. **Fallback list** returns to
@@ -93,7 +94,10 @@ and can overlap those counts.
 
 Events carry absolute byte offsets. Bit zero is the first byte of a block.
 AVX2 covers two 32-byte lanes, SSE2 and NEON cover two 16-byte lanes.
-The excluded punctuation track is derived from recorded quote parity,
+The pink highlight marks the first quote whose placement fails a check
+within the recorded block. A check that needs a byte outside the block
+can leave the cause unknown. The restart stays at the first uncommitted
+field. The excluded punctuation track is derived from recorded quote parity,
 quotes and candidates. Missing tracks mean the parser skipped that work
 or did not save it. The DFA events show field scans and vector advances.
 The protected transition loop has no probes. Dense reads expose the

@@ -89,16 +89,32 @@ try {
     await seek(1, 'header');
     assert.equal(await page.locator('#items tr').count(), 0);
     await click('#summaryTab');
+    assert.deepEqual(await page.locator('#list .cause').allTextContents(),
+        Array(3).fill('Quote at byte 112 · row 10'));
+    assert.equal(await text('#list mark'), '"');
+    const checkQuote = async () => {
+        const quote = page.locator('.bytes .cause');
+        assert.equal(await quote.textContent(), '"');
+        assert.match(await quote.getAttribute('title'), /^Byte 112 /);
+        assert.match(await text('#desc'), /Quote at byte 112 · row 10/);
+    };
     await click('#strip button');
+    await checkQuote();
+    await click('#hex');
+    assert.equal(await text('.bytes .cause'), '22');
+    await click('#text');
     assert.match(await text('#position'), /DFA \[84, 94\)/);
     await click('#next');
     assert.match(await text('#step'), /FALLBACK/);
+    await checkQuote();
     assert.match(await text('#source'), /parser\/core\.hpp:\d+$/);
     assert.match(await text('#code .hit'), /while \(this->data_pos_ < in\.size\(\)\)/);
     await click('#later');
     assert.match(await text('#position'), /DFA \[94, 105\)/);
+    await checkQuote();
     await click('#later');
     assert.match(await text('#position'), /DFA \[105, 117\)/);
+    await checkQuote();
     await click('#earlier');
     assert.match(await text('#step'), /ROW 9/);
     await click('#return');
@@ -117,6 +133,7 @@ try {
     assert.ok(await page.isHidden('#history'));
     for (const [i, item] of native.index.entries()) {
         await page.locator('#list button').nth(i).click();
+        await checkQuote();
         assert.ok((await text('#position')).includes(item.detail));
         assert.ok((await text('#source')).endsWith(item.site.split('/').pop()));
         assert.ok((await text('#step')).endsWith('BYTE ' + item.a));
