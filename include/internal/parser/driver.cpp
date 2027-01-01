@@ -219,7 +219,7 @@ namespace csv {
             error_.clear();
             eof_ = false;
             resume_bound_ = false;
-            window_parser_->reset_with_initial_state({});
+            window_parser_->reset_linefeed();
         }
 #endif
 

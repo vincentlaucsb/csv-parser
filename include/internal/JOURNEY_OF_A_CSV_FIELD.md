@@ -69,7 +69,7 @@ CSVReader
   -> CSVReadScheduler
   -> ReadDriver::next() requests a window from MmapSource or StreamSource
   -> WindowParser::parse_rows()
-  -> CSVParserCore::parse_chunk()
+  -> CSVParserCore::parse_chunk(chunk, window.owner, parser.output(), options)
   -> RowCollection
   -> CSVReader::read_row() / read_chunk() / iterator
   -> CSVRow
@@ -115,8 +115,8 @@ speculator asks one question:
 > Does this chunk probably start inside a quoted field?
 
 The scanner uses lightweight quote/newline evidence and ambiguity heuristics to
-choose an initial `ParserDFAState`. Worker parsers then parse chunks
-independently.
+choose an initial `ParserDFAState`. Each worker passes that state and the
+slice's source offset in `ParserChunkOptions` and writes to its own sink.
 
 The validator is the safety gate. It releases rows only after checking that the
 previous chunk's ending state matches the next chunk's expected starting state.
@@ -164,7 +164,7 @@ ParallelCSVParser::parse_chunks()
   +--> worker parser 0
   |       |
   |       v
-  |   CSVParserCore::parse_chunk(bytes, assumed_start_state)
+  |   CSVParserCore::parse_chunk(bytes, owner, records, options)
   |       |
   |       v
   |   split_parsed_chunk_rows()

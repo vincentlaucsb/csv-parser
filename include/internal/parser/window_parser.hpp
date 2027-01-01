@@ -66,13 +66,9 @@ namespace csv {
                 return serial_parser_.output().pop_front();
             }
 
-            void reset_with_initial_state(ParserDFAState state) noexcept override {
-                pending_linefeed_ = false;
 #if CSV_ENABLE_THREADS
-                if (local_parser_) local_parser_->reset_with_initial_state(state);
+            void reset_linefeed() noexcept override { pending_linefeed_ = false; }
 #endif
-                serial_parser_.reset_with_initial_state(state);
-            }
 
             CSVParseWindowResult parse_window(
                 const CSVSourceWindow& window, size_t budget
@@ -182,15 +178,14 @@ namespace csv {
             CSVParseWindowResult parse_rows(Parser& parser, const CSVSourceWindow& window,
                 size_t skip, size_t limit) {
                 const auto chunk = window.bytes.substr(skip);
-                const auto offset = window.offset + skip;
+                const ParserChunkOptions options({}, window.offset + skip);
 #ifdef CSV_TRACE_CAPTURE
                 if (limit) CSV_TRACE_CAPTURE(heading, window.offset, window.bytes.size(), skip);
                 else CSV_TRACE_CAPTURE(begin, window.offset, window.bytes.size(), skip, false, true);
 #endif
                 const auto result = limit
-                    ? parser.parse_prefix(chunk, window.owner, parser.output(),
-                        ParserChunkOptions({}, offset), limit, window.exhausted)
-                    : parser.parse_chunk(chunk, window.owner, parser.output(), offset);
+                    ? parser.parse_prefix(chunk, window.owner, parser.output(), options, limit, window.exhausted)
+                    : parser.parse_chunk(chunk, window.owner, parser.output(), options);
                 note_linefeed(result, chunk.size());
                 size_t consumed = result.complete_prefix_length;
                 if (!limit && window.exhausted) {
@@ -221,7 +216,6 @@ namespace csv {
 
             void note_linefeed(const ParserChunkResult& result, size_t chunk_size) noexcept {
                 if (result.complete_prefix_length == chunk_size && result.ending_state.pending_linefeed) {
-                    reset_with_initial_state({});
                     pending_linefeed_ = true;
                 }
             }
