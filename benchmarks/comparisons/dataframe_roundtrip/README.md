@@ -1,14 +1,14 @@
 # Load, edit and save with DataFrame and rapidcsv
 
 On five million quoted records, **twelve workers cut the median load time
-from 0.86 to 0.43 seconds**. The full round trip took 2.60 seconds with
-one worker and 2.15 seconds with twelve. Times are in seconds.
+from 0.72 to 0.34 seconds**. The full round trip took 2.17 seconds with
+one worker and 1.75 seconds with twelve. Times are in seconds.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 0.86 | 2.60 |
-| csv-parser, 12 workers | 0.43 | 2.15 |
-| rapidcsv, 1 thread | 3.98 | 10.58 |
+| csv-parser, 1 worker | 0.72 | 2.17 |
+| csv-parser, 12 workers | 0.34 | 1.75 |
+| rapidcsv, 1 thread | 3.24 | 8.95 |
 
 ![Seconds to load an editable document and to complete the full round trip](../../../docs/assets/dataframe-roundtrip.svg)
 
@@ -42,9 +42,9 @@ Single-worker loads ran synchronously. The table and chart show the
 [first full run](results/desktop-split.json).
 
 We [repeated all six orders](results/desktop-split-repeat.json) to check
-how much the timings varied. Median loads took 0.92 s with one worker,
-0.44 s with twelve and 3.87 s with rapidcsv. The respective round trips
-took 2.58 s, 2.12 s and 10.44 s.
+how much the timings varied. Median loads took 0.74 s with one worker,
+0.36 s with twelve and 3.32 s with rapidcsv. The respective round trips
+took 2.16 s, 1.82 s and 9.12 s.
 
 The standard quoted input was 431,812,901 bytes. Outside the timer the
 runner uses Python's CSV codec to construct the edited first record. It

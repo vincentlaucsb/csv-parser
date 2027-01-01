@@ -63,21 +63,21 @@ checksum, `2409521572366396405`. The CSV's SHA-256 is
 
 | Reader | Median seconds | Median GB/s | Run range (GB/s) | Throughput CV |
 |---|---:|---:|---:|---:|
-| csv-parser, 12 workers | 2.533 | 0.863 | 0.721–1.001 | 12.0% |
-| csv-parser, 4 workers | 3.146 | 0.695 | 0.646–0.779 | 7.7% |
-| Apache Arrow C++, 4 workers | 3.807 | 0.574 | 0.542–0.648 | 7.0% |
-| Apache Arrow C++, 12 workers | 3.950 | 0.554 | 0.519–0.591 | 5.3% |
-| Apache Arrow C++, 1 thread | 6.393 | 0.342 | 0.317–0.362 | 5.1% |
-| libzsv compat, 1 thread | 7.423 | 0.295 | 0.274–0.305 | 3.9% |
-| csv-parser, 1 thread | 7.462 | 0.293 | 0.282–0.324 | 5.4% |
-| rust-csv, 1 thread | 8.036 | 0.272 | 0.268–0.316 | 7.2% |
-| fast-cpp-csv-parser, 1 thread | 8.967 | 0.244 | 0.235–0.286 | 8.8% |
-| Glaze, 1 thread | 9.483 | 0.231 | 0.212–0.235 | 4.0% |
+| csv-parser, 12 workers | 2.135 | 1.024 | 0.887–1.122 | 10.3% |
+| csv-parser, 4 workers | 2.575 | 0.849 | 0.804–0.895 | 4.7% |
+| Apache Arrow C++, 12 workers | 3.166 | 0.690 | 0.592–0.733 | 8.9% |
+| Apache Arrow C++, 4 workers | 3.256 | 0.671 | 0.598–0.747 | 8.6% |
+| Apache Arrow C++, 1 thread | 5.659 | 0.386 | 0.376–0.392 | 1.6% |
+| csv-parser, 1 thread | 6.141 | 0.356 | 0.329–0.366 | 4.1% |
+| libzsv compat, 1 thread | 6.229 | 0.351 | 0.342–0.356 | 1.8% |
+| rust-csv, 1 thread | 6.572 | 0.333 | 0.321–0.358 | 4.4% |
+| fast-cpp-csv-parser, 1 thread | 7.483 | 0.292 | 0.263–0.316 | 6.8% |
+| Glaze, 1 thread | 8.400 | 0.260 | 0.248–0.272 | 3.4% |
 
 Arrow had the lowest median time with one thread. Its highest median
-throughput was 574.3 MB/s with four workers. csv-parser reached
-694.8 MB/s with four workers and 863.3 MB/s with twelve. The two
-four-worker ranges overlapped slightly.
+throughput was 690.5 MB/s with twelve workers. csv-parser reached
+848.9 MB/s with four workers and 1,024.1 MB/s with twelve. All ten
+parallel csv-parser runs finished sooner than Arrow's fastest run.
 
 The throughput CV is the sample standard deviation divided by the mean
 across the five repetitions. Previous measurements used iterator collection.

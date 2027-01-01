@@ -6,16 +6,16 @@ file size divided by median elapsed time in decimal MB/s.
 
 | Reader | Threads or parser workers | Median seconds | MB/s |
 |---|---:|---:|---:|
-| csv-parser | 12 | 0.479 | 3021.8 |
-| csv-parser | 4 | 0.553 | 2617.0 |
-| Apache Arrow C++ | 12 | 0.640 | 2262.5 |
-| Apache Arrow C++ | 4 | 0.696 | 2081.0 |
-| Apache Arrow C++ | 1 | 0.835 | 1733.3 |
-| csv-parser | 1 | 0.984 | 1471.7 |
-| Glaze | 1 | 1.528 | 947.8 |
-| fast-cpp-csv-parser | 1 | 1.845 | 784.6 |
-| rust-csv | 1 | 2.301 | 629.2 |
-| libzsv compat | 1 | 4.446 | 325.7 |
+| csv-parser | 12 | 0.274 | 5293.5 |
+| csv-parser | 4 | 0.362 | 4000.3 |
+| Apache Arrow C++ | 4 | 0.472 | 3069.4 |
+| Apache Arrow C++ | 12 | 0.481 | 3011.9 |
+| Apache Arrow C++ | 1 | 0.561 | 2580.4 |
+| csv-parser | 1 | 0.646 | 2242.6 |
+| Glaze | 1 | 1.046 | 1384.2 |
+| rust-csv | 1 | 1.371 | 1056.3 |
+| fast-cpp-csv-parser | 1 | 1.414 | 1024.3 |
+| libzsv compat | 1 | 3.237 | 447.3 |
 
 The file has **426,880 listings** and 26 columns. The minimum ID is
 7,207,408,119, the maximum is 7,317,101,084, and their sum is

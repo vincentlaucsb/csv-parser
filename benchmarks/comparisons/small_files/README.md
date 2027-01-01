@@ -7,9 +7,9 @@ Field verification and vector destruction happen afterward.
 
 | Reader | 30 rows, median per file | 1,177 rows, median per file | 30 rows, total | 1,177 rows, total |
 |---|---:|---:|---:|---:|
-| csv-parser | 46.32 µs | 305.6 µs | 1.160 s | 7.729 s |
-| Glaze 7.5.0 | 42.61 µs | 405.7 µs | 1.065 s | 9.604 s |
-| fast-cpp-csv-parser\* `574a9fe4` | 458 µs | 872.1 µs | 11.505 s | 21.646 s |
+| csv-parser | 30.98 µs | 208.3 µs | 0.823 s | 5.432 s |
+| Glaze 7.5.0 | 30.44 µs | 281.8 µs | 0.777 s | 7.092 s |
+| fast-cpp-csv-parser\* `574a9fe4` | 408.4 µs | 705.9 µs | 9.883 s | 17.516 s |
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in
 the larger file to an adjacent `double` on MSVC. For example, it returned
@@ -25,9 +25,9 @@ library and file. Each total sums 24,000 timed reads. `rounded_prices` counts
 inexact prices per round. The renderer marks a reader with an asterisk if
 any round reports a difference.
 
-Glaze had the lowest median on the 30-row file and csv-parser had
-the lowest median on the 1,177-row file. Both results held in all
-four processes.
+On 30 rows, Glaze and csv-parser each had the lowest median in two of
+the four processes. Their overall medians differed by about half a
+microsecond. On 1,177 rows, csv-parser led in all four processes.
 
 The [30-row input](mixed30.csv) is a byte-for-byte prefix
 of the larger file. The larger file is the first to cross 100,000 bytes
