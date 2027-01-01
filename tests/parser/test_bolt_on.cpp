@@ -13,6 +13,10 @@ namespace {
     // boundaries. Equal decoded rows alone could hide a replayed event.
     struct Trace {
         using Sink = std::vector<std::array<size_t, 5>>;
+#if CSV_SIMD_ENABLED
+        simd::BlockCursor cursor{};
+        friend simd::BlockCursor* resume_cursor(Trace& trace) { return &trace.cursor; }
+#endif
         Sink* events = nullptr;
         void set_output(Sink& sink) { events = &sink; }
         template<class... Args> void begin_chunk(Args&&...) {}
@@ -54,6 +58,30 @@ namespace {
         REQUIRE(actual == expected);
     }
 }
+
+#if CSV_SIMD_ENABLED
+TEST_CASE("A bounded batch saves the first unconsumed separator", "[simd][bolt]") {
+    CSVScanner<Trace> scanner(make_parse_flags(',', '"'), WhitespaceMap{});
+    Trace::Sink events;
+    const std::string input = "start\n1,a\n2,b\r\n3,c\n" + std::string(64, 'x');
+    const auto batch = scanner.parse_prefix(input, {}, events, {}, 3, true);
+    REQUIRE(batch.complete_prefix_length == 15);
+    CHECK(batch.first_row_raw_end == 5);
+    auto& cursor = scanner.output_policy().cursor;
+    REQUIRE(cursor.width == simd::scan_width);
+    CHECK(cursor.base == 6);
+    CHECK(simd::first_mask_bit(cursor.separators) == 10);
+    if (GENERATE(false, true)) {
+        // A different SIMD width must reclassify from the row boundary.
+        cursor.width = simd::scan_width == 64 ? 32 : 64;
+        cursor.separators &= cursor.separators - 1;
+    }
+    const auto next = scanner.resume_prefix(events, true);
+    CHECK(next.first_row_raw_end == 3);
+    CHECK(next.complete_prefix_length == 4);
+    CHECK(events.size() == 11);
+}
+#endif
 
 #if CSV_SIMD_ENABLED
 TEST_CASE("A SIMD block returns the first unfinished field for the resolved dialect", "[simd][bolt]") {
@@ -151,6 +179,7 @@ TEST_CASE("The SIMD block parser preserves field events, tails and pending state
         compare_trace("id,note\n\"x\"\"" + std::string(128 + alignment, 'z') +
             "\",plain\n" + std::string(64, 'y') + ",tail\n");
         compare_trace(input, {}, 1);
+        compare_trace(input, {}, 2);
         compare_trace(input, {}, 3);
         for (size_t split = 0; split < input.size(); ++split) {
             const auto byte = input[split];
@@ -173,6 +202,7 @@ TEST_CASE("The SIMD block parser preserves field events, tails and pending state
         const size_t length = 64 + random() % 768;
         for (size_t i = 0; i < length; ++i) input += alphabet[random() % alphabet.size()];
         compare_trace(input);
+        compare_trace(input, {}, 1);
     }
 }
 
@@ -333,5 +363,56 @@ TEST_CASE("With quoting disabled SIMD treats quotes as text and tabs as boundari
         }
         CHECK_FALSE(reader.try_read_row(row, error));
         CHECK_FALSE(error);
+    });
+}
+
+TEST_CASE("A zero budget neither consumes nor publishes a row", "[bolt]") {
+    CSVScanner<Trace> scanner(make_parse_flags(',', '"'), WhitespaceMap{});
+    Trace::Sink events;
+    auto result = scanner.parse_prefix("abc,def\n", {}, events, {}, 0, true);
+    CHECK(result.complete_prefix_length == 0);
+    CHECK(result.first_row_raw_end == ParserChunkResult::no_row);
+    CHECK(events.empty());
+    result = scanner.resume_prefix(events, true);
+    CHECK(result.complete_prefix_length == 8);
+    CHECK(result.first_row_raw_end == 7);
+    CHECK(scanner.resume_prefix(events, true).complete_prefix_length == 0);
+    CHECK(events.size() == 3);
+}
+
+TEST_CASE("Serial projection keeps boundaries across repeated windows", "[bound_reads][bolt]") {
+    const char delimiter = GENERATE(',', '\t', '|');
+    const std::string sep(1, delimiter);
+    std::string bytes = "\xef\xbb\xbfid" + sep + "unused" + sep + "note\r\n";
+    std::vector<std::string> expected;
+    std::mt19937 random(912);
+    for (size_t i = 0; i < 16384; ++i) {
+        const std::string padding(i % 139, 'x');
+        bytes += std::to_string(i) + sep + std::to_string(random()) + sep;
+        if (i % 7) {
+            bytes += "\"" + padding + "\"\"" + sep + "\n\xc3\xa9\"";
+            expected.push_back(padding + "\"" + sep + "\n\xc3\xa9");
+        } else expected.emplace_back();
+        if (i != 16383) bytes += i % 3 ? "\r\n" : "\n";
+    }
+    CSVFormat format;
+    CSVError config;
+    REQUIRE(format.try_delimiter(delimiter, config));
+    format.threading(false).header_row(0);
+    REQUIRE(format.try_chunk_size(CSV_CHUNK_SIZE_FLOOR + 317, config));
+    csv_test::for_reader_sources(bytes, format, [&](CSVReader& reader, CSVError& error) {
+        size_t id = 0;
+        csv::string_view text;
+        auto binding = reader.try_bind_columns(error, column(2, text), column(0, id));
+        REQUIRE_FALSE(error);
+        for (size_t i = 0; i < expected.size(); ++i) {
+            REQUIRE(reader.try_read_row(binding, error));
+            REQUIRE(id == i);
+            REQUIRE(text == expected[i]);
+        }
+        CHECK_FALSE(reader.try_read_row(binding, error));
+        CHECK_FALSE(error);
+        CHECK(text == expected.back());
+        CHECK(reader.n_rows() == expected.size());
     });
 }

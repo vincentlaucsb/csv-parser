@@ -1,7 +1,7 @@
 {
   "repository": "vincentlaucsb/classify_scalar",
   "path": "include/classify_scalar.hpp",
-  "commit": "b6844e73a40ec900b85e2a4659a37c3cfe6de803",
-  "version": "1.1.4",
-  "sha256": "4049ec7a78db352992d231e13f7fa7501aabbefd5469742f0df9d3b92c5126b9"
+  "commit": "2c5d66e7b61775657f4c5c4c91937e67e8043bd1",
+  "version": "1.1.5",
+  "sha256": "4edf51ceb41fffe3d394e733f9f6c3fd563ca7d72c5d709debab1841a67004d8"
 }

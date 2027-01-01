@@ -398,3 +398,8 @@ option(CSV_BUILD_FUZZERS "Build Clang libFuzzer harnesses" OFF)
 if(CSV_BUILD_FUZZERS)
   add_subdirectory(fuzz)
 endif()
+
+option(CSV_BUILD_TRACE_EXPLORER "Build the native CSV trace recorder" OFF)
+if(CSV_BUILD_TRACE_EXPLORER)
+    add_subdirectory(tools/trace)
+endif()

@@ -11,6 +11,8 @@ The scanner and [doubled-quote decoder](https://github.com/vincentlaucsb/csv-par
 resolved dialect. The block parser calls the selected output policy
 directly. It returns the row offset, field count and first uncommitted
 byte to the scanner, which owns the state across chunks.
+The [trace explorer](trace.html) shows how serial bound reads reuse
+unconsumed separator masks within the same input window.
 Follow the [hot path guidance](https://github.com/vincentlaucsb/csv-parser/blob/master/include/internal/AGENTS.md#hot-paths-and-indirection)
 when routing fields directly to the selected output policy.
 
@@ -313,6 +315,15 @@ prefixes use the normal field span. The next eligible column can still
 advance directly. Dialects that trim fields or allow structural bytes
 within scalar tokens use span conversion throughout. Ordinary rows
 compile out this dispatch.
+
+With SIMD enabled, serial bindings use the same block
+loop as unbounded reads. The row budget controls when to save the
+remaining masks. BoundOutput still selects and stages fields. See the
+[serial resumption diagram](../../docs/architecture/paths.md#serial-resumption).
+
+Background bindings and compact callbacks share `next_staged_window`
+in the [driver](parser/driver.hpp). It runs one local scan or releases
+validated slices in order. Each caller keeps its own window budget.
 
 Background reads publish batches through `ReaderQueue<T>`. For bound reads,
 `T` holds the selected fields. The worker uses a reader-owned conversion plan

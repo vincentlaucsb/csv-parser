@@ -120,13 +120,9 @@ namespace csv {
             }
 
             void produce_borrowed(parser::CallbackQueue& queue) {
-                const parser::ParseBoundWindow parse = [this, &queue](const parser::CSVSourceWindow& window,
-                    const ParseFlagMap& flags, const WhitespaceMap& ws,
-                    const std::shared_ptr<parallel::IndexedTaskPool>& pool,
-                    const std::vector<speculative::SpeculativeParseChunk>& chunks) {
-                    return parser::parse_callback_batches(window, flags, ws, pool, chunks, reader_.col_names, queue);
-                };
-                reader_.parser->next_callback_window(parse);
+                auto& source = *reader_.parser;
+                source.template next_staged_window<CSVScanner<parser::CallbackOutput>, parser::CallbackBatch>(
+                    source.row_window_budget(), reader_.col_names, queue);
             }
 
             void visit_borrowed() {

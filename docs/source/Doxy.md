@@ -4,6 +4,7 @@
 [Install with CMake or use C++ modules](https://github.com/vincentlaucsb/csv-parser#cmake-instructions) ·
 [JavaScript (Quail CSV)](javascript/index.html) ·
 [JavaScript playground](javascript/playground.html) ·
+[CSV trace explorer](trace.html) ·
 [CSV viewer and editor](web-viewer/) ·
 [Python (fastpycsv)](python/index.html)
 

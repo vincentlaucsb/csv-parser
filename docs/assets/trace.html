@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Inside a CSV record · csv-parser</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0b1017;--card:#111a25;--line:#283645;--muted:#a2b3c6;--mint:#62e6c2;--violet:#c1adff;--gold:#ffbd79;--blue:#85caff;--mono:Consolas,"Liberation Mono",monospace}
+body{margin:0;background:var(--bg);color:#eef4fa;font:14px/1.48 system-ui,sans-serif}
+main{max-width:1376px;padding:0 3.4% 28px;margin:auto}
+header,.row,nav,.tabs,.pair,.transport,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,nav{justify-content:space-between}
+header{padding:18px 0;border-bottom:1px solid var(--line)}
+.mark{display:inline-flex;align-items:center;gap:4px;height:25px}
+.mark i{width:5px;background:var(--mint);height:100%;border-radius:1px}
+.mark i:nth-child(2){height:52%}.mark i:last-child{height:75%}
+code,.mono,pre,small,.track,.kpi,th,td{font:13px/1.5 var(--mono)}
+small,p,footer{color:var(--muted)}p{margin:6px 0;max-width:85ch}
+h1,h2,h3{line-height:1.2;letter-spacing:-.035em;margin:0}
+h1{font-size:clamp(25px,3vw,35px)}h2{font-size:21px}h3{font-size:16px}
+nav{margin:22px 0 14px}
+button,select,input{font:inherit;color:inherit;accent-color:var(--mint)}
+select{max-width:100%}.pair{min-width:0}button,select,input[type=number]{border:1px solid #354555;border-radius:7px;padding:7px 11px;background:#1a2532;cursor:pointer}
+button:hover,select:hover,button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}
+.pill{display:flex;border-radius:8px;background:#1a2532;padding:3px;gap:3px}
+.pill button,.tabs button{background:transparent;border:0;color:var(--muted);font-weight:600}
+.pill button{padding:5px 11px;font-size:13px}
+.pill button[aria-pressed=true]{background:#20453f;color:var(--mint)}
+.tabs{gap:20px}.tabs button{font-size:15px;border-radius:0;padding:10px 1px;border-bottom:2px solid transparent}
+.tabs button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+.panel{border:1px solid var(--line);background:var(--card);border-radius:12px;overflow:hidden;margin:14px 0}
+.pad,.transport{padding:16px 20px}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:1.6px;color:var(--muted);font-weight:700}
+.mint,#step{color:var(--mint)}.gold{color:var(--gold)}.violet{color:var(--violet)}
+#grid{overflow:auto;padding:4px 16px 8px;scrollbar-color:#42566b transparent}
+.track{display:grid;grid-template-columns:112px repeat(var(--n),1fr);align-items:center;min-width:calc(var(--n)*16px + 112px);text-align:center;gap:2px;margin:3px 0;line-height:1}
+.track span{background:var(--card);position:sticky;left:0;text-align:left;z-index:1;padding:4px;color:var(--t,var(--muted));font-size:12px}
+.track i{font-style:normal;background:#1e2a37;border-radius:3px;line-height:20px;color:#8293a6;font-size:11px}
+.track i.on{background:var(--t);color:#09151b;font-weight:bold}
+.track i.lane{box-shadow:-2px 0 #8195ad}
+.track i.done:not(.focus){opacity:.43}.track i.focus{outline:1px solid #fff}
+.track.bits i{background:transparent;color:var(--muted);font-size:10px}
+.track.bytes i{font-size:14px;line-height:32px;color:white;background:#29394b}
+.track.bytes{position:relative;margin-top:13px}
+.track.bytes .bracket{position:absolute;top:-9px;left:0;right:0;height:7px;border:2px solid var(--mint);border-bottom:0;border-radius:4px 4px 0 0}
+.track.bytes i.published{opacity:1;color:var(--mint);background:#19403d}
+.track.bytes i.focus{background:white;color:#0b1017;font-weight:bold}
+.legend{padding:7px 20px 16px;color:var(--muted);font-size:12px;gap:16px}
+.transport{border-top:1px solid var(--line);background:#14202d;gap:8px}
+#seek{min-width:100px;flex:1}
+#play{width:93px;font-weight:700;background:var(--mint);color:#071f1a}
+#counter{min-width:80px;text-align:center}
+#jump{width:74px}
+.split{display:grid;grid-template-columns:1fr 1.1fr;gap:14px}
+#bars{grid-template-columns:1fr 1fr} .split .panel{margin:0;min-width:0}
+#title{margin-top:7px}
+#story{min-height:146px}
+#source{overflow-wrap:anywhere}
+pre{overflow:auto;margin:0;background:#0d141d;padding:14px 0;line-height:1.8}
+pre div{display:grid;grid-template-columns:38px minmax(0,1fr);white-space:pre-wrap;overflow-wrap:anywhere;padding:0 14px;border-left:3px solid transparent}
+pre div.hit,pre div.continuation{border-color:var(--mint);background:#173634;color:#ddfff6}
+pre .keyword{color:var(--violet)}pre .call{color:var(--blue)}pre .comment{color:var(--muted)}
+pre b{color:#889bae;display:inline-block;min-width:38px}
+.border{border-top:1px solid var(--line)}
+#members{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+#members div{background:#182535;border-radius:6px;padding:9px 12px;overflow-wrap:anywhere}
+#members code{display:block;white-space:pre-wrap}
+#shortcuts button{padding:5px 10px;font-size:12px}
+footer{margin-top:18px;font-size:12px;overflow-wrap:anywhere}
+.bar,.strip{display:flex;background:#243345;height:18px;border-radius:4px;overflow:hidden;margin:14px 0}
+.bar i{display:block}
+.swatch{width:10px;height:10px;display:inline-block;margin-right:9px;border-radius:2px}
+table{border-collapse:collapse;width:100%}th,td{text-align:right;padding:6px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted)}.strip{position:relative;overflow:visible;height:12px;margin:22px 7px 8px}
+.strip button{position:absolute;background:var(--gold);border:0;border-radius:2px;transform:translate(-50%,-25%);width:7px;padding:0;height:24px}
+.strip button:hover{outline:2px solid white}
+#list button{display:grid;text-align:left;width:100%;grid-template-columns:100px 1fr 1.3fr 1fr 100px;align-items:center;gap:10px;margin-top:8px}
+#list code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notice,#pages,#position{overflow-wrap:anywhere}
+#notice:empty,#position:empty,#pages:empty{display:none}
+#position{margin-top:10px}#notice{color:var(--gold)}
+#pages code{display:block;padding:10px;background:#0b1017;margin-top:8px;user-select:all}
+[hidden]{display:none!important}
+#history{display:none}
+@media(min-width:1280px){
+ main{max-width:1660px}
+ #details{grid-template-columns:1fr 1.23fr .78fr}
+ #history{display:block}
+ #entries{overflow:auto;max-height:244px;scrollbar-color:#42566b transparent}
+ #entries table{table-layout:fixed}
+ #entries th{position:sticky;top:0;background:var(--card)}
+ #entries :is(td,th){text-align:left;padding:6px 12px;overflow-wrap:anywhere}
+ #entries th:first-child{width:25%}#entries th:nth-child(2){width:26%}
+ #entries td:first-child{color:var(--muted)}
+ #entries tr.latest td{background:#173634;color:var(--mint)}
+ #entries tr.latest td:first-child{box-shadow:inset 3px 0 var(--mint)}
+ #entries tr.latest td:last-child{font-weight:700}
+ #history p{font-size:12px;margin:0;padding:12px 18px}
+}
+@media(max-width:860px){
+ .split,#bars{grid-template-columns:1fr}.transport,.pad{padding:14px}
+ #seek{flex-basis:100%;order:10}
+ #grid{padding-left:6px}.track{grid-template-columns:95px repeat(var(--n),1fr);min-width:calc(var(--n)*18px + 95px)}
+ .track span{font-size:11px}.track.bytes i{font-size:12px}
+ #list button{grid-template-columns:1fr 1fr}#list code{grid-column:1/-1}
+ .kpi{font-size:12px}#story{min-height:0}
+ th,td{font-size:11px;padding:6px 1px}
+ .swatch{margin-right:4px}small{font-size:12px}
+ .pair{gap:7px}nav{margin:15px 0 6px}header{padding:12px 0}
+}
+@media(prefers-reduced-motion:no-preference){#grid:not(.publishing) .on{animation:light .24s ease-out}@keyframes light{from{filter:brightness(1.5)}}}
+</style>
+<main>
+<header>
+ <div class="pair mono"><span class="mark"><i></i><i></i><i></i></span><strong>csv-parser</strong><small>/ trace explorer</small></div>
+ <div class="pair"><small>Recorded in C++</small><div class="pill"><button id="on">SIMD on</button><button id="off">Scalar</button></div></div>
+</header>
+<nav><h1>Inside a CSV record</h1><div class="pair"><small id="size"></small><select id="file" aria-label="Input file"></select></div></nav>
+<div class="row border">
+ <div class="tabs"><button id="summaryTab">Summary</button><button id="replayTab">Replay</button></div>
+ <span id="stats" class="kpi"></span>
+</div>
+<p id="notice"></p>
+<section id="summary" hidden>
+ <div class="panel pad">
+  <div class="row"><h2>Who read each byte?</h2><small id="total"></small></div>
+  <p>Each byte goes to the path that consumed it. A wide comparison can look ahead without consuming anything. The bars show byte share. Timing requires an uninstrumented build.</p>
+  <div class="split" id="bars"></div>
+  <table aria-label="File coverage by scanner"><thead id="columns"></thead><tbody id="coverage"></tbody></table>
+ </div>
+ <div class="panel pad">
+  <div class="row"><h2>Block rejections</h2><div class="pair">
+   <select id="reason" aria-label="Filter reason"></select><select id="order" aria-label="Sort fallbacks"><option>File order</option><option>Largest span first</option></select>
+  </div></div>
+  <p id="why"></p>
+  <div class="strip" id="strip"></div>
+  <div class="row"><small>Byte 0</small><small id="last"></small></div>
+  <div id="list"></div><div id="pages"></div>
+ </div>
+</section>
+<section id="replay">
+ <div class="panel">
+  <div class="row pad">
+   <div><span class="label" id="block"></span><h3 id="range"></h3></div>
+   <div class="pair"><small id="location"></small><div class="pill"><button id="text">Text</button><button id="hex">Hex</button></div></div>
+  </div>
+  <div id="grid" tabindex="0" aria-label="Bytes and structural masks"></div>
+  <div class="legend" id="legend"></div>
+  <div class="transport">
+   <button id="play">▶ Play</button><button id="prev" aria-label="Previous event">❮</button><button id="next" aria-label="Next event">❯</button>
+   <input type="range" id="seek" min="0" aria-label="Replay position"><small id="counter"></small>
+   <select id="speed" aria-label="Playback speed"><option>0.5×</option><option selected>1×</option><option>2×</option><option>4×</option></select>
+   <label>Row <input type="number" id="jump" min="1"></label><button id="go">Go</button>
+  </div>
+ </div>
+ <div class="split" id="details">
+  <article class="panel">
+   <div class="pad" id="story"><small id="step"></small><h2 id="title"></h2><p id="desc"></p><div id="position" class="gold mono"></div></div>
+   <div class="pad border"><div class="row"><span class="label">struct Entry</span><small id="mapping"></small></div>
+    <div id="members"></div><small id="storage"></small>
+   </div>
+  </article>
+  <article class="panel">
+   <div class="pad row"><span class="label">Native source</span><small class="mint" id="source"></small></div>
+   <pre id="code"></pre>
+   <div class="pad pair border" id="shortcuts"></div>
+  </article>
+  <article class="panel" id="history">
+   <div class="pad row"><span class="label">Published vector</span><small class="mint" id="sizePublished"></small></div>
+   <div class="border" id="entries" tabindex="0" aria-label="Published entries in replay order">
+    <table><thead><tr><th>Index</th><th>id</th><th>name</th></tr></thead><tbody id="items"></tbody></table>
+   </div>
+   <p id="emptyHistory"></p>
+   <p class="border">Replay history · The reader reuses one Entry. Names show up to 160 bytes.</p>
+  </article>
+ </div>
+ <div class="row panel pad" id="fallbackNav">
+  <button id="return">← Fallback list</button><small id="selected"></small>
+  <div class="pair"><button id="earlier">Previous fallback</button><button id="later">Next fallback</button></div>
+ </div>
+</section>
+<footer>Two prerecorded runs · No uploads or network requests.
+<br>Space plays or pauses. Arrow keys step. Byte ranges include the start and exclude the end. <span id="revision"></span></footer>
+</main>
+<script id="capture" type="application/json">{"samples":[{"file":"orchard.csv","size":208,"sha":"e8da8e8dc5be36ff691a33421a59e7dd2e090b1c4ca0684836b3d68a59fdee51","bytes":"69642c6c6f742c6e616d650a312c412c506c756d0a322c422c224669672c20726564220a332c432c506561720a342c442c2241222242220d0a352c452c4c696d650a362c462c59757a750a372c472c4b6977690a382c482c4d656c6f6e0a392c492c4368657272790a31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c41707269636f740a31342c4e2c5061706179610a31352c4f2c4f72616e67650a31362c502c4f6c6976650a31372c512c4170706c650a31382c522c4265727279","runs":[{"backend":"AVX2","width":64,"blocks":5,"reused":11,"rows":18,"count":3,"skipped":15,"truncated":0,"consumed":208,"digest":"6963091084901276906","error":"","totals":[127,33,9,27,0,12,0,0,0],"events":[{"kind":"header","a":0,"b":12,"row":1,"col":0,"w":0,"z":12,"site":"include/internal/parser/driver.cpp:127","detail":"","hook":"include/internal/parser/driver.cpp:131"},{"kind":"startup","a":12,"b":12,"row":1,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:148","detail":"","hook":"include/internal/parser/orchestrator.hpp:146"},{"kind":"number","a":12,"b":13,"row":1,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"31","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":14,"b":15,"row":1,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":14,"b":15,"row":1,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":16,"b":17,"row":1,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"skip","a":17,"b":20,"row":1,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:658","detail":"","hook":"include/internal/parser/core.hpp:661"},{"kind":"slice","a":16,"b":20,"row":1,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"506c756d","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":12,"b":20,"row":1,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":12,"b":21,"row":1,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"1 506c756d","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":21,"b":21,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"load","a":21,"b":85,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:132","detail":"21 12079603728 0","hook":"include/internal/simd/blocks.hpp:140"},{"kind":"candidates","a":21,"b":85,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:146","detail":"21 12079603728 0 4801207389674365210","hook":"include/internal/simd/blocks.hpp:148"},{"kind":"parity","a":21,"b":85,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:40","detail":"21 12079603728 0 4801207389674365210 7247765488","hook":"include/internal/simd/blocks.hpp:42"},{"kind":"masks","a":21,"b":85,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:189","detail":"4801207343235022858 2147483648 4620710861416185856 17179869184","hook":"include/internal/simd/blocks.hpp:194"},{"kind":"number","a":21,"b":22,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"32","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":23,"b":24,"row":2,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":26,"b":34,"row":2,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4669672c20726564","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":21,"b":35,"row":2,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":35,"b":36,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"4801207343235006464","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":21,"b":36,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"2 4669672c20726564","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":36,"b":36,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":36,"b":85,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"4801207343235006464","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":36,"b":37,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"33","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":38,"b":39,"row":3,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":40,"b":44,"row":3,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"50656172","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":36,"b":44,"row":3,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":44,"b":45,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"4801207343226290176","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":36,"b":45,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"3 50656172","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":45,"b":45,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":45,"b":85,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"4801207343226290176","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":45,"b":46,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"34","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":47,"b":48,"row":4,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"decoded","a":50,"b":54,"row":4,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:94","detail":"412242","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":45,"b":55,"row":4,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":55,"b":57,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"4801207325878648832","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":45,"b":57,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"4 412242","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":57,"b":57,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":57,"b":85,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"4801207325878648832","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":57,"b":58,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"35","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":59,"b":60,"row":5,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":61,"b":65,"row":5,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4c696d65","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":57,"b":65,"row":5,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":65,"b":66,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"4801189046497837056","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":57,"b":66,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"5 4c696d65","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":66,"b":66,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":66,"b":85,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"4801189046497837056","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":66,"b":67,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"36","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":68,"b":69,"row":6,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":70,"b":74,"row":6,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"59757a75","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":66,"b":74,"row":6,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":74,"b":75,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"4791830003522207744","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":66,"b":75,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"6 59757a75","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":75,"b":75,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":75,"b":85,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"4791830003522207744","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":75,"b":76,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"37","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":77,"b":78,"row":7,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":79,"b":83,"row":7,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4b697769","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":75,"b":83,"row":7,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":83,"b":84,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"0","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":75,"b":84,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"7 4b697769","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":84,"b":84,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":84,"b":85,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"0","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"load","a":85,"b":149,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:132","detail":"85 134217728 0","hook":"include/internal/simd/blocks.hpp:140"},{"kind":"candidates","a":85,"b":149,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:146","detail":"85 134217728 0 369475577553884421","hook":"include/internal/simd/blocks.hpp:148"},{"kind":"parity","a":85,"b":149,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:40","detail":"85 134217728 0 369475577553884421 18446744073575333888","hook":"include/internal/simd/blocks.hpp:42"},{"kind":"reject","a":84,"b":149,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:164","detail":"Ambiguous quote placement","hook":"include/internal/simd/blocks.hpp:166"},{"kind":"fallback","a":84,"b":84,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/parser/core.hpp:520","detail":"","hook":"include/internal/parser/core.hpp:507"},{"kind":"number","a":84,"b":85,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"38","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":86,"b":87,"row":8,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":86,"b":87,"row":8,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":88,"b":89,"row":8,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"skip","a":89,"b":93,"row":8,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:658","detail":"","hook":"include/internal/parser/core.hpp:661"},{"kind":"slice","a":88,"b":93,"row":8,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4d656c6f6e","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":84,"b":93,"row":8,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":84,"b":94,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"8 4d656c6f6e","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":94,"b":94,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"load","a":94,"b":158,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:132","detail":"94 262144 0","hook":"include/internal/simd/blocks.hpp:140"},{"kind":"candidates","a":94,"b":158,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:146","detail":"94 262144 0 5909444343097500682","hook":"include/internal/simd/blocks.hpp:148"},{"kind":"parity","a":94,"b":158,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:40","detail":"94 262144 0 5909444343097500682 18446744073709289472","hook":"include/internal/simd/blocks.hpp:42"},{"kind":"reject","a":94,"b":158,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:164","detail":"Ambiguous quote placement","hook":"include/internal/simd/blocks.hpp:166"},{"kind":"fallback","a":94,"b":94,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/parser/core.hpp:520","detail":"","hook":"include/internal/parser/core.hpp:507"},{"kind":"number","a":94,"b":95,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"39","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":96,"b":97,"row":9,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":96,"b":97,"row":9,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":98,"b":99,"row":9,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"skip","a":99,"b":104,"row":9,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:658","detail":"","hook":"include/internal/parser/core.hpp:661"},{"kind":"slice","a":98,"b":104,"row":9,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"436865727279","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":94,"b":104,"row":9,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":94,"b":105,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"9 436865727279","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":105,"b":105,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"load","a":105,"b":169,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:132","detail":"105 128 0","hook":"include/internal/simd/blocks.hpp:140"},{"kind":"candidates","a":105,"b":169,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:146","detail":"105 128 0 11820330893090834580","hook":"include/internal/simd/blocks.hpp:148"},{"kind":"parity","a":105,"b":169,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:40","detail":"105 128 0 11820330893090834580 18446744073709551488","hook":"include/internal/simd/blocks.hpp:42"},{"kind":"reject","a":105,"b":169,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:164","detail":"Ambiguous quote placement","hook":"include/internal/simd/blocks.hpp:166"},{"kind":"fallback","a":105,"b":105,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/parser/core.hpp:520","detail":"","hook":"include/internal/parser/core.hpp:507"},{"kind":"number","a":105,"b":107,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3130","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":108,"b":109,"row":10,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":108,"b":109,"row":10,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":110,"b":111,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"skip","a":111,"b":112,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:658","detail":"","hook":"include/internal/parser/core.hpp:661"},{"kind":"scan","a":113,"b":114,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"skip","a":114,"b":116,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:658","detail":"","hook":"include/internal/parser/core.hpp:661"},{"kind":"slice","a":110,"b":116,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"506522616368","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":105,"b":116,"row":10,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":105,"b":117,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"10 506522616368","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":117,"b":117,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"load","a":117,"b":181,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:132","detail":"117 0 0","hook":"include/internal/simd/blocks.hpp:140"},{"kind":"candidates","a":117,"b":181,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:146","detail":"117 0 0 11820331245192127508","hook":"include/internal/simd/blocks.hpp:148"},{"kind":"masks","a":117,"b":181,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:189","detail":"11820331245192127508 0 288300762077856768 0","hook":"include/internal/simd/blocks.hpp:194"},{"kind":"number","a":117,"b":119,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3131","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":120,"b":121,"row":11,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":122,"b":127,"row":11,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4772617065","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":117,"b":127,"row":11,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":127,"b":128,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"11820331245192126464","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":117,"b":128,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"11 4772617065","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":128,"b":128,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":128,"b":181,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"11820331245192126464","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":128,"b":130,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3132","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":131,"b":132,"row":12,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":133,"b":138,"row":12,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4775617661","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":128,"b":138,"row":12,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":138,"b":139,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"11820331245189988352","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":128,"b":139,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"12 4775617661","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":139,"b":139,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":139,"b":181,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"11820331245189988352","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":139,"b":141,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3133","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":142,"b":143,"row":13,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":144,"b":151,"row":13,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"41707269636f74","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":139,"b":151,"row":13,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":151,"b":152,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"11820331227926233088","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":139,"b":152,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"13 41707269636f74","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":152,"b":152,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":152,"b":181,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"11820331227926233088","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":152,"b":154,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3134","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":155,"b":156,"row":14,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":157,"b":163,"row":14,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"506170617961","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":152,"b":163,"row":14,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":163,"b":164,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"11820260171987288064","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":152,"b":164,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"14 506170617961","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":164,"b":164,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":164,"b":181,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"11820260171987288064","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":164,"b":166,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3135","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":167,"b":168,"row":15,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"slice","a":169,"b":175,"row":15,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4f72616e6765","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":164,"b":175,"row":15,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"pause","a":175,"b":176,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:233","detail":"11529215046068469760","hook":"include/internal/simd/blocks.hpp:239"},{"kind":"publish","a":164,"b":176,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"15 4f72616e6765","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":176,"b":176,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"reuse","a":176,"b":181,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:122","detail":"11529215046068469760","hook":"include/internal/simd/blocks.hpp:129"},{"kind":"number","a":176,"b":178,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3136","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"ignore","a":179,"b":180,"row":16,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"tail","a":181,"b":181,"row":16,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:520","detail":"","hook":"include/internal/parser/core.hpp:507"},{"kind":"scan","a":181,"b":182,"row":16,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":181,"b":186,"row":16,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4f6c697665","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":176,"b":186,"row":16,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":176,"b":187,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"16 4f6c697665","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":187,"b":187,"row":17,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":187,"b":189,"row":17,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3137","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":190,"b":191,"row":17,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":190,"b":191,"row":17,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":192,"b":193,"row":17,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":192,"b":197,"row":17,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4170706c65","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":187,"b":197,"row":17,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":187,"b":198,"row":17,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"17 4170706c65","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":198,"b":198,"row":18,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":198,"b":200,"row":18,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3138","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":201,"b":202,"row":18,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":201,"b":202,"row":18,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":203,"b":204,"row":18,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":203,"b":208,"row":18,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4265727279","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":198,"b":208,"row":18,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":198,"b":208,"row":18,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"18 4265727279","hook":"tools/trace/main.cpp:50"}],"index":[{"kind":"reject","a":84,"b":94,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:164","detail":"Ambiguous quote placement","hook":"include/internal/simd/blocks.hpp:166","masks":"85 134217728 0 369475577553884421 18446744073575333888","block":"2c482c4d656c6f6e0a392c492c4368657272790a31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c4170726963","excerpt":"382c482c4d656c6f6e0a392c492c4368657272790a31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c41707269636f740a31342c4e2c5061706179610a","handoff":"include/internal/parser/core.hpp:520"},{"kind":"reject","a":94,"b":105,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:164","detail":"Ambiguous quote placement","hook":"include/internal/simd/blocks.hpp:166","masks":"94 262144 0 5909444343097500682 18446744073709289472","block":"392c492c4368657272790a31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c41707269636f740a31342c4e2c50","excerpt":"392c492c4368657272790a31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c41707269636f740a31342c4e2c5061706179610a31352c4f2c4f72616e67","handoff":"include/internal/parser/core.hpp:520"},{"kind":"reject","a":105,"b":117,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/simd/blocks.hpp:164","detail":"Ambiguous quote placement","hook":"include/internal/simd/blocks.hpp:166","masks":"105 128 0 11820330893090834580 18446744073709551488","block":"31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c41707269636f740a31342c4e2c5061706179610a31352c4f2c","excerpt":"31302c4a2c5065226163680a31312c4b2c47726170650a31322c4c2c47756176610a31332c4d2c41707269636f740a31342c4e2c5061706179610a31352c4f2c4f72616e67650a31362c502c4f6c6976","handoff":"include/internal/parser/core.hpp:520"}]},{"backend":"Scalar","width":0,"blocks":0,"reused":0,"rows":18,"count":0,"skipped":0,"truncated":0,"consumed":208,"digest":"6963091084901276906","error":"","totals":[0,0,9,187,0,12,0,0,0],"events":[{"kind":"header","a":0,"b":12,"row":1,"col":0,"w":0,"z":12,"site":"include/internal/parser/driver.cpp:127","detail":"","hook":"include/internal/parser/driver.cpp:131"},{"kind":"startup","a":12,"b":12,"row":1,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:148","detail":"","hook":"include/internal/parser/orchestrator.hpp:146"},{"kind":"number","a":12,"b":13,"row":1,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"31","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":14,"b":15,"row":1,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":14,"b":15,"row":1,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":16,"b":17,"row":1,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":16,"b":20,"row":1,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"506c756d","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":12,"b":20,"row":1,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":12,"b":21,"row":1,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"1 506c756d","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":21,"b":21,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":21,"b":22,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"32","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":23,"b":24,"row":2,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":23,"b":24,"row":2,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":26,"b":27,"row":2,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":26,"b":34,"row":2,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4669672c20726564","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":21,"b":35,"row":2,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":21,"b":36,"row":2,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"2 4669672c20726564","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":36,"b":36,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":36,"b":37,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"33","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":38,"b":39,"row":3,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":38,"b":39,"row":3,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":40,"b":41,"row":3,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":40,"b":44,"row":3,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"50656172","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":36,"b":44,"row":3,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":36,"b":45,"row":3,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"3 50656172","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":45,"b":45,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":45,"b":46,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"34","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":47,"b":48,"row":4,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":47,"b":48,"row":4,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":50,"b":51,"row":4,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"scan","a":53,"b":54,"row":4,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"decoded","a":50,"b":54,"row":4,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:94","detail":"412242","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":45,"b":55,"row":4,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":45,"b":57,"row":4,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"4 412242","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":57,"b":57,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":57,"b":58,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"35","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":59,"b":60,"row":5,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":59,"b":60,"row":5,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":61,"b":62,"row":5,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":61,"b":65,"row":5,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4c696d65","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":57,"b":65,"row":5,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":57,"b":66,"row":5,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"5 4c696d65","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":66,"b":66,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":66,"b":67,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"36","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":68,"b":69,"row":6,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":68,"b":69,"row":6,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":70,"b":71,"row":6,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":70,"b":74,"row":6,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"59757a75","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":66,"b":74,"row":6,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":66,"b":75,"row":6,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"6 59757a75","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":75,"b":75,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":75,"b":76,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"37","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":77,"b":78,"row":7,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":77,"b":78,"row":7,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":79,"b":80,"row":7,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":79,"b":83,"row":7,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4b697769","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":75,"b":83,"row":7,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":75,"b":84,"row":7,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"7 4b697769","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":84,"b":84,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":84,"b":85,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"38","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":86,"b":87,"row":8,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":86,"b":87,"row":8,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":88,"b":89,"row":8,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":88,"b":93,"row":8,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4d656c6f6e","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":84,"b":93,"row":8,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":84,"b":94,"row":8,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"8 4d656c6f6e","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":94,"b":94,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":94,"b":95,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"39","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":96,"b":97,"row":9,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":96,"b":97,"row":9,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":98,"b":99,"row":9,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":98,"b":104,"row":9,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"436865727279","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":94,"b":104,"row":9,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":94,"b":105,"row":9,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"9 436865727279","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":105,"b":105,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":105,"b":107,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3130","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":108,"b":109,"row":10,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":108,"b":109,"row":10,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":110,"b":111,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"scan","a":113,"b":114,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":110,"b":116,"row":10,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"506522616368","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":105,"b":116,"row":10,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":105,"b":117,"row":10,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"10 506522616368","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":117,"b":117,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":117,"b":119,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3131","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":120,"b":121,"row":11,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":120,"b":121,"row":11,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":122,"b":123,"row":11,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":122,"b":127,"row":11,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4772617065","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":117,"b":127,"row":11,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":117,"b":128,"row":11,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"11 4772617065","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":128,"b":128,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":128,"b":130,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3132","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":131,"b":132,"row":12,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":131,"b":132,"row":12,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":133,"b":134,"row":12,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":133,"b":138,"row":12,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4775617661","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":128,"b":138,"row":12,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":128,"b":139,"row":12,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"12 4775617661","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":139,"b":139,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":139,"b":141,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3133","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":142,"b":143,"row":13,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":142,"b":143,"row":13,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":144,"b":145,"row":13,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":144,"b":151,"row":13,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"41707269636f74","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":139,"b":151,"row":13,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":139,"b":152,"row":13,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"13 41707269636f74","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":152,"b":152,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":152,"b":154,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3134","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":155,"b":156,"row":14,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":155,"b":156,"row":14,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":157,"b":158,"row":14,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":157,"b":163,"row":14,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"506170617961","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":152,"b":163,"row":14,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":152,"b":164,"row":14,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"14 506170617961","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":164,"b":164,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":164,"b":166,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3135","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":167,"b":168,"row":15,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":167,"b":168,"row":15,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":169,"b":170,"row":15,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":169,"b":175,"row":15,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4f72616e6765","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":164,"b":175,"row":15,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":164,"b":176,"row":15,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"15 4f72616e6765","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":176,"b":176,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":176,"b":178,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3136","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":179,"b":180,"row":16,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":179,"b":180,"row":16,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":181,"b":182,"row":16,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":181,"b":186,"row":16,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4f6c697665","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":176,"b":186,"row":16,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":176,"b":187,"row":16,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"16 4f6c697665","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":187,"b":187,"row":17,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":187,"b":189,"row":17,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3137","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":190,"b":191,"row":17,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":190,"b":191,"row":17,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":192,"b":193,"row":17,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":192,"b":197,"row":17,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4170706c65","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":187,"b":197,"row":17,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":187,"b":198,"row":17,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"17 4170706c65","hook":"tools/trace/main.cpp:50"},{"kind":"resume","a":198,"b":198,"row":18,"col":0,"w":12,"z":208,"site":"include/internal/parser/orchestrator.hpp:129","detail":"","hook":"include/internal/parser/orchestrator.hpp:126"},{"kind":"number","a":198,"b":200,"row":18,"col":0,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:67","detail":"3138","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":201,"b":202,"row":18,"col":1,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"ignore","a":201,"b":202,"row":18,"col":1,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:89","detail":"","hook":"include/internal/parser/bound_row.hpp:87"},{"kind":"scan","a":203,"b":204,"row":18,"col":2,"w":12,"z":208,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"slice","a":203,"b":208,"row":18,"col":2,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:97","detail":"4265727279","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":198,"b":208,"row":18,"col":3,"w":12,"z":208,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":198,"b":208,"row":18,"col":0,"w":12,"z":208,"site":"include/internal/csv_binding.hpp:529","detail":"18 4265727279","hook":"tools/trace/main.cpp:50"}],"index":[]}],"page":0,"commands":[],"id":"id","name":"name"},{"file":"dense.csv","size":91,"sha":"02665f08153a72a655c43726a31368104719fe9d34bc3c6879aedfd39012ea44","bytes":"69642c6e616d650a312c506c756d0a322c224669672c20726564220a332c506561720a342c2241222242220a352c4c696d650a362c59757a750a372c4b6977690a382c4d656c6f6e0a392c4368657272790a31302c50656163680a","runs":[{"backend":"AVX2","width":64,"blocks":0,"reused":0,"rows":10,"count":0,"skipped":0,"truncated":0,"consumed":91,"digest":"3533069162873448457","error":"","totals":[0,0,9,0,74,8,0,0,0],"events":[{"kind":"header","a":0,"b":8,"row":1,"col":0,"w":0,"z":8,"site":"include/internal/parser/driver.cpp:127","detail":"","hook":"include/internal/parser/driver.cpp:131"},{"kind":"dense","a":8,"b":15,"row":1,"col":0,"w":8,"z":15,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":8,"b":15,"row":1,"col":0,"w":8,"z":15,"site":"include/internal/csv_binding.hpp:529","detail":"1 506c756d","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":15,"b":28,"row":2,"col":0,"w":15,"z":28,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":15,"b":28,"row":2,"col":0,"w":15,"z":28,"site":"include/internal/csv_binding.hpp:529","detail":"2 4669672c20726564","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":28,"b":35,"row":3,"col":0,"w":28,"z":35,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":28,"b":35,"row":3,"col":0,"w":28,"z":35,"site":"include/internal/csv_binding.hpp:529","detail":"3 50656172","hook":"tools/trace/main.cpp:50"},{"kind":"startup","a":35,"b":35,"row":4,"col":0,"w":35,"z":91,"site":"include/internal/parser/orchestrator.hpp:148","detail":"","hook":"include/internal/parser/orchestrator.hpp:146"},{"kind":"number","a":35,"b":36,"row":4,"col":0,"w":35,"z":91,"site":"include/internal/parser/bound_row.hpp:67","detail":"34","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":38,"b":39,"row":4,"col":1,"w":35,"z":91,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"scan","a":41,"b":42,"row":4,"col":1,"w":35,"z":91,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"decoded","a":38,"b":42,"row":4,"col":1,"w":35,"z":91,"site":"include/internal/parser/bound_row.hpp:94","detail":"412242","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":35,"b":43,"row":4,"col":2,"w":35,"z":91,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":35,"b":44,"row":4,"col":0,"w":35,"z":91,"site":"include/internal/csv_binding.hpp:529","detail":"4 412242","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":44,"b":51,"row":5,"col":0,"w":44,"z":51,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":44,"b":51,"row":5,"col":0,"w":44,"z":51,"site":"include/internal/csv_binding.hpp:529","detail":"5 4c696d65","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":51,"b":58,"row":6,"col":0,"w":51,"z":58,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":51,"b":58,"row":6,"col":0,"w":51,"z":58,"site":"include/internal/csv_binding.hpp:529","detail":"6 59757a75","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":58,"b":65,"row":7,"col":0,"w":58,"z":65,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":58,"b":65,"row":7,"col":0,"w":58,"z":65,"site":"include/internal/csv_binding.hpp:529","detail":"7 4b697769","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":65,"b":73,"row":8,"col":0,"w":65,"z":73,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":65,"b":73,"row":8,"col":0,"w":65,"z":73,"site":"include/internal/csv_binding.hpp:529","detail":"8 4d656c6f6e","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":73,"b":82,"row":9,"col":0,"w":73,"z":82,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":73,"b":82,"row":9,"col":0,"w":73,"z":82,"site":"include/internal/csv_binding.hpp:529","detail":"9 436865727279","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":82,"b":91,"row":10,"col":0,"w":82,"z":91,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":82,"b":91,"row":10,"col":0,"w":82,"z":91,"site":"include/internal/csv_binding.hpp:529","detail":"10 5065616368","hook":"tools/trace/main.cpp:50"}],"index":[]},{"backend":"Scalar","width":0,"blocks":0,"reused":0,"rows":10,"count":0,"skipped":0,"truncated":0,"consumed":91,"digest":"3533069162873448457","error":"","totals":[0,0,9,0,74,8,0,0,0],"events":[{"kind":"header","a":0,"b":8,"row":1,"col":0,"w":0,"z":8,"site":"include/internal/parser/driver.cpp:127","detail":"","hook":"include/internal/parser/driver.cpp:131"},{"kind":"dense","a":8,"b":15,"row":1,"col":0,"w":8,"z":15,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":8,"b":15,"row":1,"col":0,"w":8,"z":15,"site":"include/internal/csv_binding.hpp:529","detail":"1 506c756d","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":15,"b":28,"row":2,"col":0,"w":15,"z":28,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":15,"b":28,"row":2,"col":0,"w":15,"z":28,"site":"include/internal/csv_binding.hpp:529","detail":"2 4669672c20726564","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":28,"b":35,"row":3,"col":0,"w":28,"z":35,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":28,"b":35,"row":3,"col":0,"w":28,"z":35,"site":"include/internal/csv_binding.hpp:529","detail":"3 50656172","hook":"tools/trace/main.cpp:50"},{"kind":"startup","a":35,"b":35,"row":4,"col":0,"w":35,"z":91,"site":"include/internal/parser/orchestrator.hpp:148","detail":"","hook":"include/internal/parser/orchestrator.hpp:146"},{"kind":"number","a":35,"b":36,"row":4,"col":0,"w":35,"z":91,"site":"include/internal/parser/bound_row.hpp:67","detail":"34","hook":"include/internal/parser/bound_row.hpp:72"},{"kind":"scan","a":38,"b":39,"row":4,"col":1,"w":35,"z":91,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"scan","a":41,"b":42,"row":4,"col":1,"w":35,"z":91,"site":"include/internal/parser/core.hpp:655","detail":"","hook":"include/internal/parser/core.hpp:653"},{"kind":"decoded","a":38,"b":42,"row":4,"col":1,"w":35,"z":91,"site":"include/internal/parser/bound_row.hpp:94","detail":"412242","hook":"include/internal/parser/bound_row.hpp:99"},{"kind":"stage","a":35,"b":43,"row":4,"col":2,"w":35,"z":91,"site":"include/internal/parser/bound_row.hpp:113","detail":"","hook":"include/internal/parser/bound_row.hpp:115"},{"kind":"publish","a":35,"b":44,"row":4,"col":0,"w":35,"z":91,"site":"include/internal/csv_binding.hpp:529","detail":"4 412242","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":44,"b":51,"row":5,"col":0,"w":44,"z":51,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":44,"b":51,"row":5,"col":0,"w":44,"z":51,"site":"include/internal/csv_binding.hpp:529","detail":"5 4c696d65","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":51,"b":58,"row":6,"col":0,"w":51,"z":58,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":51,"b":58,"row":6,"col":0,"w":51,"z":58,"site":"include/internal/csv_binding.hpp:529","detail":"6 59757a75","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":58,"b":65,"row":7,"col":0,"w":58,"z":65,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":58,"b":65,"row":7,"col":0,"w":58,"z":65,"site":"include/internal/csv_binding.hpp:529","detail":"7 4b697769","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":65,"b":73,"row":8,"col":0,"w":65,"z":73,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":65,"b":73,"row":8,"col":0,"w":65,"z":73,"site":"include/internal/csv_binding.hpp:529","detail":"8 4d656c6f6e","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":73,"b":82,"row":9,"col":0,"w":73,"z":82,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":73,"b":82,"row":9,"col":0,"w":73,"z":82,"site":"include/internal/csv_binding.hpp:529","detail":"9 436865727279","hook":"tools/trace/main.cpp:50"},{"kind":"dense","a":82,"b":91,"row":10,"col":0,"w":82,"z":91,"site":"include/internal/parser/driver.hpp:291","detail":"","hook":"include/internal/parser/driver.hpp:294"},{"kind":"publish","a":82,"b":91,"row":10,"col":0,"w":82,"z":91,"site":"include/internal/csv_binding.hpp:529","detail":"10 5065616368","hook":"tools/trace/main.cpp:50"}],"index":[]}],"page":0,"commands":[],"id":"id","name":"name"}],"sources":{"include/internal/parser/driver.cpp:127":[[124,"            if (preview) window_.preview = CSVSourceWindow::Preview::None;"],[125,"            else if (!prepare_window(bytes)) return;"],[126,"            const bool short_window = preview || retained || window_.staged_budget != 0;"],[127,"            const auto result = parse_orchestrator_->parse_header(window_, limit, error_);"],[128,"            if (error_) return;"],[129,"            const bool need_more = limit != 0 && !result.completed_row();"],[133,"            // Fold a partial stream preview into the requested data window so"]],"include/internal/parser/orchestrator.hpp:148":[[142,"                if (error) return {};"],[143,"                const auto chunk = window.bytes.substr(skip);"],[144,"                CSV_TRY {"],[148,"                    const auto result = bound_scanner_->parse_prefix(chunk,"],[149,"                        sink.views ? window.owner : std::shared_ptr\u003cvoid>{}, sink,"],[150,"                        ParserChunkOptions({}, window.offset + skip), 1, window.exhausted);"],[154,"                    note_linefeed(result, chunk.size());"]],"include/internal/parser/bound_row.hpp:67":[[64,"                    do {"],[65,"                        const auto read = sink.readers[slot_];"],[66,"                        if (!read) break;"],[67,"                        const char* next = read(sink.record, start, end, nullptr);"],[68,"                        if (!next) break;"],[69,"                        const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next];"],[70,"                        if (boundary \u003c ParseFlags::DELIMITER) break;"]],"include/internal/parser/core.hpp:655":[[648,"                    }"],[649,"                }"],[651,"                // The DFA already classified this byte as NOT_SPECIAL."],[655,"                ++data_pos_;"]],"include/internal/parser/bound_row.hpp:89":[[82,"                    return 0;"],[83,"                }"],[85,"                void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {"],[89,"                    if (!selected(column)) return;"],[90,"                    begin_row();"],[91,"                    auto field = bytes_.substr(row_start + start, length);"],[92,"                    if (doubled) {"]],"include/internal/parser/core.hpp:658":[[658,"                data_pos_ = simd::find_next_non_special(in, data_pos_, simd_sentinels_,"],[659,"                    quote_escape_, structural_masks_);"]],"include/internal/parser/bound_row.hpp:97":[[94,"                        field = csv::string_view(out, simd::compact_doubled_quotes(field, out, *parse_flags_));"],[95,"                    }"],[96,"                    if (ws_flags_) field = get_trimmed(field, *ws_flags_);"],[97,"                    sink_->field(sink_->context, slot_, field);"],[101,"                    ++slot_;"],[102,"                }"],[104,"                void end_row(size_t start, size_t end, size_t width) {"]],"include/internal/parser/bound_row.hpp:113":[[110,"                            *sink_->views = source_;"],[111,"                        }"],[112,"                    }"],[113,"                    sink_->row(sink_->context, width, bytes_.substr(start, end - start), source_start_ + start);"],[117,"                    slot_ = 0;"],[118,"                    started_ = false;"],[119,"                }"]],"include/internal/csv_binding.hpp:529":[[526,"        template\u003csize_t I, class Target, class Destinations>"],[527,"        static CSV_FORCE_INLINE typename std::enable_if\u003cI \u003c sizeof...(T)>::type"],[528,"        publish_values(Record& row, Target target, const Destinations& destinations) {"],[529,"            internals::commit_bound_value(internals::bound_destination(target, std::get\u003cI>(destinations)),"],[530,"                std::get\u003cI>(row.values));"],[531,"            publish_values\u003cI + 1>(row, target, destinations);"],[532,"        }"]],"include/internal/parser/orchestrator.hpp:129":[[123,"                BoundRowSink& sink, bool resume, CSVError& error) override {"],[124,"                if (resume) {"],[128,"                    if (sink.views) bound_scanner_->output_policy().resume_views(window.owner);"],[129,"                    const auto result = bound_scanner_->resume_prefix(sink, window.exhausted);"],[133,"                    note_linefeed(result, window.bytes.size());"],[134,"                    return window_result(result.complete_prefix_length, 0);"],[135,"                }"]],"include/internal/simd/blocks.hpp:132":[[126,"                    crlf = static_cast\u003cMask>(cursor->crlf);"],[127,"                    pending_linefeed = cursor->pending_linefeed;"],[131,"                } else {"],[132,"                    const auto low = load_lane(data + base);"],[133,"                    const auto high = load_lane(data + base + SIMD_BLOCK_SIZE);"],[134,"                    const auto low_quotes = matches(low, sentinels.v_quote);"],[135,"                    const auto high_quotes = matches(high, sentinels.v_quote);"]],"include/internal/simd/blocks.hpp:146":[[142,"                    if (state.inside && !quotes) continue;"],[144,"                    const auto left = classify(low, low_quotes, sentinels);"],[145,"                    const auto right = classify(high, high_quotes, sentinels);"],[146,"                    const auto special = pair_bits(left.special, right.special);"],[150,"                    if (!special) {"],[151,"                        // Ordinary text after a closing quote requires the DFA."],[156,"                        if (state.previous_close) return {start, row_start, field_count, false};"]],"include/internal/simd/blocks.hpp:40":[[37,"            doubled = 0;"],[38,"            // The caller skips quoted text containing no quotes."],[39,"            if (quotes || previous_close) {"],[40,"                const auto quoted = quote_parity(quotes) ^ (Mask{0} - inside);"],[44,"                const auto opens = quotes & quoted;"],[45,"                const auto closes = quotes & ~quoted;"],[46,"                if ((opens & ~((special \u003c\u003c 1) | Mask(previous_special))) ||"]],"include/internal/simd/blocks.hpp:189":[[186,"                            crlf |= Mask{1} \u003c\u003c last_bit;"],[187,"                    }"],[188,"                    // A leading LF may already belong to the preceding CR."],[189,"                    separators &= ~((crlf \u003c\u003c 1) | Mask(start > base));"],[190,"                    // A doubled quote in an unfinished field belongs to the"],[191,"                    // first separator, even at bit zero."],[192,"                    doubled |= Mask(carried_escape);"]],"include/internal/simd/blocks.hpp:233":[[230,"                    doubled &= ~through;"],[231,"                    if (Bounded && ends_row) {"],[232,"                        if (budget->first_end == static_cast\u003csize_t>(-1)) budget->first_end = end;"],[233,"                        if (--budget->remaining == 0) {"],[234,"                            if (next \u003c base + scan_width) {"],[235,"                                *cursor = {base, state, pending_linefeed, scan_width,"],[236,"                                    separators, doubled, quoted_ends, lines, crlf};"]],"include/internal/simd/blocks.hpp:122":[[119,"                if (resume) {"],[120,"                    resume = false;"],[121,"                    state = cursor->state;"],[122,"                    separators = static_cast\u003cMask>(cursor->separators);"],[123,"                    doubled = static_cast\u003cMask>(cursor->doubled);"],[124,"                    quoted_ends = static_cast\u003cMask>(cursor->quoted_ends);"],[125,"                    lines = static_cast\u003cMask>(cursor->lines);"]],"include/internal/parser/bound_row.hpp:94":[[91,"                    auto field = bytes_.substr(row_start + start, length);"],[92,"                    if (doubled) {"],[93,"                        auto* out = decode_buffer(length);"],[94,"                        field = csv::string_view(out, simd::compact_doubled_quotes(field, out, *parse_flags_));"],[95,"                    }"],[96,"                    if (ws_flags_) field = get_trimmed(field, *ws_flags_);"],[97,"                    sink_->field(sink_->context, slot_, field);"]],"include/internal/simd/blocks.hpp:164":[[161,"                    // A validated quoted field closes just before its separator,"],[162,"                    // including when the closing quote ended the preceding lane."],[163,"                    quoted_ends = (quotes \u003c\u003c 1) | Mask(state.previous_close);"],[164,"                    if (!state.boundaries(special, quotes, separators, doubled)) {"],[168,"                        return {start, row_start, field_count, false};"],[169,"                    }"],[170,"                    if (!separators) {"]],"include/internal/parser/core.hpp:520":[[516,"                    this->start_boundary_pending_ = false;"],[517,"                }"],[519,"                // BEGIN PROTECTED DFA LOOP (checked by csv_parser_dfa_loop)"],[520,"                while (this->data_pos_ \u003c in.size()) {"],[521,"                    const size_t raw_end = this->data_pos_;"],[522,"                    switch (compound_parse_flag(in[this->data_pos_])) {"],[523,"                    case ParseFlags::DELIMITER:"]],"include/internal/parser/driver.hpp:291":[[288,"                if (refill_window_ || window_.offset == 0 || eof_ || error_) return false;"],[289,"                const auto* sentinels = this->scalar_sentinels();"],[290,"                if (!sentinels) return false;"],[291,"                const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);"],[292,"                if (!consumed) return false;"],[296,"                consume_window(consumed, false);"],[297,"                return true;"]]},"revision":"b47ebf10e9516ed4954a2e84cd0974e230dbd02b","custom":false}</script>
+<script>
+
+'use strict';
+const el = id => document.getElementById(id);
+const data = JSON.parse(el('capture').textContent);
+const fmt = n => n.toLocaleString('en-US');
+const set = (id, value) => el(id).textContent = value;
+const press = (id, active) => el(id).setAttribute('aria-pressed', active);
+const bytes = hex => Uint8Array.from(hex.match(/../g) || [], v => parseInt(v, 16));
+const decode = hex => new TextDecoder().decode(bytes(hex));
+const range = (a,b) => '[' + a + ', ' + b + ')';
+const labels = ['BlockParser','DFA after rejection','DFA startup','DFA tail / other','Dense typed','Header (DFA)','BOM / split LF','Unattributed','Unprocessed'];
+const colors = ['#62e6c2','#ffbd79','#c1adff','#85caff','#ff94bd','#94a4b8','#ffe690','#fa8080','#748397'];
+let sample, input, run, events, index, timer, current, filtered, scalar=false, hex=false;
+function node(tag, text, parent, cls='') {
+  const child = document.createElement(tag);
+  child.textContent = text;
+  child.className = cls;
+  parent.append(child);
+  return child;
+}
+function button(parent, text, action) {
+  const b = node('button', text, parent);
+  b.onclick = action;
+  return b;
+}
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  set('play','▶ Play');
+}
+function tab(summary) {
+  stop();
+  el('summary').hidden = !summary;
+  el('replay').hidden = summary;
+  press('summaryTab',summary);
+  press('replayTab',!summary);
+}
+function summary() {
+  const share = n => sample.size ? 100*n/sample.size : 0;
+  set('total',fmt(sample.size)+' input bytes');
+  set('bars','');
+  set('columns','');
+  set('coverage','');
+  const head = node('tr','',el('columns'));
+  node('th','Consumer',head);
+  for (const r of sample.runs) {
+    const card = node('div','',el('bars'),'pad');
+    node('h3',r.backend+' · '+fmt(r.consumed)+' bytes consumed'+(r.error?' · partial':''),card);
+    const bar = node('div','',card,'bar');
+    bar.setAttribute('aria-hidden','true');
+    r.totals.forEach((n,i)=>{
+      const part = node('i','',bar);
+      part.style.width = share(n)+'%';
+      part.style.background = colors[i];
+      part.title = labels[i]+' · '+fmt(n)+' bytes';
+    });
+    node('small',fmt(r.count)+' rejections · '+fmt(r.totals[1])+' bytes after rejection',card);
+    node('p',r.width ? fmt(r.skipped)+' bytes advanced by SIMD skips inside the DFA (overlapping work).' :
+      'SIMD disabled. The scalar reader never enters BlockParser.',card);
+    node('th',r.backend+' bytes',head);
+    node('th','%',head);
+  }
+  labels.forEach((label,i)=>{
+    const tr = node('tr','',el('coverage'));
+    const th = node('th','',tr);
+    node('i','',th,'swatch').style.background = colors[i];
+    th.append(label);
+    for (const r of sample.runs) {
+      node('td',fmt(r.totals[i]),tr);
+      node('td',share(r.totals[i]).toFixed(2),tr);
+    }
+  });
+  const simd = sample.runs[0];
+  set('last',fmt(sample.size)+' bytes');
+  set('reason','');
+  const reasons = new Set(simd.index.map(f=>f.detail));
+  el('reason').add(new Option('All reasons ('+simd.index.length+')',''));
+  for (const why of reasons)
+    el('reason').add(new Option(why+' ('+simd.index.filter(f=>f.detail===why).length+')',why));
+  set('why',simd.count ? simd.backend+' · '+fmt(simd.count)+' handoffs. Select a marker or row to inspect the restart. Columns start at zero.' :
+    'No block was rejected. Startup, short tails, pauses and dense reads can all occur without a rejection.');
+  set('pages','');
+  if (sample.commands.length) {
+    node('p','Page '+(sample.page+1)+' of '+Math.ceil(simd.count/256)+'. Filters apply to this page. Regenerate an adjacent page with the original file.',el('pages'));
+    sample.commands.forEach(command=>node('code',command,el('pages')));
+  }
+  list();
+}
+function list() {
+  const reason = el('reason').value;
+  filtered = sample.runs[0].index.filter(f=>!reason || reason===f.detail);
+  if (el('order').selectedIndex) filtered.sort((a,b)=>(b.b-b.a)-(a.b-a.a));
+  set('list','');
+  set('strip','');
+  for (const f of filtered) {
+    const title = 'Byte '+f.a+' · row '+f.row+' · '+f.detail;
+    const marker = button(el('strip'),'',()=>jump(f));
+    marker.title = title;
+    marker.setAttribute('aria-label',title);
+    marker.style.left = 100*f.a/sample.size+'%';
+    const row = button(el('list'),'',()=>jump(f));
+    node('strong','Byte '+fmt(f.a),row,'gold');
+    node('span','Row '+f.row+' · col '+f.col,row);
+    node('span',f.detail,row);
+    node('code',decode(f.excerpt).split(/\r|\n/)[0],row);
+    node('small',(f.b-f.a)+' B DFA →',row);
+  }
+}
+function jump(f) {
+  if (!f) return;
+  tab(false);
+  scalar = false;
+  el('replayTab').scrollIntoView({block:'nearest'});
+  current = f;
+  run = sample.runs[0];
+  events = run.events;
+  let at = events.findIndex(e=>e.kind==='reject' && e.a===f.a && e.w===f.w);
+  if (at<0 || events[at+1]?.kind!=='fallback') {
+    events = [f,{...f,kind:'fallback',site:f.handoff}];
+    at = 0;
+  }
+  show(at);
+}
+function nearest(target) {
+  let best=0, score=Infinity;
+  events.forEach((e,i)=>{
+    const distance = Math.abs(e.a-target.a) + (e.row===target.row?0:sample.size+1) +
+      (e.col===target.col?0:.5) + (e.kind===target.kind?0:.25);
+    if (distance<score) { score=distance; best=i; }
+  });
+  return best;
+}
+function choose(off, target) {
+  stop();
+  scalar=off;
+  run=sample.runs[+scalar];
+  events=run.events;
+  if (!events.length) events=[{kind:'empty',a:0,b:0,row:0,col:0,w:0,z:0}];
+  const first=events.findIndex(e=>e.kind==='masks' || e.kind==='dense');
+  show(target ? nearest(target) : Math.max(0,first));
+}
+function load() {
+  sample=data.samples[el('file').selectedIndex];
+  input=bytes(sample.bytes);
+  current=null;
+  set('size',fmt(sample.size)+' bytes');
+  set('mapping',sample.id+' → id · '+sample.name+' → name');
+  summary();
+  choose(scalar);
+  tab(data.custom);
+}
+const notes = {
+  header:['Resolve the header','The reader maps names to physical columns. A byte order mark, if present, is counted separately.'],
+  startup:['Start a new window','The state machine (DFA) resolves the first record before a block can take over.'],
+  resume:['Read one more record','The caller asked for the next row in the same input window.'],
+  load:['Look for quotes','Two vector loads cover one block. Bit zero represents the lowest byte address. A quote-free block inside a quoted string needs no separator check.'],
+  candidates:['Find possible boundaries','One comparison checks many bytes at once. Quotes, delimiters and line breaks light up before the parser checks which ones belong to text.'],
+  parity:['Follow the quotes','Prefix XOR flips the inside flag at each quote. Separators inside a quoted field belong to its value.'],
+  masks:['Keep the real separators','The parser removes quoted punctuation and folds CRLF into a single row ending. Each remaining bit points straight to a field boundary.'],
+  pause:['Pause at the row boundary','The reader requested one row. The scanner saves the remaining bits and the quote state at the far end of the block.'],
+  reuse:['Reuse the same block','The next call picks up the saved mask. It can jump to the next boundary without loading these lanes again.'],
+  reject:['Return the unfinished field','The whole block failed quote validation. The scanner keeps earlier complete fields. The restart may precede the block that failed.'],
+  fallback:['Restart in the DFA','The state machine reads from the first uncommitted field. Block lookahead does not count toward coverage.'],
+  tail:['Finish a short tail','There is no full block left. The DFA can finish the field without a block rejection.'],
+  scan:['Scan field text','The DFA uses the current quote state and the next byte to choose a transition.'],
+  skip:['Skip ordinary bytes','Inside the DFA a vector search advances to a possible boundary. This work overlaps the DFA byte count.'],
+  dense:['Read the complete mapping','The typed plan recognized the entire record. It bypassed the general scanner, including BlockParser.'],
+  number:['Convert a number','The integer reader recognized a numeric prefix followed by a field boundary. Its staging slot advances independently of the structural scan.'],
+  ignore:['Skip an unbound column','The scanner counts this field for width checks. No struct member needs its value.'],
+  slice:['Use a slice of the input','The binding receives the field span. A string view can borrow these bytes.'],
+  decoded:['Decode doubled quotes','The decoder writes one quote per escaped pair into a buffer retained by the binding.'],
+  stage:['Check the staged row','The binding has the field count and staged values. Width and conversion checks must pass before publication.'],
+  publish:['Publish the struct','The checked read succeeded. The caller can now use both members together.'],
+  error:['Stop on a read error','The last successful record stays published.'],
+  empty:['No recorded events','This input produced no detailed events.']
+};
+function sourceLine(parent, line, indent) {
+  const body=node('span','',parent);
+  body.style.paddingLeft=Math.min(12,line.search(/\S/)-indent)+'ch';
+  const code=line.trimStart();
+  if (code.startsWith('//')) {
+    node('span',code,body,'comment');
+    return;
+  }
+  // Only style tokens in the bundled C++ excerpts. Keep all text literal.
+  const tokens=/\b(if|else|return|while|for|const|auto|template|class|static|void|bool|true|false|nullptr|typename)\b|\b\w+(?=\()|\(/g;
+  let pos=0;
+  for (const token of code.matchAll(tokens)) {
+    body.append(code.slice(pos,token.index));
+    if (token[0]==='(') body.append('(',document.createElement('wbr'));
+    else node('span',token[0],body,token[1]?'keyword':'call');
+    pos=token.index+token[0].length;
+  }
+  body.append(code.slice(pos));
+}
+// Append only on publication. Rewinding removes exactly the later entries.
+let historyEvents;
+function publishedVector(prior, e) {
+  const list=el('items');
+  if (historyEvents!==events) {
+    list.replaceChildren();
+    historyEvents=events;
+  }
+  const snapshots=prior.filter(v=>v.kind==='publish');
+  const count=snapshots.length;
+  const changed=list.rows.length!==count;
+  if (changed) {
+    while (list.rows.length>count) list.deleteRow(-1);
+    for (let i=list.rows.length;i<count;i++) {
+      const [id,name]=snapshots[i].detail.split(' ');
+      const row=list.insertRow();
+      node('td','['+i+']',row);
+      node('td',id,row);
+      node('td',JSON.stringify(decode(name)),row);
+    }
+  }
+  list.querySelector('.latest')?.classList.remove('latest');
+  if (e.kind==='publish') list.lastElementChild?.classList.add('latest');
+  set('sizePublished',events===run.events?'size '+count:'');
+  el('emptyHistory').hidden=count>0;
+  set('emptyHistory',events===run.events?'Waiting for the first publish.':'History unavailable in this indexed excerpt.');
+  if (changed) el('entries').scrollTop=el('entries').scrollHeight;
+}
+function inspect(e) {
+  const source = data.sources[e.site];
+  set('source',e.site?.replace('include/internal/','') || 'Unavailable');
+  set('code','');
+  if (source) {
+    const active=Number(e.site.split(':').pop());
+    const indent=Math.min(...source.map(([,line])=>line.search(/\S/)));
+    let continued=false;
+    for (const [number,line] of source) {
+      const cls=number===active?'hit':continued?'continuation':'';
+      continued=!!cls && line.trimEnd().endsWith(',');
+      const div=node('div','',el('code'),cls);
+      node('b',number,div);
+      sourceLine(div,line,indent);
+    }
+  }
+  const prior=events.slice(0,index+1);
+  const last=kind=>prior.findLast(v=>v.kind===kind);
+  const pub=last('publish');
+  publishedVector(prior,e);
+  // A longer window can retry the same row at the same byte offset.
+  const start=prior.findLastIndex(v=>v.kind==='startup' || v.kind==='resume' || v.kind==='dense');
+  const attempt=prior.slice(Math.max(0,start)).filter(v=>v.row===e.row);
+  const stage=attempt.filter(v=>['number','slice','decoded'].includes(v.kind));
+  const [id,name]=pub?pub.detail.split(' '):[];
+  const field=v=>decode(v.detail)+(v.b-v.a>160 && v.detail.length===320?'…':'');
+  set('members','');
+  for (const [key,values] of [
+    ['Staged',stage.map(v=>'col '+v.col+'  '+field(v))],
+    [pub?'Published · row '+pub.row:'Published',pub?['id    '+id,'name  '+JSON.stringify(decode(name))]:[]]
+  ]) {
+    const box=node('div','',el('members'));
+    node('small',key,box);
+    node('code',values.join('\n') || '—',box);
+  }
+  const text = stage.find(v=>v.kind==='slice' || v.kind==='decoded');
+  const ignored=attempt.find(v=>v.kind==='ignore');
+  set('storage',(text ? (text.kind==='decoded'?'Decoded buffer':'Input view')+' · '+(text.b-text.a)+' input bytes' : 'int id · string_view name')+
+    (ignored?' · skipped column '+ignored.col:'')+' · no packed row');
+  const [title,desc]=notes[e.kind];
+  // A stage or publish event describes a row range, not a fresh scan from its start.
+  const publishing=e.kind==='publish';
+  const boundary=publishing ? attempt.findLast(v=>['pause','stage','dense'].includes(v.kind)) : e;
+  let cursor=boundary?.a ?? e.b;
+  if (boundary?.kind==='stage') cursor=boundary.b;
+  if (boundary?.kind==='dense') cursor=boundary.b-1;
+  set('step','ROW '+e.row+'   /   '+e.kind.toUpperCase()+'   /   '+(cursor===sample.size?'EOF':'BYTE '+cursor));
+  set('title',title);
+  set('desc',desc+(e.kind==='error'?' '+run.error:''));
+  if (e.kind==='pause' && e.b>=prior.findLast(v=>v.kind==='load')?.b)
+    set('desc','This row ends at the block boundary. The next call can load a fresh block.');
+  if (e.kind==='reuse' && e.detail==='0')
+    set('desc','The saved mask has no more separators. Carry the quote state into the next block without reclassifying the suffix.');
+  set('position','');
+  const f=sample.runs[0].index.find(v=>v.a===e.a && v.row===e.row && v.w===e.w);
+  if (f && ['reject','fallback'].includes(e.kind)) {
+    current=f;
+    const base=Number(f.masks.split(' ')[0]);
+    set('position',f.detail+' · block '+range(base,base+run.width)+' · DFA '+range(f.a,f.b)+' · col '+f.col);
+  }
+  const whole=publishing && boundary?.kind==='dense';
+  if (publishing) set('desc',whole
+    ? 'The typed reader returned the complete struct. The bracket marks the row because this path records no separate field ranges.'
+    : 'The reader publishes the staged values together. Brackets mark their input bytes. The scanner stays at the row boundary.');
+  draw(e,prior,f,cursor,publishing?(whole?[boundary]:stage):[]);
+}
+
+function draw(e,prior,f,cursor,spans) {
+  const grid=el('grid');
+  grid.classList.toggle('publishing',e.kind==='publish');
+  const prevScroll=grid.scrollLeft;
+  set('grid','');
+  const last=prior.findLastIndex(v=>['load','startup','tail','fallback','dense','header','scan'].includes(v.kind));
+  const segment=prior.slice(Math.max(last,0));
+  const handoff=f && ['reject','fallback'].includes(e.kind);
+  const vector=handoff || (run.width && segment[0]?.kind==='load');
+  const raw=handoff?f.masks:segment.findLast(v=>['load','candidates','parity'].includes(v.kind))?.detail;
+  const [offset,quote,carry,special,parity]=(raw || '').split(' ');
+  const masks=segment.find(v=>v.kind==='masks');
+  const [sep,doubled,lines,crlf]=(masks?.detail || '').split(' ');
+  const remaining=segment.findLast(v=>['pause','reuse'].includes(v.kind));
+  const rowStart=prior.findLast(v=>v.row===e.row && ['resume','startup','dense'].includes(v.kind))?.a;
+  const base=vector?Number(offset):Math.max(0,Math.min(Math.max((rowStart??cursor)-4,cursor-29),sample.size-32));
+  const n=vector?run.width:Math.min(32,sample.size);
+  const visible=handoff?bytes(f.block):input.slice(base,base+n);
+  grid.style.setProperty('--n',n);
+  const block=vector?'Block '+base+' · '+run.width+' bytes · '+run.backend:run.backend+' · input context';
+  set('block',block);
+  set('range','Bytes '+range(base,base+n)+'   /   Row '+e.row);
+  set('location','Window '+range(e.w,e.z));
+  if (handoff) {
+    const restart=node('p','DFA restart at byte '+e.a+'  ·  ',grid);
+    node('code',decode(f.excerpt).split(/\r|\n/)[0],restart,'gold');
+  }
+  if (!n || visible.length<n) {
+    node('p',!n?'Empty input.':'Bytes outside the saved preview. Use the fallback index for captured context.',grid);
+    set('legend','');
+    return;
+  }
+  let focus=cursor-base;
+  const excluded=parity!=null && special!=null?BigInt(special)&~BigInt(quote)&BigInt(parity):null;
+  if (excluded && ['masks','parity'].includes(e.kind)) {
+    focus=Array.from(visible).findIndex((v,i)=>Boolean(excluded & (1n<<BigInt(i))));
+    set('step','ROW '+e.row+'   /   '+e.kind.toUpperCase()+'   /   BYTE '+(base+focus));
+    set('desc','Byte '+(base+focus)+' is inside quoted text. The candidate lights up, but the quote mask keeps it out of the separator list. The reader can jump straight to the next real boundary.');
+  }
+  function track(label,values,cls='',color='') {
+    const row=node('div','',grid,'track '+cls);
+    if (color) row.style.setProperty('--t',color);
+    node('span',label,row);
+    for (let i=0;i<n;i++) {
+      const value=values(i,visible[i]);
+      const cell=node('i',value,row);
+      if (i===focus) cell.classList.add('focus');
+      if (vector && i===n/2) cell.classList.add('lane');
+      if (color && value==='1') cell.classList.add('on');
+      if (remaining && base+i<(remaining.kind==='pause'?remaining.b:remaining.a)) cell.classList.add('done');
+      cell.title='Byte '+(base+i)+' · bit '+i+' · 0x'+visible[i].toString(16).padStart(2,'0');
+    }
+  }
+  function bits(label,value,color) {
+    if (value==null || value==='') return;
+    const mask=BigInt(value);
+    track(label,i=>mask & (1n<<BigInt(i))?'1':'·','',color);
+  }
+  track(vector?'Bit index':'Offset',i=>i,'bits');
+  track(hex?'Hex':'Input',(i,v)=>hex?v.toString(16).padStart(2,'0'):
+    ({10:'↵',13:'␍',9:'⇥',32:'␠'})[v] || (v>32 && v<127?String.fromCharCode(v):'·'),'bytes');
+  const byteRow=grid.querySelector('.bytes');
+  for (const span of spans) {
+    const begin=Math.max(0,span.a-base),end=Math.min(n,span.b-base);
+    if (begin>=end) continue;
+    const mark=node('b','',byteRow,'bracket');
+    mark.style.gridColumn=(begin+2)+' / span '+(end-begin);
+    mark.title=(span.kind==='dense'?'Row':'Column '+span.col)+' · bytes '+range(span.a,span.b);
+    for (let i=begin;i<end;i++) byteRow.children[i+1].classList.add('published');
+  }
+  if (vector) {
+    bits('Candidates',special,colors[3]);
+    bits('Quotes',quote,colors[2]);
+    bits('Inside · in '+carry,parity,colors[2]);
+    bits('Excluded*',excluded,colors[1]);
+    bits('Separators',sep,colors[0]);
+    bits('Doubled',doubled,colors[4]);
+    bits('CR or LF',lines,colors[3]);
+    bits('Joined CRLF',crlf,colors[3]);
+    bits('Remaining',remaining?.detail,colors[0]);
+  } else {
+    node('p',scalar?'Scalar run · no SIMD masks.':'No BlockParser masks at this step.',grid);
+  }
+  set('legend',(byteRow.querySelector('.bracket')?'Brackets = published input   ·   ':'')+(vector?'1 = set   ·   dot = clear   |   lane boundary   ·   dim = consumed   ·   *derived from candidates and parity   ·   ':'')+
+     '↵ LF   ␍ CR   ␠ space   ⇥ tab   ·   one cell per byte');
+  const hot=grid.querySelector('.bytes .focus');
+  grid.scrollLeft=prevScroll;
+  if (hot) {
+    const x=hot.getBoundingClientRect().left-grid.getBoundingClientRect().left;
+    // Leave space for the preceding fields when a row ends on a narrow screen.
+    const end=['stage','pause','dense','publish'].includes(e.kind);
+    const limit=grid.clientWidth-40;
+    if (x<115 || x>limit) grid.scrollLeft+=x-(end?limit-2:grid.clientWidth*.5);
+  }
+}
+function show(at) {
+  index=Math.max(0,Math.min(events.length-1,at));
+  const e=events[index];
+  press('on',!scalar); press('off',scalar);
+  press('text',!hex); press('hex',hex);
+  set('stats',run.backend+'   /   '+fmt(run.blocks)+' blocks   ·   '+fmt(run.reused)+' reuses   ·   '+fmt(run.rows)+' published');
+  set('notice',[run.error?'Partial read · '+run.error:'',
+    run.truncated?'Detailed replay capped. Counts cover the full run.':'',
+    input.length<sample.size?'Preview limited to '+fmt(input.length)+' bytes.':'',
+    events!==run.events && current?'Indexed context only. Two events are available.':'',
+    scalar && current && e.row!==current.row?'The matching scalar row is outside this replay.':''].filter(Boolean).join(' '));
+  set('counter',(index+1)+' / '+events.length);
+  el('seek').max=events.length-1;
+  el('seek').value=index;
+  el('jump').value=e.row;
+  el('prev').disabled=index===0;
+  el('next').disabled=index===events.length-1;
+  if (el('next').disabled) stop();
+  inspect(e);
+  set('shortcuts','');
+  for (const [kind,label] of [['masks','Masks'],['pause','Pause'],['reuse','Reuse'],['decoded','Decode'],['dense','Dense read'],['publish','Publish']]) {
+    const i=run.events.findIndex(v=>v.kind===kind);
+    if (i>=0) button(el('shortcuts'),label,()=>{stop();events=run.events;current=null;show(i)});
+  }
+  el('fallbackNav').hidden=!filtered.length;
+  const pos=filtered.indexOf(current);
+  set('selected',pos<0?filtered.length+' fallbacks':'Fallback '+(pos+1)+' / '+filtered.length+' · byte '+current.a);
+  el('earlier').disabled=pos<=0;
+  el('later').disabled=pos===filtered.length-1;
+}
+function step(delta) {stop();show(index+delta)}
+function play() {
+  if (timer) return stop();
+  if (index===events.length-1) show(0);
+  set('play','Ⅱ Pause');
+  timer=setInterval(()=>show(index+1),1250/parseFloat(el('speed').value));
+}
+el('summaryTab').onclick=()=>tab(true);
+el('return').onclick=()=>{
+  tab(true);
+  el('list').children[filtered.indexOf(current)]?.focus();
+};
+el('replayTab').onclick=()=>{tab(false);show(index)};
+el('order').onchange=el('reason').onchange=list;
+el('earlier').onclick=()=>jump(filtered[filtered.indexOf(current)-1]);
+el('later').onclick=()=>jump(filtered[filtered.indexOf(current)+1]);
+el('prev').onclick=()=>step(-1);
+el('next').onclick=()=>step(1);
+el('seek').oninput=()=>{stop();show(+el('seek').value)};
+el('play').onclick=play;
+el('speed').onchange=()=>{if(timer){stop();play()}};
+el('go').onclick=()=>{
+  const row=+el('jump').value;
+  const at=run.events.findIndex(e=>e.row===row);
+  if (at<0) return set('notice','Row '+row+' is outside the captured replay.');
+  stop();events=run.events;current=null;show(at);
+};
+el('jump').onkeydown=e=>{if(e.key==='Enter') el('go').click()};
+el('hex').onclick=()=>{hex=true;show(index)};
+el('text').onclick=()=>{hex=false;show(index)};
+el('off').onclick=()=>choose(true,events[index]);
+el('on').onclick=()=>{if(scalar && current && current.row===events[index].row && !el('replay').hidden) jump(current);else choose(false,events[index])};
+document.addEventListener('keydown',e=>{
+  if (el('replay').hidden || e.target.matches('input,select') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if(e.key==='ArrowLeft') step(-1);
+  else if(e.key==='ArrowRight') step(1);
+  else if(e.key===' ' && !e.target.matches('button')) play();
+  else return;
+  e.preventDefault();
+});
+set('revision','Source '+data.revision.slice(0,12)+' · Field previews up to 160 bytes.');
+data.samples.forEach((s,i)=>el('file').add(new Option(s.file+(data.custom?'':i?' · Dense mapping':' · Sparse mapping'),i)));
+el('file').onchange=load;
+load();
+</script>
+</html>
