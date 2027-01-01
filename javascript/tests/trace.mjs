@@ -72,14 +72,15 @@ try {
     assert.match(await text('#block'), /BLOCK 21/i);
     // Publish must never jump from the terminator back to the row's first byte.
     const demo = JSON.parse(await text('#capture')).samples[0];
-    const seek = async (row, kind, run = 0) => {
-        const index = demo.runs[run].events.findIndex(e => e.row === row && e.kind === kind);
+    const seekIndex = async index => {
         assert.ok(index >= 0);
         await page.locator('#seek').evaluate((slider, i) => {
             slider.value = i;
             slider.dispatchEvent(new Event('input'));
         }, index);
     };
+    const seek = (row, kind, run = 0) =>
+        seekIndex(demo.runs[run].events.findIndex(e => e.row === row && e.kind === kind));
     const focus = () => page.locator('.bytes .focus').getAttribute('title');
     const published = () => page.locator('.bytes .published').allTextContents();
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -171,6 +172,39 @@ try {
     assert.ok(await page.isHidden('#history'));
     await click('#off');
     assert.match(await text('#layout'), /50 6c 75 6d/);
+    // A field commit must leave the scanner where the reader was watching it.
+    const rows = JSON.parse(await text('#capture')).samples[2].runs[1].events;
+    const commit = rows.findIndex(e => e.kind === 'commit' && e.row === 10 && e.col === 2);
+    const cursor = '#state [data-scope="CSVScanner"] [data-key="data_pos_"]';
+    const used = '#state [data-scope="PackedWriter"] [data-key="used"]';
+    const position = () => page.locator(cursor).evaluate(line =>
+        line.getBoundingClientRect().top - document.getElementById('inspector').getBoundingClientRect().top);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await seekIndex(commit - 1);
+    await click('#scope');
+    const y = await position();
+    const scanner = await snapshot();
+    assert.equal(await text(cursor + ' .value'), rows[commit - 1].state.data_pos_);
+    assert.equal(await text(used + '.inactive .value'), '3');
+    await click('#next');
+    assert.equal(await text('#scope'), 'PackedWriter');
+    assert.equal(await position(), y);
+    assert.equal(await text(cursor + '.inactive .value'), rows[commit - 1].state.data_pos_);
+    assert.equal(await text(used + '.changed .value'), '9');
+    const writer = await snapshot();
+    await click('#prev');
+    assert.equal(await snapshot(), scanner);
+    await seekIndex(0);
+    assert.equal(await text(used + '.inactive .value'), '—');
+    await seekIndex(commit);
+    assert.equal(await snapshot(), writer);
+    await click('#scope');
+    const scrollTop = () => page.locator('#state').evaluate(panel => panel.scrollTop);
+    const writerTop = await scrollTop();
+    assert.ok(writerTop > 0);
+    await click('#next');
+    assert.equal(await text(used + '.inactive .value'), '9');
+    assert.equal(await scrollTop(), writerTop);
     await page.getByRole('button', { name: 'Read', exact: true }).click();
     assert.match(await text('#step'), /ROW 1.*READ/);
     assert.match(await text('#layout'), /Plum/);

@@ -30,10 +30,13 @@ The file offset is the window start (12) plus `data_pos_` (18).
 `field_start_` is relative to `row_start_`. The scanner assigns
 `field_length_` after the run, so it can stay unchanged for several steps.
 
-**Live state** shows native values at the indicated stop. Mint marks a
-change from the previous captured stop in the same scope. Hover over a
-changed value for the earlier step and value. Rewinding or dragging the
-slider uses that same comparison. Pointer offsets count bytes from the
+**Live state** keeps each variable in place as you step. Gray shows
+its last recorded value, even after the parser leaves that scope. A
+dash means the variable has no recorded value yet. Mint marks a change
+since the previous observation of that variable in the same scope.
+Hover for the earlier step. Rewinding or dragging the slider uses only
+observations up to that step. Use the **Show** button to scroll to the
+current scope. Pointer offsets count bytes from the
 base shown in the panel. Expressions such as `used-length` and
 `room(next_)` show the field start and remaining storage.
 

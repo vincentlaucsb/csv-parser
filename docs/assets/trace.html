@@ -89,19 +89,28 @@ th{color:var(--muted)}.strip{position:relative;overflow:visible;height:12px;marg
 #pages code{display:block;padding:10px;background:#0b1017;margin-top:8px;user-select:all}
 [hidden]{display:none!important}
 #history{display:none}
-#state{margin:0}
+#state{max-height:540px;overflow:auto;overflow-anchor:none;scrollbar-gutter:stable;scrollbar-color:#42566b transparent;position:relative}
+#state dl{margin:0}
+#state h3{display:flex;justify-content:space-between;align-items:center;padding:7px 15px;background:#1a2532;font:12px var(--mono);letter-spacing:0;color:var(--muted)}
+#state h3.live{color:var(--mint);background:#16302f}
+#state .inactive :is(dt,dd,small){color:#8998aa}
+#state .inactive{background:#0e1620}
 #state div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:4px 15px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 #state dt,#state dd{font:12px/1.4 var(--mono);margin:0;min-width:0}
-#state dd{text-align:right;color:var(--blue);max-width:24ch}
-#state .value{white-space:nowrap}
+#state dd{text-align:right;color:var(--blue);white-space:nowrap}
 #state small{display:block;font:11px/1.25 system-ui;color:var(--muted)}
 #state .changed{border-left:3px solid var(--mint);padding-left:12px;background:#15302f}
 #state .changed dd{color:var(--mint)}
 #state .old{color:var(--muted);font-size:11px}
-#scope{color:var(--mint);font-size:12px}
+#scope{color:var(--mint);font:12px var(--mono);padding:4px 8px}
+#scope:not(:disabled)::before{content:"Show ";color:var(--muted)}
 #compare{font-size:12px;margin:0;padding:9px 15px}
-#timing{margin:0;padding:9px 15px;font-size:12px;background:#0d141d}
-#inspector{grid-row:1 / span 2;grid-column:3}
+#timing{margin:0;padding:9px 15px;font-size:12px;min-height:calc(2lh + 18px);background:#0d141d}
+#inspector{grid-row:1 / span 2;grid-column:3;container-type:inline-size}
+@container (max-width:340px){
+ #state div{grid-template-columns:1fr;gap:0}
+ #timing{min-height:calc(3lh + 18px)}
+}
 #native{grid-row:1 / span 2;grid-column:2}
 #details{grid-template-columns:1fr 1.15fr 1.12fr;grid-template-rows:auto 1fr;align-items:start}
 #details>#history{grid-column:1}
@@ -147,7 +156,6 @@ summary{cursor:pointer;color:var(--mint)}
 #layout{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 #layout div{padding:8px;background:#182535;border-top:2px solid currentColor;min-width:0;overflow-wrap:anywhere}
 #layout code{display:block;white-space:pre-wrap;font-size:13px}
-#details:has(#layout:not([hidden])){grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr))}
 </style>
 <main>
 <header>
@@ -211,10 +219,10 @@ summary{cursor:pointer;color:var(--mint)}
    <div class="pad pair border" id="shortcuts"></div>
   </article>
   <article class="panel" id="inspector">
-   <div class="pad row"><span class="label">Live state</span><code id="scope"></code></div>
+   <div class="pad row"><span class="label">Live state</span><button id="scope" aria-controls="state" title="Scroll to the current scope"></button></div>
    <p id="timing"></p>
-   <dl id="state"></dl>
-   <p class="pad border" id="compare">Mint marks changes since the last step in this panel’s scope. Hover for the earlier value.</p>
+   <div id="state" tabindex="0" aria-label="Variables by scope" aria-describedby="compare"></div>
+   <p class="pad border" id="compare">Mint marks changes. Gray shows the last recorded value. A dash means no value yet. Hover for the step.</p>
   </article>
   <article class="panel" id="history">
    <div class="pad row"><span class="label">Published vector</span><small class="mint" id="sizePublished"></small></div>
@@ -639,11 +647,52 @@ function scope(e) {
   if (['read','publish'].includes(e.kind)) return 'Caller';
   return 'Reader';
 }
-function liveState(e,prior) {
+// Keep the rows in place for this recording. Index each variable separately
+// because two stops in the same scope can capture different locals.
+let stateEvents;
+const groups=new Map();
+function buildState() {
+  stateEvents=events;
+  groups.clear();
+  set('state','');
+  events.forEach((event,i)=>{
+    if (!event.state) return;
+    const name=scope(event);
+    if (!groups.has(name)) groups.set(name,{fields:new Map()});
+    const fields=groups.get(name).fields;
+    for (const key of Object.keys(event.state)) {
+      if (!fields.has(key)) fields.set(key,{steps:[]});
+      fields.get(key).steps.push(i);
+    }
+  });
+  const priority=['byte','raw','effective','separators','budget->remaining','cursor->width'];
+  for (const [name,group] of groups) {
+    const header=node('h3',name,el('state'));
+    group.status=node('span','',header);
+    const list=node('dl','',el('state'));
+    list.dataset.scope=name;
+    const keys=[...new Set([...priority,...group.fields.keys()])].filter(k=>group.fields.has(k));
+    for (const key of keys) {
+      const field=group.fields.get(key);
+      const line=node('div','',list);
+      field.line=line;
+      line.dataset.key=key;
+      const flag=['byte','raw','effective'].includes(key);
+      const dt=node('dt',flag?descriptions[key]:key,line);
+      if (!flag) node('small',descriptions[key],dt);
+      field.dd=node('dd','',line);
+    }
+  }
+}
+function showScope() {
+  const heading=el('state').querySelector('h3.live');
+  if (heading) el('state').scrollTop=heading.offsetTop;
+}
+el('scope').onclick=showScope;
+function liveState(e) {
   const name=scope(e);
   set('scope',name);
-  const state=e.state || {};
-  const last=prior.findLast((v,i)=>i<index && v.state && scope(v)===name);
+  el('scope').disabled=!e.state;
   let timing={
     CSVScanner:'Before the step. Add window start '+e.w+' to data_pos_ for the file byte.',
     BlockParser:'Offsets count from window start '+e.w+'. Bit 0 is the first byte of the block.',
@@ -665,24 +714,31 @@ function liveState(e,prior) {
   if (e.kind==='fallback' || e.kind==='tail') timing='After the block handoff, before the next DFA check.';
   if (!e.state) timing='No local variables captured at this stop.';
   set('timing',timing);
-  set('state','');
-  const priority=['byte','raw','effective','separators','budget->remaining','cursor->width'];
-  const keys=[...priority.filter(k=>k in state),...Object.keys(state).filter(k=>!priority.includes(k))];
-  for (const key of keys) {
-    const value=state[key];
-    const before=last?.state[key];
-    const changed=before!=null && before!==value;
-    const line=node('div','',el('state'),changed?'changed':'');
-    const dt=node('dt',['byte','raw','effective'].includes(key)?descriptions[key]:key,line);
-    if (!['byte','raw','effective'].includes(key)) node('small',descriptions[key],dt);
-    const dd=node('dd','',line);
-    if (changed) {
-      const old=display(key,before);
-      line.title='Step '+(prior.indexOf(last)+1)+' · '+key+' = '+old;
-      if (old.length+display(key,value).length<21) node('span',old+' → ',dd,'old');
+  const reset=events!==stateEvents;
+  if (reset) buildState();
+  for (const {fields,status} of groups.values()) {
+    let last=-1;
+    for (const [key,{steps,line,dd}] of fields) {
+      const at=steps.findLastIndex(i=>i<=index);
+      const step=steps[at];
+      const active=step===index;
+      const value=at<0?'—':display(key,events[step].state[key]);
+      const prev=steps[at-1];
+      const old=active && at>0 ? display(key,events[prev].state[key]) : value;
+      const changed=old!==value;
+      if (at>=0) last=Math.max(last,step);
+      line.className=active?(changed?'changed':''):'inactive';
+      line.title=at<0?'No value yet':changed?'Step '+(prev+1)+' · '+key+' = '+old:
+        (active?'Captured':'Last recorded')+' at step '+(step+1);
+      dd.replaceChildren();
+      if (changed && old.length+value.length<21) node('span',old+' → ',dd,'old');
+      node('span',value,dd,'value');
     }
-    node('span',display(key,value),dd,'value');
+    const live=last===index;
+    status.parentElement.classList.toggle('live',live);
+    status.textContent=live?'Live':last<0?'Not yet recorded':'Last seen · step '+(last+1);
   }
+  if (reset) showScope();
 }
 const spanKinds=new Set(['load','candidates','parity','masks','boundary','scan','ordinary','delimiter','newline','crlf','escape','pending','pendingCR','eof',
   'open','close','literal','advance','number','integer','separator','text','marker','search','vector','terminator','skip','prefix','commit','decoded','slice','ignore']);
@@ -702,8 +758,8 @@ function inspect(e) {
       sourceLine(div,line,indent);
     }
   }
+  liveState(e);
   const prior=events.slice(0,index+1);
-  liveState(e,prior);
   // A longer window can retry the same row at the same byte offset.
   const start=prior.findLastIndex(v=>v.kind==='startup' || v.kind==='resume' || v.kind==='dense');
   const attempt=prior.slice(Math.max(0,start)).filter(v=>v.row===e.row);
@@ -904,7 +960,7 @@ function show(at) {
   set('shortcuts','');
   for (const [kind,label] of [['masks','Masks'],['escape','Escaped quote'],['crlf','CRLF'],['commit','Commit'],['pause','Pause'],['reuse','Reuse'],['decoded','Decode'],['dense','Dense read'],['publish','Publish'],['packed','Pack'],['read','Read']]) {
     const i=run.events.findIndex(v=>v.kind===kind && v.row>0);
-    if (i>=0) button(el('shortcuts'),label,()=>{stop();events=run.events;current=null;show(i)});
+    if (i>=0) button(el('shortcuts'),label,()=>{stop();events=run.events;current=null;show(i);showScope()});
   }
   el('fallbackNav').hidden=!filtered.length;
   const pos=filtered.indexOf(current);
