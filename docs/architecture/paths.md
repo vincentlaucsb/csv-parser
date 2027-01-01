@@ -1,6 +1,6 @@
-# Read paths for v5.12.0
+# Read paths for v5.12.1
 
-The proposed v5.12.0 release adds indexed access through `csv::Document`.
+`csv::Document` provides indexed access to files.
 Ordinary, bound and borrowed callback reads share the scanner. Parallel
 callbacks use compact batches below a 2 GiB input budget and packed rows
 for larger budgets. The driver checks the preview once before reading the header.
