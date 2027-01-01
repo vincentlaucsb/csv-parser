@@ -208,7 +208,7 @@ TEST_CASE("JSON normalizes digits around decimal points and exponents", "[csv_ro
     CHECK_FALSE(error);
 }
 
-TEST_CASE("JSON preserves nonnumeric text and exact decimal spelling", "[csv_row_to_json]") {
+TEST_CASE("JSON preserves string fields and exact decimal spelling", "[csv_row_to_json]") {
     const auto names = std::make_shared<internals::ColNames>(std::vector<std::string>{"value"});
     const internals::JsonConverter converter(names);
     const auto json = [&](csv::string_view value) {
@@ -216,7 +216,7 @@ TEST_CASE("JSON preserves nonnumeric text and exact decimal spelling", "[csv_row
     };
     CHECK(json({}) == "[null]");
     CHECK(json(" \t\n\v\f\r") == "[null]");
-    CHECK(json(" true ") == R"([" true "])");
+    CHECK(json(" true ") == "[true]");
     CHECK(json(" 2024-01-31 ") == R"([" 2024-01-31 "])");
     CHECK(json("-000") == "[-0]");
     CHECK(json("-0x0") == "[0]");
@@ -300,4 +300,23 @@ TEST_CASE("CSVRow JSON projections honor case-insensitive column names", "[csv_r
     REQUIRE(exact_reader->try_read_row(exact_row, error));
     CHECK(exact_row.try_to_json({"name"}, error).empty());
     CHECK(error.code == CSVErrorCode::ColumnNotFound);
+}
+
+TEST_CASE("JSON writes boolean fields as booleans, not strings", "[csv_row_to_json]") {
+    // Classification accepts any casing and surrounding whitespace, but
+    // JSON only allows the lowercase literals. Other words stay strings.
+    CSVError error;
+    auto reader = try_parse(
+        "enabled,disabled,mixed,shouting,padded,word\n"
+        "true,false,True,FALSE, true ,yes\n", error);
+    REQUIRE(reader);
+    CSVRow row;
+    REQUIRE(reader->try_read_row(row, error));
+    CHECK(row.try_to_json({}, error)
+        == R"({"enabled":true,"disabled":false,"mixed":true,)"
+           R"("shouting":false,"padded":true,"word":"yes"})");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json_array({}, error)
+        == R"([true,false,true,false,true,"yes"])");
+    CHECK_FALSE(error);
 }

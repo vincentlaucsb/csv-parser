@@ -153,6 +153,8 @@ namespace csv {
                         span.first, span.last, scalar, CSVFieldPolicyPack{});
                 if (scalar.type >= DataType::CSV_INT8 && scalar.type <= DataType::CSV_DOUBLE) {
                     append_json_number(out, {span.first, size_t(span.last - span.first)}, scalar);
+                } else if (scalar.type == DataType::CSV_BOOL) {
+                    out += scalar.boolean ? "true" : "false";
                 } else if (scalar.type == DataType::CSV_NULL) {
                     out += "null";
                 } else {
