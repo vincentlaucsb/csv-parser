@@ -1,4 +1,4 @@
-<svg aria-label="Count states and quantities. 5M quoted records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51 / rustc 1.95.0. 4 runs per case. csv-parser, C++ · 12 workers, median 784 MB/s, range 781 – 803.1. csv-parser, C++ · 4 workers, median 760.7 MB/s, range 705.5 – 778.2. Apache Arrow, C++ · 4 workers, median 749.1 MB/s, range 709.9 – 763.1. Apache Arrow, C++ · 12 workers, median 729.5 MB/s, range 627.5 – 736.9. Apache Arrow, C++ · 1 thread, median 507.8 MB/s, range 489.7 – 513.7. libzsv compat, C · 1 thread, median 494.2 MB/s, range 476.2 – 509.1. rust-csv, Rust · 1 thread, median 422.5 MB/s, range 403.9 – 434.1. fast-cpp-csv-parser, C++ · 1 thread, median 407.8 MB/s, range 390.2 – 413.3. csv-parser, C++ · 1 thread, median 342.9 MB/s, range 331.7 – 350.7. Glaze, C++ · 1 thread, median 113.9 MB/s, range 109.9 – 117.2." class="ranked-chart ranked-theme-auto" height="634.0" role="img" viewBox="0.0 0.0 1014.0 634.0" width="1014.0" xmlns="http://www.w3.org/2000/svg">
+<svg aria-label="Count states and quantities. 5M quoted records · warm cache · i5-12400 · WD40EZAZ HDD · MSVC 19.51 / rustc 1.95.0. 4 runs per case. csv-parser, C++ · 12 workers, median 458.8 MB/s, range 448.8 – 465.4. csv-parser, C++ · 4 workers, median 443.7 MB/s, range 347.2 – 528.4. Apache Arrow, C++ · 12 workers, median 433.8 MB/s, range 425.8 – 458.3. Apache Arrow, C++ · 4 workers, median 388 MB/s, range 224.9 – 545.3. Apache Arrow, C++ · 1 thread, median 266.3 MB/s, range 205.9 – 301.2. rust-csv, Rust · 1 thread, median 234.2 MB/s, range 212 – 272.7. libzsv compat, C · 1 thread, median 233.3 MB/s, range 139.6 – 293.6. csv-parser, C++ · 1 thread, median 201.1 MB/s, range 171.3 – 242.4. fast-cpp-csv-parser, C++ · 1 thread, median 175.2 MB/s, range 172.1 – 234.2. Glaze, C++ · 1 thread, median 58.86 MB/s, range 54.8 – 68.49." class="ranked-chart ranked-theme-auto" height="634.0" role="img" viewBox="0.0 0.0 1014.0 634.0" width="1014.0" xmlns="http://www.w3.org/2000/svg">
 	<style type="text/css">
 		<![CDATA[
 			.ranked-chart {
@@ -50,122 +50,124 @@
 	<text class="ranked-muted" font-size="14" font-weight="700" text-anchor="end" x="994.0" y="89.0">Min – max</text>
 	<line class="ranked-grid" x1="243.0" x2="243.0" y1="106.0" y2="596.0" />
 	<text class="ranked-muted" font-size="13" text-anchor="middle" x="243.0" y="619.0">0</text>
-	<line class="ranked-grid" x1="359.1" x2="359.1" y1="106.0" y2="596.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="359.1" y="619.0">200</text>
-	<line class="ranked-grid" x1="475.1" x2="475.1" y1="106.0" y2="596.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="475.1" y="619.0">400</text>
-	<line class="ranked-grid" x1="591.2" x2="591.2" y1="106.0" y2="596.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="591.2" y="619.0">600</text>
-	<line class="ranked-grid" x1="707.2" x2="707.2" y1="106.0" y2="596.0" />
-	<text class="ranked-muted" font-size="13" text-anchor="middle" x="707.2" y="619.0">800</text>
+	<line class="ranked-grid" x1="328.5" x2="328.5" y1="106.0" y2="596.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="328.5" y="619.0">100</text>
+	<line class="ranked-grid" x1="413.9" x2="413.9" y1="106.0" y2="596.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="413.9" y="619.0">200</text>
+	<line class="ranked-grid" x1="499.4" x2="499.4" y1="106.0" y2="596.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="499.4" y="619.0">300</text>
+	<line class="ranked-grid" x1="584.8" x2="584.8" y1="106.0" y2="596.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="584.8" y="619.0">400</text>
+	<line class="ranked-grid" x1="670.3" x2="670.3" y1="106.0" y2="596.0" />
+	<text class="ranked-muted" font-size="13" text-anchor="middle" x="670.3" y="619.0">500</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="106.0" y2="106.0" />
 	<text class="reader" font-size="16" font-weight="700" text-anchor="start" x="20.0" y="129.5">csv-parser</text>
 	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="145.5">C++ · 12 workers</text>
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="696.2" x2="696.6" y1="130.5" y2="130.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="701.6" x2="709.0" y1="130.5" y2="130.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="696.2" x2="696.2" y1="125.5" y2="135.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="709.0" x2="709.0" y1="125.5" y2="135.5" />
-	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="5.0" x="696.6" y="121.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="697.9" x2="697.9" y1="119.5" y2="141.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="135.5">784 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="135.5">781 – 803.1</text>
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="626.5" x2="631.4" y1="130.5" y2="130.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="638.0" x2="640.7" y1="130.5" y2="130.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="626.5" x2="626.5" y1="125.5" y2="135.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="640.7" x2="640.7" y1="125.5" y2="135.5" />
+	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="6.6" x="631.4" y="121.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="635.0" x2="635.0" y1="119.5" y2="141.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="135.5">458.8 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="135.5">448.8 – 465.4</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="155.0" y2="155.0" />
 	<text class="reader" font-size="16" font-weight="700" text-anchor="start" x="20.0" y="178.5">csv-parser</text>
 	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="194.5">C++ · 4 workers</text>
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="652.4" x2="674.8" y1="179.5" y2="179.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="688.1" x2="694.6" y1="179.5" y2="179.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="652.4" x2="652.4" y1="174.5" y2="184.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="539.7" x2="588.1" y1="179.5" y2="179.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="650.3" x2="694.6" y1="179.5" y2="179.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="539.7" x2="539.7" y1="174.5" y2="184.5" />
 	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="694.6" x2="694.6" y1="174.5" y2="184.5" />
-	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="13.2" x="674.8" y="170.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="684.4" x2="684.4" y1="168.5" y2="190.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="184.5">760.7 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="184.5">705.5 – 778.2</text>
+	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="62.2" x="588.1" y="170.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="622.1" x2="622.1" y1="168.5" y2="190.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="184.5">443.7 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="184.5">347.2 – 528.4</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="204.0" y2="204.0" />
 	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="227.5">Apache Arrow</text>
-	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="243.5">C++ · 4 workers</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="654.9" x2="666.0" y1="228.5" y2="228.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="685.8" x2="685.8" y1="228.5" y2="228.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="654.9" x2="654.9" y1="223.5" y2="233.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="685.8" x2="685.8" y1="223.5" y2="233.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="19.8" x="666.0" y="219.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="677.7" x2="677.7" y1="217.5" y2="239.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="233.5">749.1 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="233.5">709.9 – 763.1</text>
+	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="243.5">C++ · 12 workers</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="606.9" x2="607.3" y1="228.5" y2="228.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="623.7" x2="634.6" y1="228.5" y2="228.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="606.9" x2="606.9" y1="223.5" y2="233.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="634.6" x2="634.6" y1="223.5" y2="233.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="16.4" x="607.3" y="219.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="613.7" x2="613.7" y1="217.5" y2="239.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="233.5">433.8 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="233.5">425.8 – 458.3</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="253.0" y2="253.0" />
 	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="276.5">Apache Arrow</text>
-	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="292.5">C++ · 12 workers</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="607.1" x2="647.4" y1="277.5" y2="277.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="670.0" x2="670.6" y1="277.5" y2="277.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="607.1" x2="607.1" y1="272.5" y2="282.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="670.6" x2="670.6" y1="272.5" y2="282.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="22.6" x="647.4" y="268.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="666.3" x2="666.3" y1="266.5" y2="288.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="282.5">729.5 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="282.5">627.5 – 736.9</text>
+	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="292.5">C++ · 4 workers</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="435.2" x2="511.5" y1="277.5" y2="277.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="622.3" x2="709.0" y1="277.5" y2="277.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="435.2" x2="435.2" y1="272.5" y2="282.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="709.0" x2="709.0" y1="272.5" y2="282.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="110.8" x="511.5" y="268.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="574.6" x2="574.6" y1="266.5" y2="288.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="282.5">388 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="282.5">224.9 – 545.3</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="302.0" y2="302.0" />
 	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="325.5">Apache Arrow</text>
 	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="341.5">C++ · 1 thread</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="527.2" x2="533.2" y1="326.5" y2="326.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="540.4" x2="541.1" y1="326.5" y2="326.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="527.2" x2="527.2" y1="321.5" y2="331.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="541.1" x2="541.1" y1="321.5" y2="331.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="7.2" x="533.2" y="317.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="537.7" x2="537.7" y1="315.5" y2="337.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="331.5">507.8 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="331.5">489.7 – 513.7</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="418.9" x2="443.5" y1="326.5" y2="326.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="493.2" x2="500.4" y1="326.5" y2="326.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="418.9" x2="418.9" y1="321.5" y2="331.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="500.4" x2="500.4" y1="321.5" y2="331.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="49.7" x="443.5" y="317.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="470.6" x2="470.6" y1="315.5" y2="337.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="331.5">266.3 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="331.5">205.9 – 301.2</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="351.0" y2="351.0" />
-	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="374.5">libzsv compat</text>
-	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="390.5">C · 1 thread</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="519.3" x2="526.0" y1="375.5" y2="375.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="533.0" x2="538.4" y1="375.5" y2="375.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="519.3" x2="519.3" y1="370.5" y2="380.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="538.4" x2="538.4" y1="370.5" y2="380.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="7.0" x="526.0" y="366.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="529.8" x2="529.8" y1="364.5" y2="386.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="380.5">494.2 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="380.5">476.2 – 509.1</text>
+	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="374.5">rust-csv</text>
+	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="390.5">Rust · 1 thread</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="424.1" x2="434.4" y1="375.5" y2="375.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="454.8" x2="476.0" y1="375.5" y2="375.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="424.1" x2="424.1" y1="370.5" y2="380.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="476.0" x2="476.0" y1="370.5" y2="380.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="20.4" x="434.4" y="366.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="443.1" x2="443.1" y1="364.5" y2="386.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="380.5">234.2 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="380.5">212 – 272.7</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="400.0" y2="400.0" />
-	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="423.5">rust-csv</text>
-	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="439.5">Rust · 1 thread</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="477.4" x2="481.6" y1="424.5" y2="424.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="493.8" x2="494.9" y1="424.5" y2="424.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="477.4" x2="477.4" y1="419.5" y2="429.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="494.9" x2="494.9" y1="419.5" y2="429.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="12.2" x="481.6" y="415.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="488.2" x2="488.2" y1="413.5" y2="435.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="429.5">422.5 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="429.5">403.9 – 434.1</text>
+	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="423.5">libzsv compat</text>
+	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="439.5">C · 1 thread</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="362.3" x2="409.5" y1="424.5" y2="424.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="459.9" x2="493.9" y1="424.5" y2="424.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="362.3" x2="362.3" y1="419.5" y2="429.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="493.9" x2="493.9" y1="419.5" y2="429.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="50.4" x="409.5" y="415.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="442.3" x2="442.3" y1="413.5" y2="435.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="429.5">233.3 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="429.5">139.6 – 293.6</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="449.0" y2="449.0" />
-	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="472.5">fast-cpp-csv-parser</text>
+	<text class="reader" font-size="16" font-weight="700" text-anchor="start" x="20.0" y="472.5">csv-parser</text>
 	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="488.5">C++ · 1 thread</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="469.4" x2="475.5" y1="473.5" y2="473.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="482.0" x2="482.8" y1="473.5" y2="473.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="469.4" x2="469.4" y1="468.5" y2="478.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="482.8" x2="482.8" y1="468.5" y2="478.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="6.6" x="475.5" y="464.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="479.6" x2="479.6" y1="462.5" y2="484.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="478.5">407.8 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="478.5">390.2 – 413.3</text>
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="389.4" x2="403.6" y1="473.5" y2="473.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="427.5" x2="450.1" y1="473.5" y2="473.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="389.4" x2="389.4" y1="468.5" y2="478.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="450.1" x2="450.1" y1="468.5" y2="478.5" />
+	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="23.9" x="403.6" y="464.5" />
+	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="414.8" x2="414.8" y1="462.5" y2="484.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="478.5">201.1 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="478.5">171.3 – 242.4</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="498.0" y2="498.0" />
-	<text class="reader" font-size="16" font-weight="700" text-anchor="start" x="20.0" y="521.5">csv-parser</text>
+	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="521.5">fast-cpp-csv-parser</text>
 	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="537.5">C++ · 1 thread</text>
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="435.5" x2="438.9" y1="522.5" y2="522.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="444.5" x2="446.5" y1="522.5" y2="522.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="435.5" x2="435.5" y1="517.5" y2="527.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="1.7" x1="446.5" x2="446.5" y1="517.5" y2="527.5" />
-	<rect fill="var(--ranked-highlight)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-highlight)" stroke-width="1.5" width="5.6" x="438.9" y="513.5" />
-	<line stroke="var(--ranked-highlight)" stroke-width="3" x1="442.0" x2="442.0" y1="511.5" y2="533.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="527.5">342.9 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="527.5">331.7 – 350.7</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="390.1" x2="391.1" y1="522.5" y2="522.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="403.9" x2="443.1" y1="522.5" y2="522.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="390.1" x2="390.1" y1="517.5" y2="527.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="443.1" x2="443.1" y1="517.5" y2="527.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="12.8" x="391.1" y="513.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="392.7" x2="392.7" y1="511.5" y2="533.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="527.5">175.2 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="527.5">172.1 – 234.2</text>
 	<line class="ranked-grid" x1="20.0" x2="994.0" y1="547.0" y2="547.0" />
 	<text class="reader" font-size="16" text-anchor="start" x="20.0" y="570.5">Glaze</text>
 	<text class="ranked-muted" font-size="13" text-anchor="start" x="20.0" y="586.5">C++ · 1 thread</text>
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="306.8" x2="308.3" y1="571.5" y2="571.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="309.8" x2="311.0" y1="571.5" y2="571.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="306.8" x2="306.8" y1="566.5" y2="576.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="311.0" x2="311.0" y1="566.5" y2="576.5" />
-	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="1.5" x="308.3" y="562.5" />
-	<line stroke="var(--ranked-muted)" stroke-width="3" x1="309.1" x2="309.1" y1="560.5" y2="582.5" />
-	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="576.5">113.9 MB/s</text>
-	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="576.5">109.9 – 117.2</text>
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="289.8" x2="291.1" y1="571.5" y2="571.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="296.6" x2="301.5" y1="571.5" y2="571.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="289.8" x2="289.8" y1="566.5" y2="576.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="1.7" x1="301.5" x2="301.5" y1="566.5" y2="576.5" />
+	<rect fill="var(--ranked-muted)" fill-opacity="0.22" height="18.0" stroke="var(--ranked-muted)" stroke-width="1.5" width="5.4" x="291.1" y="562.5" />
+	<line stroke="var(--ranked-muted)" stroke-width="3" x1="293.3" x2="293.3" y1="560.5" y2="582.5" />
+	<text class="value" font-size="16" font-weight="700" text-anchor="end" x="850.0" y="576.5">58.86 MB/s</text>
+	<text class="ranked-muted" font-size="15" text-anchor="end" x="994.0" y="576.5">54.8 – 68.49</text>
 </svg>

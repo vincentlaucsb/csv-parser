@@ -1,14 +1,14 @@
 # Load, edit and save with DataFrame and rapidcsv
 
 On five million quoted records, **twelve workers cut the median load time
-from 0.74 to 0.36 seconds**. Editing, saving and cleanup took a median of
-1.45 seconds with either worker count. Times are in seconds.
+from 0.86 to 0.43 seconds**. The full round trip took 2.60 seconds with
+one worker and 2.15 seconds with twelve. Times are in seconds.
 
 | Editable document | Load | Load, edit two cells and save |
 |---|---:|---:|
-| csv-parser, 1 worker | 0.74 | 2.19 |
-| csv-parser, 12 workers | 0.36 | 1.80 |
-| rapidcsv, 1 thread | 3.24 | 8.99 |
+| csv-parser, 1 worker | 0.86 | 2.60 |
+| csv-parser, 12 workers | 0.43 | 2.15 |
+| rapidcsv, 1 thread | 3.98 | 10.58 |
 
 ![Seconds to load an editable document and to complete the full round trip](../../../docs/assets/dataframe-roundtrip.svg)
 
@@ -34,7 +34,7 @@ Throughput counts input bytes once per round trip.
 ## Desktop measurements
 
 Windows 11, Core i5-12400, WD40EZAZ HDD, MSVC 19.51.36260 x64 Release
-C++20 driver and library at `7f7fb2ff` with AVX2,
+C++20 driver and library at `a859f3e3` with AVX2,
 rapidcsv `e6f23a07`, Google Benchmark 1.8.5. One warmup and six measured
 passes per case covered all six execution orders. Each process timed one
 iteration. The 12-worker loads processed 87 speculative chunks.
@@ -42,11 +42,9 @@ Single-worker loads ran synchronously. The table and chart show the
 [first full run](results/desktop-split.json).
 
 We [repeated all six orders](results/desktop-split-repeat.json) to check
-how much the timings varied. The median loads were 0.74 s with one
-worker, 0.36 s with twelve and 3.30 s with rapidcsv. The respective
-round trips took 2.20 s, 1.80 s and 9.01 s. Across both runs, the
-slowest twelve-worker round trip (1.98 s) finished sooner than the
-fastest single-worker round trip (2.17 s).
+how much the timings varied. Median loads took 0.92 s with one worker,
+0.44 s with twelve and 3.87 s with rapidcsv. The respective round trips
+took 2.58 s, 2.12 s and 10.44 s.
 
 The standard quoted input was 431,812,901 bytes. Outside the timer the
 runner uses Python's CSV codec to construct the edited first record. It

@@ -7,9 +7,9 @@ Field verification and vector destruction happen afterward.
 
 | Reader | 30 rows, median per file | 1,177 rows, median per file | 30 rows, total | 1,177 rows, total |
 |---|---:|---:|---:|---:|
-| csv-parser | 32.4 µs | 213 µs | 0.823 s | 5.428 s |
-| Glaze 7.5.0 | 31.23 µs | 275 µs | 0.792 s | 6.797 s |
-| fast-cpp-csv-parser\* `574a9fe4` | 401.3 µs | 684.1 µs | 9.638 s | 16.582 s |
+| csv-parser | 46.32 µs | 305.6 µs | 1.160 s | 7.729 s |
+| Glaze 7.5.0 | 42.61 µs | 405.7 µs | 1.065 s | 9.604 s |
+| fast-cpp-csv-parser\* `574a9fe4` | 458 µs | 872.1 µs | 11.505 s | 21.646 s |
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in
 the larger file to an adjacent `double` on MSVC. For example, it returned
@@ -58,7 +58,7 @@ run inside the timer. Glaze and fast-cpp-csv-parser use their own numeric parser
 
 Windows 11 build 26300, i5-12400, WD40EZAZ HDD, MSVC 19.51 x64 Release,
 `/O2 /MD /EHsc /arch:AVX2`, C++23 benchmark and C++20 library. The parser
-source matches `7f7fb2ff`. We pinned each process to logical CPU 6.
+source matches `a859f3e3`. We pinned each process to logical CPU 6.
 Both inputs use CRLF line endings.
 
 | Rows | Bytes | SHA-256 |

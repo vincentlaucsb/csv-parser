@@ -270,7 +270,7 @@ document comparison.
 
 What if you only need to fix two typos in a five-million-row file?
 
-![Load, edit and save five million records. Median round-trip times were 2.19 s and 1.80 s for csv-parser with one and twelve workers, and 8.99 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
+![Load, edit and save five million records. Median round-trip times were 2.60 s and 2.15 s for csv-parser with one and twelve workers, and 10.58 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries loaded the full document, changed the same two cells by
 column name and saved it. We checked every saved byte after timing.
@@ -281,7 +281,7 @@ If you only need a few rows in memory, try the
 
 #### Load a vector of native records (Fixed schema)
 
-![File to native structs with 12 workers. csv-parser reached 905.4 MB/s and Apache Arrow reached 618.4 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs with 12 workers. csv-parser reached 863.3 MB/s and Apache Arrow reached 553.5 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
@@ -298,7 +298,7 @@ and finds the longest decoded record. csv-parser uses `for_each_row`
 with one ordered callback on the calling thread. The results include
 a separate `CSVRow` control in the [tables](benchmarks/comparisons/analysis/README.md).
 
-![Import profile of five million quoted records. With 12 workers csv-parser reached 1,643.9 MB/s and Apache Arrow reached 890.4 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. With 12 workers csv-parser reached 1,249.5 MB/s and Apache Arrow reached 738.1 MB/s.](docs/assets/import-profile.svg)
 
 [Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
@@ -308,19 +308,19 @@ Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. With 12 workers csv-parser reached 1,095.8 MB/s and Apache Arrow reached 747.9 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. With 12 workers csv-parser reached 890.3 MB/s and Apache Arrow reached 646.4 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. With 12 workers csv-parser reached 784.0 MB/s and Apache Arrow reached 729.5 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. With 12 workers csv-parser reached 458.8 MB/s and Apache Arrow reached 433.8 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
 #### Aggregate vehicle listing IDs (Selected columns)
 
-![Vehicle ID aggregation. With 12 workers csv-parser reached 4.67 GB/s and Apache Arrow reached 2.99 GB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation. With 12 workers csv-parser reached 3.02 GB/s and Apache Arrow reached 2.26 GB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 We only need one column from this 1.45 GB Craigslist export. Each reader
 counts the listing IDs and computes their minimum, maximum and sum.
@@ -334,7 +334,7 @@ The [30-row file](benchmarks/comparisons/small_files/mixed30.csv) and its
 1,177-row sibling have the same ten columns, including integers,
 floating-point values, booleans, UTC timestamps, dates and strings.
 
-![Median time per file for 30 and 1,177 rows. csv-parser took 32.4 and 213 µs, Glaze 31.23 and 275 µs, and fast-cpp-csv-parser* 401.3 and 684.1 µs.](docs/assets/small-files.svg)
+![Median time per file for 30 and 1,177 rows. csv-parser took 46.32 and 305.6 µs, Glaze 42.61 and 405.7 µs, and fast-cpp-csv-parser* 458 and 872.1 µs.](docs/assets/small-files.svg)
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
 larger file to an adjacent `double`. For example, it returned
