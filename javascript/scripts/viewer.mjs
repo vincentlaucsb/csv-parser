@@ -6,7 +6,7 @@ import { globSync, mkdirSync } from 'node:fs';
 mkdirSync('build/viewer', { recursive: true });
 const flags = [
     'src/viewer.cpp', '../extras/document/csv_indexed.cpp', '../extras/document/paging.cpp',
-    ...globSync(['../include/internal/*.cpp', '../include/internal/parser/*.cpp', '../include/internal/source/*.cpp']).sort(),
+    ...globSync(['../include/internal/*.cpp', '../include/internal/parser/*.cpp']).sort(),
     '-I../include', '-I../extras', '-I../third_party', '-std=c++17', '-O3', '-flto',
     '-DCLASSIFY_SCALAR_FLOAT_BACKEND_HEADER="fast_float/csv_fast_float_backend.hpp"',
     '-DNDEBUG', '-fno-exceptions', '--no-entry',

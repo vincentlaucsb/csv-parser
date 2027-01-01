@@ -638,10 +638,10 @@ This invariant is canonical here and summarized in the root `AGENTS.md` guidance
   - parser/core.hpp, speculative/chunks.hpp
 
 - Chunk transition changes:
-  - source/mmap.cpp (MmapSource remapping), source/stream.hpp (StreamSource refill)
+  - source/mmap.hpp (MmapSource remapping), source/stream.hpp (StreamSource refill)
 
 - Speculative parallel parsing changes:
-  - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp, parser/window_parser.hpp, speculative/diagnostics.hpp, source/mmap.cpp, source/stream.hpp
+  - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp, parser/window_parser.hpp, speculative/diagnostics.hpp, source/mmap.hpp, source/stream.hpp
 
 - Reader worker/iteration behavior, worker-owned EOF, and concurrent diagnostics
   publication:

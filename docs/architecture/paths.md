@@ -15,7 +15,7 @@ flowchart LR
   S2 --> D
   D --> P[WindowParser reads requested header]
   P --> R[CSVReader]
-  click M "../../include/internal/source/mmap.cpp"
+  click M "../../include/internal/source/mmap.hpp"
   click S2 "../../include/internal/source/stream.hpp"
   click P "../../include/internal/parser/window_parser.hpp"
   R --> O[Ordinary rows]

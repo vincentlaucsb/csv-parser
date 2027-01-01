@@ -24,7 +24,6 @@ set(_reader_sources
 		parser/scheduler.hpp
 		source/window.hpp
 		source/mmap.hpp
-		source/mmap.cpp
 		source/stream.hpp
 		source/string_view_stream.hpp
 		speculative/chunks.hpp
