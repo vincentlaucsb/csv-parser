@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 from typing import Iterable, Optional, Sequence
@@ -19,6 +20,16 @@ def _at_start(value: object) -> bool:
         return value.tell() == 0
     except (AttributeError, OSError):
         return False
+
+
+def _reads_named_file(value: object) -> bool:
+    """Whether value.name is the file that the handle reads from.
+
+    gzip and zipfile handles are named after the archive or a member in it,
+    and sys.stdin is named "<stdin>".
+    """
+    binary = getattr(value, "buffer", value)
+    return isinstance(getattr(binary, "raw", binary), io.FileIO) and os.path.isfile(value.name)
 
 
 class _TempCSV:
@@ -53,6 +64,7 @@ class _CSVSource:
             and _is_path(csvfile.name)
             and not getattr(csvfile, "closed", False)
             and _at_start(csvfile)
+            and _reads_named_file(csvfile)
         ):
             return os.fspath(csvfile.name)
 

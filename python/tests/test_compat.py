@@ -1,9 +1,13 @@
 import csv
 import datetime
+import gzip
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+import zipfile
 
 import fastpycsv
 
@@ -106,6 +110,32 @@ class CompatReaderTests(unittest.TestCase):
             handle.write("skip,this\nkeep,that\n")
             handle.seek(len("skip,this\n"))
             self.assertEqual([row.as_list() for row in fastpycsv.reader(handle, consume_header=False)], [["keep", "that"]])
+
+    def test_reader_uses_the_contents_of_compressed_handles(self):
+        with temp_csv_path("id,note\n1,other file\n") as path:
+            archive = path + ".zip"
+            packed = path + ".gz"
+            self.addCleanup(os.unlink, archive)
+            self.addCleanup(os.unlink, packed)
+            with gzip.open(packed, "wt", encoding="utf-8", newline="") as handle:
+                handle.write("id,note\n1,keep\n")
+            with gzip.open(packed, "rt", encoding="utf-8", newline="") as handle:
+                self.assertEqual(fastpycsv.reader(handle).to_lists(), [["1", "keep"]])
+
+            # The member has the same name as a file on disk.
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr("member", "id,note\n1,keep\n")
+            with zipfile.ZipFile(archive) as source, source.open("member") as member:
+                member.name = path
+                with io.TextIOWrapper(member, encoding="utf-8", newline="") as handle:
+                    self.assertEqual(fastpycsv.reader(handle).to_lists(), [["1", "keep"]])
+
+    def test_reader_accepts_redirected_stdin(self):
+        script = "import sys, fastpycsv; print(fastpycsv.reader(sys.stdin).to_lists())"
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        with temp_csv_path("id,note\n1,keep\n") as path, open(path, "rb") as handle:
+            output = subprocess.check_output([sys.executable, "-c", script], stdin=handle, env=env, text=True)
+        self.assertEqual(output.strip(), "[['1', 'keep']]")
 
     def test_reader_can_disable_header_consumption(self):
         source = fastpycsv.reader(io.StringIO("a,b\n1,2\n"), consume_header=False)
