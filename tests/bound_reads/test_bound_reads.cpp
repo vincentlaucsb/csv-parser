@@ -472,6 +472,66 @@ TEST_CASE("Unpublished fields cannot overwrite earlier bound views", "[bound_rea
 }
 
 
+TEST_CASE("Short serial projections retain physical width and publish only complete values", "[bound_reads]") {
+    CSVFormat format;
+    format.header_row(0).threading(false).variable_columns(VariableColumnPolicy::IGNORE_ROW);
+    // Leave a full block after the failure so a scalar tail cannot hide it.
+    for_bound_sources("label,skip,id,tail\r\n"
+        "first,x,1,a\r\n"
+        "\r\n"
+        "short,x,2\n"
+        "extra,x,3,b,c\n"
+        ",x,4,\r\n"
+        "kept,x,-5,a\n"
+        "bad,x,6x,a\n" + std::string(90, 'z') + ",x,7,a\n",
+        format, [](CSVReader& reader, CSVError& error) {
+            csv::string_view label;
+            int id = 0;
+            auto binding = reader.try_bind_columns(error, column(0, label), column(2, id));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label == "first");
+            CHECK(id == 1);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label.empty());
+            CHECK(id == 4);
+            REQUIRE(reader.try_read_row(binding, error));
+            CHECK(label == "kept");
+            CHECK(id == -5);
+            const auto previous = label.data();
+            CHECK_FALSE(reader.try_read_row(binding, error));
+            CHECK(error.code == CSVErrorCode::ConversionFailed);
+            CHECK(label.data() == previous);
+            CHECK(label == "kept");
+            CHECK(id == -5);
+        });
+}
+
+TEST_CASE("Serial projections can switch to repeated and reordered columns within a block", "[bound_reads]") {
+    CSVFormat format;
+    format.header_row(0).threading(false);
+    for_bound_sources("id,skip,name\n1,x,a\n2,y,b\n3,z,c\n4,w,\"d\"\"e\"\n" + std::string(90, '9') + ",x,end\n",
+        format, [](CSVReader& reader, CSVError& error) {
+            int id = 0;
+            std::string name, copy;
+            auto ordered = reader.try_bind_columns(error, column(0, id), column(2, name));
+            REQUIRE_FALSE(error);
+            auto repeated = reader.try_bind_columns(error, column(2, name), column(0, id), column(2, copy));
+            REQUIRE_FALSE(error);
+            REQUIRE(reader.try_read_row(ordered, error));
+            REQUIRE(reader.try_read_row(ordered, error));
+            CHECK(id == 2);
+            CHECK(name == "b");
+            REQUIRE(reader.try_read_row(repeated, error));
+            CHECK(id == 3);
+            CHECK(name == "c");
+            CHECK(copy == name);
+            REQUIRE(reader.try_read_row(ordered, error));
+            CHECK(id == 4);
+            CHECK(name == "d\"e");
+        });
+}
+
 TEST_CASE("Bound reads apply width policy to all physical columns", "[bound_reads]") {
     CSVFormat format;
 #if CSV_ENABLE_THREADS

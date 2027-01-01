@@ -1,7 +1,9 @@
 # Safety Checks
 
 The repository runs runtime sanitizers and CodeQL on pushes and pull requests
-targeting `master`.
+targeting `master`. Markdown-only changes skip the build and test workflows.
+The documentation workflow keeps its own triggers so guides can still be
+checked and published.
 
 | Workflow | Coverage |
 | --- | --- |

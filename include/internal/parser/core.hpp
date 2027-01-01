@@ -161,8 +161,8 @@ namespace csv {
             sink.push_back(std::move(row));
         }
 
-        template<class Row>
-        inline void csv_append_rows(internals::ThreadSafeDeque<Row>& sink, std::vector<Row>&& rows) {
+        template<class Queue, class Payload>
+        inline auto csv_append_rows(Queue& sink, Payload&& rows) -> decltype(sink.append_rows(std::move(rows))) {
             sink.append_rows(std::move(rows));
         }
 
@@ -227,6 +227,10 @@ namespace csv {
                     if (output_) csv_push_row(*output_, CSVRow{});
                     return;
                 }
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(packed, start, raw_end, width, record,
+                    Packed::header(width) + Packed::load(record + 4 * (width + 1)));
+#endif
                 CSVRow row(arena_.owner(), start, record, width, raw_end - start);
                 if (output_) csv_push_row(*output_, std::move(row));
             }
@@ -239,6 +243,10 @@ namespace csv {
             const ParseFlagMap* flags_ = nullptr;
             const WhitespaceMap* trim_ = nullptr;
         };
+
+#if CSV_SIMD_ENABLED
+        template<class Policy> inline simd::BlockCursor* resume_cursor(Policy&) noexcept { return nullptr; }
+#endif
 
         /** Shared byte scanner, with synchronous field and record hooks on its output policy.
          *
@@ -476,6 +484,35 @@ namespace csv {
             void parse(size_t& remaining_rows) {
                 const auto& in = this->bytes_;
 
+#if CSV_SIMD_ENABLED
+                simd::BlockCursor* cursor = nullptr;
+                // The first row of a new window always goes through the DFA.
+                if (Bounded && (!start_boundary_pending_ || remaining_rows > 1))
+                    cursor = resume_cursor(output_policy_);
+                // A new slice can start inside a quoted field. Once the DFA
+                // finishes that row, both modes can consume whole blocks.
+                if ((!Bounded || cursor) && !has_ws_trimming_ &&
+                    ((cursor && cursor->width) || in.size() - data_pos_ >= simd::scan_width)) {
+                    if (start_boundary_pending_) {
+                        size_t first = 1;
+                        parse<true>(first);
+                        if (first) return;
+                        if (Bounded) --remaining_rows;
+                        if (pending_linefeed_) return;
+                    }
+                    const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
+                    simd::BlockBudget budget{cursor, remaining_rows, first_row_raw_end_};
+                    const auto result = blocks.parse<Bounded>(in, data_pos_, output_policy_, &budget);
+                    data_pos_ = result.next;
+                    row_start_ = result.row_start;
+                    field_count_ = result.field_count;
+                    pending_linefeed_ = result.pending_linefeed;
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(handoff, data_pos_, field_count_, Bounded && remaining_rows != 0);
+#endif
+                    if (Bounded && !remaining_rows) return;
+                }
+#endif
                 // Resolve any pending state from the previous chunk in speculative parsing
                 if (this->start_boundary_pending_) {
                     this->resolve_pending_linefeed_at_start(in);
@@ -483,26 +520,6 @@ namespace csv {
                     this->start_boundary_pending_ = false;
                 }
 
-#if CSV_SIMD_ENABLED
-                // A speculative slice can start inside a field. Finish its
-                // first record with the DFA before consuming whole blocks.
-                // Bounded reads, including headers, never batch ahead.
-                // Trimming needs the DFA to identify the field edges.
-                IF_CONSTEXPR (!Bounded) {
-                    if (in.size() - data_pos_ >= simd::scan_width && !has_ws_trimming_) {
-                        size_t first = 1;
-                        parse<true>(first);
-                        if (first || pending_linefeed_) return;
-                        const simd::BlockParser blocks(parse_flags_, simd_sentinels_);
-                        // The DFA already recorded the first row's raw end.
-                        const auto result = blocks.parse(in, data_pos_, output_policy_);
-                        data_pos_ = result.next;
-                        row_start_ = result.row_start;
-                        field_count_ = result.field_count;
-                        pending_linefeed_ = result.pending_linefeed;
-                    }
-                }
-#endif
                 // BEGIN PROTECTED DFA LOOP (checked by csv_parser_dfa_loop)
                 while (this->data_pos_ < in.size()) {
                     const size_t raw_end = this->data_pos_;
@@ -636,11 +653,17 @@ namespace csv {
                 }
 
                 // The DFA already classified this byte as NOT_SPECIAL.
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(scan, data_pos_, field_count_);
+#endif
                 ++data_pos_;
 
 #if CSV_SIMD_ENABLED
                 data_pos_ = simd::find_next_non_special(in, data_pos_, simd_sentinels_,
                     quote_escape_, structural_masks_);
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(skip, data_pos_);
+#endif
 #endif
 
                 while (data_pos_ < in.size() && compound_parse_flag(in[data_pos_]) == ParseFlags::NOT_SPECIAL)

@@ -261,12 +261,6 @@ namespace csv {
 
             void next_rows() { next(row_window_budget()); }
 
-#if CSV_ENABLE_THREADS
-            void next_callback_window(const ParseBoundWindow& parse) {
-                next_bound_window(row_window_budget(), parse);
-            }
-#endif
-
             void set_output(RowCollection& output) {
                 CSVParserCore<>::set_output(output);
                 parse_orchestrator_->set_output(output);
@@ -296,6 +290,9 @@ namespace csv {
                 if (!sentinels) return false;
                 const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);
                 if (!consumed) return false;
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(dense, window_.offset, consumed);
+#endif
                 consume_window(consumed, false);
                 return true;
             }
@@ -308,26 +305,24 @@ namespace csv {
                 return source_size_ > format.format.get_chunk_size();
             }
 
-            template<class Plan, class Record>
-            void next_bound_window(size_t bytes, const Plan& plan, ThreadSafeDeque<Record>& output) {
-                using Parser = BoundChunkParser<Plan, Record>;
-                using Rows = std::vector<Record>;
+            template<class Parser, class Payload, class Config, class Queue>
+            void next_staged_window(size_t bytes, const Config& config, Queue& output) {
                 next_bound_window(bytes,
-                    [&plan, &output](const CSVSourceWindow& window, const ParseFlagMap& flags,
+                    [&config, &output](const CSVSourceWindow& window, const ParseFlagMap& flags,
                         const WhitespaceMap& whitespace, const std::shared_ptr<parallel::IndexedTaskPool>& pool,
                         const std::vector<speculative::SpeculativeParseChunk>& chunks)
                         -> speculative::ParallelCSVParseResult {
                         if (!chunks.empty()) {
-                            speculative::ParallelChunkParser<Parser, Rows, const Plan*> parser(
-                                flags, whitespace, pool, &plan);
+                            speculative::ParallelChunkParser<Parser, Payload, Config> parser(
+                                flags, whitespace, pool, config);
                             return parser.parse_chunks(chunks, output, window.exhausted);
                         }
-                        Parser parser(flags, whitespace, &plan);
-                        Rows rows;
+                        Parser parser(flags, whitespace, config);
+                        Payload rows;
                         const auto parsed = parser.parse_chunk(
                             window.bytes, window.owner, rows, ParserChunkOptions({}, window.offset));
                         if (window.exhausted) parser.end_feed();
-                        csv_append_rows(output, std::move(rows));
+                        output.append_rows(std::move(rows));
                         speculative::ParallelCSVParseResult result;
                         result.complete_prefix_length = window.exhausted
                             ? window.bytes.size() : parsed.complete_prefix_length;

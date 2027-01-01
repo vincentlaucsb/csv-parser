@@ -1151,6 +1151,7 @@ HTML_EXTRA_FILES       = docs/assets/badges/cpp17.svg \
                          docs/assets/reader-numeric.svg \
                          docs/assets/reader-views.svg \
                          docs/assets/reader-strings.svg \
+                         docs/assets/trace.html \
                          docs/assets/reading_apis.html
 
 # The HTML_COLORSTYLE_HUE tag controls the color of the HTML output. Doxygen

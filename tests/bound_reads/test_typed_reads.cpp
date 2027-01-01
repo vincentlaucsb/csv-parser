@@ -7,6 +7,7 @@
 #include <memory>
 #include <new>
 #include <stdexcept>
+#include <tuple>
 
 using namespace csv;
 using namespace csv_test::bound_reads;
@@ -24,6 +25,24 @@ namespace {
         std::string symbol;
         int quantity;
         std::string unmapped = "default metadata for each trade";
+    };
+
+    struct FactoryMappedTrade {
+        std::string symbol;
+        int quantity = 0;
+        double price = 0;
+
+        static FactoryMappedTrade from_csv_row(const CSVRow& row) {
+            CSVError error;
+            FactoryMappedTrade result;
+            REQUIRE(row.try_field("ticker", error).try_get(result.symbol));
+            REQUIRE_FALSE(error);
+            REQUIRE(row.try_field("quantity", error).try_get(result.quantity));
+            REQUIRE_FALSE(error);
+            REQUIRE(row.try_field("price", error).try_get(result.price));
+            REQUIRE_FALSE(error);
+            return result;
+        }
     };
 
     struct UnmappedTrade { int id; };
@@ -150,6 +169,16 @@ struct csv::record_traits<TypedTrade> {
     }
 };
 //! [Typed trade column mapping]
+
+template<>
+struct csv::record_traits<FactoryMappedTrade> {
+    template<class Bind>
+    static void columns(Bind bind) {
+        bind(csv::column("symbol", &FactoryMappedTrade::symbol),
+            csv::column("price", &FactoryMappedTrade::price),
+            csv::column("quantity", &FactoryMappedTrade::quantity));
+    }
+};
 
 template<>
 struct csv::record_traits<TradeWithNotes> : csv::record_traits<TypedTrade> {};
@@ -286,6 +315,105 @@ namespace {
 
 TEST_CASE("Typed traits read owning values from reordered columns", "[typed_reads]") {
     check_owning_typed_reads<TypedTrade>("explicit \"first\" symbol", "explicit second symbol");
+}
+
+TEST_CASE("Row, binding, mapped and factory reads agree on the same records",
+    "[typed_reads][equivalence]") {
+    using Snapshot = std::tuple<std::string, int, double>;
+    const std::string input = "\xef\xbb\xbf" "price,ticker,quantity,symbol\r\n"
+        "8.75,\"first, symbol\",12,wrong first\r\n"
+        "16.25,\"line one\r\nline \"\"two\"\"\",30,wrong second\r\n"
+        "0.5,third,-4,wrong third\r\n"
+        "42.125,\"last \"\"symbol\"\"\",0,wrong last\r\n"
+        "-2.75,final,17,wrong final";
+    const std::vector<Snapshot> expected{
+        {"first, symbol", 12, 8.75},
+        {"line one\r\nline \"two\"", 30, 16.25},
+        {"third", -4, 0.5},
+        {"last \"symbol\"", 0, 42.125},
+        {"final", 17, -2.75}
+    };
+
+    CSVFormat format;
+    format.header_row(0).variable_columns(VariableColumnPolicy::THROW);
+#if CSV_ENABLE_THREADS
+    const auto workers = GENERATE(0, 1, 4);
+    format.threading(workers != 0)
+        .speculative_parallel_threads(workers ? workers : 1)
+        .speculative_parallel_min_bytes(0);
+#endif
+
+    csv_test::for_reader_sources(input, format, [&](CSVReader& reader, CSVError& error) {
+        std::vector<Snapshot> actual;
+        auto capture = [&](const auto& trade) {
+            actual.emplace_back(trade.symbol, trade.quantity, trade.price);
+        };
+
+        SECTION("Ordinary rows") {
+            CSVRow row;
+            while (reader.try_read_row(row, error)) {
+                TypedTrade values{};
+                REQUIRE(row.try_field("ticker", error).try_get(values.symbol));
+                REQUIRE_FALSE(error);
+                REQUIRE(row.try_field(2, error).try_get(values.quantity));
+                REQUIRE_FALSE(error);
+                REQUIRE(row.try_field("price", error).try_get(values.price));
+                REQUIRE_FALSE(error);
+                capture(values);
+            }
+        }
+        SECTION("Explicit binding") {
+            TypedTrade values{};
+            auto binding = reader.try_bind_columns(error, column("ticker", values.symbol),
+                column("price", values.price), column(2, values.quantity));
+            REQUIRE_FALSE(error);
+            while (reader.try_read_row(binding, error)) capture(values);
+        }
+        SECTION("Mapped records") {
+            TypedTrade values{};
+            while (reader.try_read_row(values, error)) capture(values);
+        }
+        // The other "symbol" column catches accidentally preferring the traits
+        // mapping (or reflection) over FactoryMappedTrade::from_csv_row.
+        SECTION("Factory records with competing traits") {
+            FactoryMappedTrade values;
+            while (reader.try_read_row(values, error)) capture(values);
+        }
+        SECTION("Mapped chunks including a partial final chunk") {
+            std::vector<TypedTrade> chunk;
+            while (reader.try_read_chunk(chunk, 2, error))
+                for (const auto& trade : chunk) capture(trade);
+            CHECK(chunk.empty());
+        }
+        SECTION("Factory chunks including a partial final chunk") {
+            std::vector<FactoryMappedTrade> chunk;
+            while (reader.try_read_chunk(chunk, 2, error))
+                for (const auto& trade : chunk) capture(trade);
+            CHECK(chunk.empty());
+        }
+#if CSV_EXCEPTIONS_ENABLED
+        SECTION("Mapped deserialize") {
+            for (const auto& trade : reader.deserialize<TypedTrade>()) capture(trade);
+        }
+        SECTION("Factory deserialize") {
+            for (const auto& trade : reader.deserialize<FactoryMappedTrade>()) capture(trade);
+        }
+#endif
+#ifdef CSV_HAS_REFLECTION
+        SECTION("Renamed reflected records") {
+            AnnotatedTrade values{};
+            while (reader.try_read_row(values, error)) capture(values);
+        }
+#endif
+        REQUIRE_FALSE(error);
+        CHECK(actual == expected);
+        CHECK(reader.n_rows() == expected.size());
+        CHECK(reader.get_col_names() == std::vector<std::string>{"price", "ticker", "quantity", "symbol"});
+        CSVRow past_end;
+        CHECK_FALSE(reader.try_read_row(past_end, error));
+        CHECK_FALSE(error);
+        CHECK(reader.n_rows() == expected.size());
+    });
 }
 
 TEST_CASE("A factory record is detected and routed to the CSVRow path", "[typed_reads][factory]") {

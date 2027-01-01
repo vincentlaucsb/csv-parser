@@ -10,6 +10,7 @@ This library tries to be **fast for developers** and **fast for your computer**.
 Just want to open a file? [**Try Quail CSV in your browser**](https://vincentlaucsb.github.io/csv-parser/web-viewer/).
 Drop in a CSV or TSV, edit a few cells and save a copy. Your file stays
 on your device. You can install Quail and use it offline, too.
+You can also [open a local CSV in the csvzall viewer](https://vincentlaucsb.github.io/csvzall/viewer/).
 
 - [Quick Start](#quick-start)
   - [Streaming large files with iterators](#streaming-large-files-with-iterators)
@@ -379,6 +380,10 @@ When reporting compiler or integration issues, please mention which form of the 
 Questions about extremely edge-case behavior (e.g. "what should `,,,` return?") do not belong in the issue tracker.
 
 ## Documentation
+
+[Step through a CSV record](https://vincentlaucsb.github.io/csv-parser/trace.html)
+to see how the reader handles quoted commas and fills a struct. The
+[trace guide](tools/trace/README.md) shows how to record a local file.
 
 In addition to the [Features & Examples](#features--examples) below, an [extensive documentation site](https://vincentlaucsb.github.io/csv-parser/) contains more examples, details, interesting features, and instructions for less common use cases.
 
@@ -998,7 +1003,6 @@ so a row containing a single empty field stays distinct from a row with no field
 
 Thank you to everyone who has helped make csv-parser better!
 
-- [@vincentlaucsb](https://github.com/vincentlaucsb) wrote the original parser, added direct field conversion for typed reads and built the indexed editor. [#400](https://github.com/vincentlaucsb/csv-parser/pull/400) [#373](https://github.com/vincentlaucsb/csv-parser/pull/373) [0b878e1c](https://github.com/vincentlaucsb/csv-parser/commit/0b878e1cee2b71a1dd84beebd1d1eec296673c92)
 - [@priyanshukumawat33374-oss](https://github.com/priyanshukumawat33374-oss) added a checked record header writer and caught positional mappings before they could leave a partial header. [#394](https://github.com/vincentlaucsb/csv-parser/pull/394)
 - [@mislam09](https://github.com/mislam09) fixed type inference for columns that mix integers, decimals and empty fields. [#391](https://github.com/vincentlaucsb/csv-parser/pull/391)
 - [@algabis](https://github.com/algabis) added a fallback for failed `snprintf` calls when writing numbers. [#386](https://github.com/vincentlaucsb/csv-parser/pull/386) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/207419ee8f72fa69195f482ebbbc46941d55b287)

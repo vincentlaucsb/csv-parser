@@ -42,3 +42,6 @@ single_header.json text eol=lf
 *.PDF	 diff=astextplain
 *.rtf	 diff=astextplain
 *.RTF	 diff=astextplain
+
+# Replay offsets include mixed line endings.
+/tools/trace/*.csv -text whitespace=cr-at-eol

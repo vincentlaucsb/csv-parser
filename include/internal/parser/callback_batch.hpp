@@ -48,11 +48,11 @@ namespace csv {
                 offset = batch.base + batch.rows[batch.first].start;
                 return true;
             }
-        };
 
-        inline void csv_append_rows(CallbackQueue& queue, CallbackBatch&& batch) {
-            if (batch.first < batch.rows.size()) queue.push_back(std::move(batch));
-        }
+            void append_rows(CallbackBatch&& batch) {
+                if (batch.first < batch.rows.size()) push_back(std::move(batch));
+            }
+        };
 
         struct CallbackOutput {
             using Sink = CallbackBatch;
@@ -105,29 +105,6 @@ namespace csv {
                     static_cast<std::uint32_t>(width)});
             }
         };
-
-        inline speculative::ParallelCSVParseResult parse_callback_batches(
-            const CSVSourceWindow& window, const ParseFlagMap& flags, const WhitespaceMap& ws,
-            const std::shared_ptr<parallel::IndexedTaskPool>& pool,
-            const std::vector<speculative::SpeculativeParseChunk>& chunks,
-            const ColNamesPtr& names, CallbackQueue& queue) {
-            using Scanner = CSVScanner<CallbackOutput>;
-            if (!chunks.empty()) {
-                speculative::ParallelChunkParser<Scanner, CallbackBatch, ColNamesPtr>
-                    parser(flags, ws, pool, names);
-                return parser.parse_chunks(chunks, queue, window.exhausted);
-            }
-            Scanner scanner(flags, ws, names);
-            CallbackBatch batch;
-            const auto parsed = scanner.parse_chunk(window.bytes, window.owner, batch,
-                ParserChunkOptions({}, window.offset));
-            if (window.exhausted) scanner.end_feed();
-            csv_append_rows(queue, std::move(batch));
-            speculative::ParallelCSVParseResult result;
-            result.complete_prefix_length = window.exhausted ? window.bytes.size() : parsed.complete_prefix_length;
-            result.ending_state = parsed.ending_state;
-            return result;
-        }
         }
     }
 }

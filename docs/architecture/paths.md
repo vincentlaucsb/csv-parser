@@ -36,7 +36,7 @@ flowchart LR
 flowchart LR
   I[Source window] --> B[BOM and carried boundary state]
   B --> C[CSVScanner DFA]
-  C -->|unbounded and eligible after first record| Lanes[Load two SIMD vectors]
+  C -->|eligible after first record| Lanes[Load two SIMD vectors]
   Lanes --> X[simd::BlockParser]
   X -->|ordinary text or quoted span without a quote| Lanes
   X -->|complete fields| P
@@ -51,9 +51,9 @@ flowchart LR
   click M "../../include/internal/simd/scan.hpp"
 ```
 
-With SIMD enabled, unbounded scans without trimming use the resolved
-delimiter and quote for both paths. Commas, tabs, pipes and semicolons
-follow the same rules. The DFA resolves pending state and completes the
+With SIMD enabled, unbounded scans and serial bound reads without
+trimming use the resolved delimiter and quote for both paths. Commas,
+tabs, pipes and semicolons follow the same rules. The DFA resolves pending state and completes the
 first record of the slice. The SIMD parser then scans two native vectors
 at a time, 64 bytes on AVX2 and 32 on SSE2 and NEON. Bit zero describes
 the first byte. The selected backend determines the mask width.
@@ -104,6 +104,7 @@ flowchart LR
   V -->|borrows descriptors| B[CallbackBatch]
   B --> I[Shared input slice or repaired seam]
   B --> E[Decoded escape storage on first use]
+  click W "../../include/internal/parser/driver.hpp"
   click B "../../include/internal/parser/callback_batch.hpp"
   click W "../../include/internal/raw_csv_data.hpp"
   click V "../../include/internal/csv_row.hpp"
@@ -317,6 +318,62 @@ the callback returns.
 Guarded capacity estimates use the file preview or splitter sample and
 leave small inputs on normal growth.
 
+### Serial resumption
+
+The [trace recorder](../../tools/trace/README.md) shows how serial
+bindings reuse a block across calls to `try_read_row`.
+
+```mermaid
+flowchart LR
+  R[try_read_row with a binding] --> B{Buffered row}
+  B -->|yes| C[convert_ordinary]
+  B -->|no| D{Dense plan}
+  D -->|yes| T[next_typed]
+  D -->|no| N[next_bound]
+  T -->|incomplete| N
+  N --> W{Same retained window}
+  W -->|no| P[parse_prefix with DFA]
+  W -->|yes| S[resume_prefix]
+  S -->|scalar or trimming| A[DFA]
+  S -->|SIMD without trimming| X[Restore masks or load a block]
+  X -->|tail or rejection| A
+  X -->|complete fields| H[BoundOutput]
+  A --> H
+  P --> H
+  H --> F[BoundOutput end_row]
+  F --> V[Check width and conversion]
+  C --> J[Commit or report error]
+  T -->|complete| J
+  V --> J
+  click S "../../include/internal/parser/core.hpp"
+  click N "../../include/internal/parser/driver.cpp"
+  click X "../../include/internal/simd/blocks.hpp"
+```
+
+The driver clears resume eligibility on consumption, repositioning and
+before calling the sink. Only a successful read with a retained suffix
+restores it. A new chunk clears the cursor in BoundOutput. The cursor
+holds offsets and fixed-width masks. A different SIMD width causes a
+fresh scan at the next row boundary. Quote state belongs to the end
+of the classified block. The scanner owns the next logical row. Only
+the latter advances on a pause. Scalar conversion can advance staging
+slots independently. After a rejection the DFA starts at the first
+uncommitted field. The next record may try blocks again.
+
+The scanner calls BlockParser in one place. Both modes walk the same
+separator bits and send fields through the same output policy. A bounded
+scan counts the first DFA record against its budget. When the last
+requested record ends inside a block, the scanner saves the unused
+masks. An unlimited scan compiles out the budget check.
+
+The DFA has its own single-lane cache in CSVScanner. Dense string
+conversion uses BoundStringScan within one read_record call. Neither
+shares the bound cursor. Stoppable callbacks can resume within
+one visitor, but use DirectOutput and keep the DFA. The JavaScript
+bridge calls parse_prefix on a fresh batch and compacts bytes in place.
+Neither caller saves block masks. Parallel validation and unbounded parse_chunk
+keep the existing block traversal.
+
 ## Serial callback execution
 
 ```mermaid
@@ -348,7 +405,7 @@ seek nor a saved scanner. Each invocation creates a fresh visitor.
 flowchart LR
   Q[Reader queue] -->|pending rows first| D[Caller drains validated batches]
   Q -->|needs input| S[Existing coordinator]
-  S --> W{Split window}
+  S --> W{next_staged_window splits input?}
   W -->|yes| V[Validate ready prefixes and repair seams]
   W -->|no| L[Local compact scan]
   L --> B[CallbackBatch with input owner and decoded bytes]
@@ -362,10 +419,17 @@ flowchart LR
   J -->|another callback| Q
   J -->|ordinary or bound read| O[Restore first unread offset in resident bytes]
   click S "../../include/internal/parser/scheduler.hpp"
+  click W "../../include/internal/parser/driver.hpp"
   click B "../../include/internal/parser/callback_batch.hpp"
   click H "../../include/internal/csv_callback.hpp"
   click O "../../include/internal/csv_reader.cpp"
 ```
+
+Bound reads and compact callbacks share `next_staged_window`. A local
+scan finishes the last row at EOF and appends its payload directly.
+Only split windows use the pool. Bound reads pass the conversion plan
+and collect staged records. Callbacks pass column names and collect
+spans for delivery on the caller thread.
 
 ## Callback delivery
 
@@ -462,7 +526,8 @@ flowchart LR
 | Parallel callback at least 2 GiB | Packed rows | Unbounded scans | Reader fallback |
 | Read factory | Ordinary row passed to factory | Ordinary row path | The caller finishes each record before checking the next row. A failure preserves earlier results in the batch. |
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
-| Bound scanner fallback | Field readers | Unbounded scans only | Caller or background staging, ordered prefixes for multiple slices |
+| Serial bound resume | BoundOutput, same window | Same field loop as unbounded reads, saved masks at the row limit, DFA on startup, trim, tails or rejection | Caller |
+| Background bound scanner fallback | Field readers | Unbounded slices | Background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
 | Document page or row | Indexed snapshot with sparse edits and optional projection | Advance only through the requested prefix | Caller, serialized access |

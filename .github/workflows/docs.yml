@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/docs.yml'
       - 'Doxyfile'
+      - 'tools/trace/**'
       - 'docs/**'
       - 'javascript/**'
       - 'python/docs/**'
@@ -55,6 +56,12 @@ jobs:
 
     - name: Build JavaScript package for the playground
       uses: ./javascript/ci
+
+    - name: Check the native recordings and offline Doxygen replay
+      run: |
+        python tools/trace/generate.py --check
+        python tools/trace/check.py
+        node javascript/tests/trace.mjs
 
     - name: Build the indexed editor for the Quail CSV web app
       working-directory: javascript

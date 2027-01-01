@@ -32,6 +32,7 @@ namespace csv {
                 void begin_chunk(csv::string_view bytes, std::shared_ptr<void> owner, size_t source_start,
                     const ParseFlagMap& parse_flags, const WhitespaceMap& ws_flags,
                     bool has_ws_trimming, const ColNamesPtr&) {
+                    cursor_.width = 0;
                     decoded_.reset();
                     source_ = std::move(owner);
                     bytes_ = bytes;
@@ -67,6 +68,9 @@ namespace csv {
                         if (!next) break;
                         const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next];
                         if (boundary < ParseFlags::DELIMITER) break;
+#ifdef CSV_TRACE_CAPTURE
+                        CSV_TRACE_CAPTURE(value, "number", start - bytes_.data(), column, start, next - start);
+#endif
                         ++slot_;
                         if (boundary != ParseFlags::DELIMITER || next + 1 == end ||
                             (*parse_flags_)[next[1]] != ParseFlags::NOT_SPECIAL)
@@ -79,6 +83,9 @@ namespace csv {
                 }
 
                 void push_field(size_t row_start, size_t column, size_t start, size_t length, bool doubled) {
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(field, row_start + start, column, length, sink_->columns);
+#endif
                     if (!selected(column)) return;
                     begin_row();
                     auto field = bytes_.substr(row_start + start, length);
@@ -88,6 +95,9 @@ namespace csv {
                     }
                     if (ws_flags_) field = get_trimmed(field, *ws_flags_);
                     sink_->field(sink_->context, slot_, field);
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(value, doubled ? "decoded" : "slice", row_start + start, column, field.data(), field.size(), length);
+#endif
                     ++slot_;
                 }
 
@@ -101,6 +111,9 @@ namespace csv {
                         }
                     }
                     sink_->row(sink_->context, width, bytes_.substr(start, end - start), source_start_ + start);
+#ifdef CSV_TRACE_CAPTURE
+                    CSV_TRACE_CAPTURE(stage, start, end, width);
+#endif
                     slot_ = 0;
                     started_ = false;
                 }
@@ -145,6 +158,10 @@ namespace csv {
                 std::vector<char> unescaped_;
                 std::shared_ptr<void> source_;
                 std::shared_ptr<Decoded> decoded_;
+                simd::BlockCursor cursor_{};
+                friend simd::BlockCursor* resume_cursor(BoundOutput& output) noexcept {
+                    return &output.cursor_;
+                }
             };
 
             using BoundScanner = CSVScanner<BoundOutput>;
