@@ -10,6 +10,7 @@ on:
       - "single_header.json"
       - "tests/compatibility/gcc/**"
       - ".github/workflows/gcc-compatibility.yml"
+      - '!**/*.md'
   pull_request:
     branches: [master]
     paths:
@@ -19,6 +20,7 @@ on:
       - "single_header.json"
       - "tests/compatibility/gcc/**"
       - ".github/workflows/gcc-compatibility.yml"
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:

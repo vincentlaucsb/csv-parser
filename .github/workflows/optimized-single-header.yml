@@ -2,8 +2,10 @@ name: Optimized single header
 on:
   pull_request:
     branches: [master]
+    paths-ignore: ['**/*.md']
   push:
     branches: [master]
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
   workflow_call:
 permissions:

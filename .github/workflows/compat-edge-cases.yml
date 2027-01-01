@@ -27,6 +27,7 @@ on:
       - ".github/actions/optimized-single-header/**"
       - ".github/workflows/optimized-single-header.yml"
       - ".github/workflows/compat-edge-cases.yml"
+      - '!**/*.md'
   pull_request:
     branches: [ "master" ]
     paths:
@@ -40,6 +41,7 @@ on:
       - ".github/actions/optimized-single-header/**"
       - ".github/workflows/optimized-single-header.yml"
       - ".github/workflows/compat-edge-cases.yml"
+      - '!**/*.md'
   workflow_dispatch:
 
 jobs:
