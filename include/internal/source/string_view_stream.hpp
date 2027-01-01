@@ -4,7 +4,7 @@
 #include <cstring>
 #include <istream>
 
-#include "common.hpp"
+#include "../common.hpp"
 
 namespace csv {
     namespace internals {

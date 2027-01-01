@@ -60,7 +60,10 @@ Notes:
 - Use in-class member defaults and C++11 delegating constructors to share
   setup. Keep constructor initializers in base and member declaration order
   so GCC/Clang `-Wreorder` stays clean and initialization dependencies stay clear.
-- Internal folder namespaces should match folder structure when practical; for example `include/internal/parser/` maps to `csv::internals::parser`.
+- [Internal naming guidance](AGENTS.md#rules-for-coding) favors names
+  that describe responsibilities. The [input sources](include/internal/source/)
+  live in `csv::internals`. Both supply windows to the same
+  [read driver](include/internal/parser/driver.hpp).
 - Compatibility macros defined in `common.hpp` must only be referenced after including `common.hpp`. See AGENTS.md for details.
 - Follow the [unused function rule](AGENTS.md#rules-for-coding). Check
   callers across supported configurations before removing internal helpers,

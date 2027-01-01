@@ -5,7 +5,7 @@
 #include "csv_reader.hpp"
 #include "data_frame.hpp"
 #include "data_type.hpp"
-#include "string_view_stream.hpp"
+#include "source/string_view_stream.hpp"
 
 #include <memory>
 #include <sstream>

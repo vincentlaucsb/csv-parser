@@ -9,10 +9,10 @@ have changed shape.
 
 Ordinary rows own decoded bytes. Bound reads can skip unselected fields.
 
-1. A source adapter (`MmapParser` or `StreamParser`) provides a byte window.
-2. `CSVParseOrchestrator` strips a leading UTF-8 BOM from the first window
-   (rejecting UTF-16/UTF-32), then chooses serial parsing or speculative
-   parallel parsing.
+1. A source adapter (`MmapSource` or `StreamSource`) provides a byte window.
+2. The driver checks the preview for a BOM before resolving the format.
+   It skips one UTF-8 BOM and rejects UTF-16 and UTF-32. `WindowParser`
+   chooses serial or speculative parallel parsing for each window.
 3. The scanner reports field boundaries to the row output policy.
 4. The writer copies trimmed values into the payload and decodes quote pairs.
 5. A `CSVRow` retains the block containing the completed record.
@@ -21,26 +21,26 @@ Ordinary rows own decoded bytes. Bound reads can skip unselected fields.
 Speculative parsing changes how rows become safe to release. It does not change
 the public `CSVRow` / `CSVField` ownership model.
 
-The source-adapter layer lives in `include/internal/parser/` and
-`csv::internals::parser`. The speculative-only helpers live in
+The source adapters live in `include/internal/source/` and
+`csv::internals`. The speculative-only helpers live in
 `include/internal/speculative/` and `csv::internals::speculative`.
 
 ## Source Bytes Enter the Parser
 
 There are two source paths:
 
-- `MmapParser`
+- `MmapSource`
   - Used by the filename constructor on native builds.
-  - Maps source windows and tracks file offsets.
+  - Maps source windows at the offsets requested by the driver.
   - Keeps a mapping available while scanning and diagnosing queued rows.
 
-- `StreamParser`
+- `StreamSource`
   - Used by `std::istream` constructors and by the filename constructor on
     Emscripten.
   - Reads bytes into owned buffers, carrying incomplete trailing records
     into the next window.
 
-Both paths feed byte windows into the same orchestrator/parser core. Bugs may
+Both paths feed byte windows into the same window parser. Bugs may
 still exist in only one path because source ownership, window construction, and
 remainder handling are different.
 
@@ -67,8 +67,8 @@ Serial parsing is the simplest path:
 ```text
 CSVReader
   -> CSVReadScheduler
-  -> MmapParser / StreamParser
-  -> CSVParseOrchestrator::parse_serial_window()
+  -> ReadDriver::next() requests a window from MmapSource or StreamSource
+  -> WindowParser::parse_rows()
   -> CSVParserCore::parse_chunk()
   -> RowCollection
   -> CSVReader::read_row() / read_chunk() / iterator
@@ -100,7 +100,7 @@ enough.
 The high-level flow is:
 
 ```text
-MmapParser / StreamParser window
+MmapSource / StreamSource window
   -> make_speculative_parse_chunks()
   -> SpeculativeScanner
   -> ParallelCSVParser worker parsers
@@ -129,7 +129,7 @@ does not know whether the row came from serial parsing or speculative parsing.
 Low-level flow:
 
 ```text
-source window bytes (BOM already stripped by CSVParseOrchestrator)
+source window bytes (driver already checked the preview for a BOM)
   |
   v
 make_speculative_parse_chunks()
@@ -225,8 +225,8 @@ rows before being released to `RowCollection`.
 
 Serial parsing handles the same semantic problem through remainder/backtracking:
 
-- `MmapParser` adjusts the next mmap offset.
-- `StreamParser` stores leftover bytes and prepends them to the next read.
+- `MmapSource` maps from the first unread byte.
+- `StreamSource` stores leftover bytes and prepends them to the next read.
 
 ## Row Queue Handoff
 
@@ -288,4 +288,4 @@ If the boundary is right but the string value is wrong, start in `CSVRow`,
 
 If only large files fail, suspect chunk boundaries.
 
-If only one constructor fails, suspect `MmapParser` or `StreamParser`.
+If only one constructor fails, suspect `MmapSource` or `StreamSource`.

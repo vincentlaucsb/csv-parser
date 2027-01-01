@@ -35,9 +35,8 @@ static std::string generate_large_row(size_t target_bytes, int num_fields = 10) 
 }
 
 constexpr size_t kRowBytesStress = 25 * 1024 * 1024;
-// StreamParser prepends leftover bytes from the previous read, so the second
-// parse attempt can process nearly 2x the default chunk. Keep a margin above
-// that to reliably hit the infinite-loop guard path.
+// Keep the row well above the full retry budget. The unread tail of
+// a stream counts toward that budget when the reader refills the buffer.
 constexpr size_t kRowBytesGuardTrip = 2 * internals::CSV_CHUNK_SIZE_DEFAULT + 2 * 1024 * 1024;
 constexpr size_t kRowBytesMedium = internals::CSV_CHUNK_SIZE_DEFAULT + 64 * 1024;
 constexpr size_t kChunkBytesMedium = internals::CSV_CHUNK_SIZE_DEFAULT + 256 * 1024;
@@ -81,9 +80,8 @@ TEST_CASE("Edge case: CSV rows larger than default chunk size", "[edge_cases_lar
     }
 
     SECTION("Exception thrown for row exceeding default chunk size") {
-        // The infinite-loop guard fires when a full chunk is consumed without
-        // producing any complete rows. StreamParser carries leftover bytes
-        // across reads, so this row includes a safety margin above 2x default.
+        // An automatic read can retry a short window with the full budget.
+        // If the row still won't fit, the reader must stop retrying.
         CSVFormat serial_format;
         serial_format.threading(false);
 
@@ -237,7 +235,7 @@ TEST_CASE("Edge case: CSV rows larger than default chunk size", "[edge_cases_lar
 }
 
 TEST_CASE("Issue #337 - First row longer than the mmap head buffer", "[issue_337]") {
-    // MmapParser parses its pre-read head buffer (capped at 500KB regardless of
+    // The driver parses its pre-read head buffer (capped at 500KB regardless of
     // chunk_size) as the first window. When that window held no complete row,
     // trim_header() ran against an empty queue, marked the header as trimmed,
     // and the reader silently produced zero columns and zero rows. The stream
@@ -382,7 +380,7 @@ TEST_CASE("Issue #337 - First row longer than the mmap head buffer", "[issue_337
     }
 
     SECTION("UTF-8 BOM before a header row longer than the head buffer") {
-        // The mmap head window completes no row, so MmapParser re-reads from
+        // The mmap head window completes no row, so MmapSource re-reads from
         // the first row's start, after the BOM. The skipped prefix must advance
         // the source offset without suppressing this fallback read.
         const std::string long_name = "A" + std::string(600 * 1024, 'x');

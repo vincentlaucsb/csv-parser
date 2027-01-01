@@ -28,9 +28,11 @@
 #include "reader_queue.hpp"
 #include "data_type.hpp"
 #include "csv_format.hpp"
-#include "parser/mmap.hpp"
+#include "parser/driver.hpp"
 #include "parser/scheduler.hpp"
-#include "parser/stream.hpp"
+#include "parser/window_parser.hpp"
+#include "source/mmap.hpp"
+#include "source/stream.hpp"
 
 /** The all encompassing namespace */
 namespace csv {
@@ -180,26 +182,17 @@ namespace csv {
          *  Constructors for iterating over large files and parsing in-memory sources.
          */
          ///@{
-        /** @brief Construct CSVReader from filename.
-         * 
-         * Native builds use CODE PATH 1 of 2: MmapParser with mio for maximum performance.
-         * Emscripten builds fall back to the stream-based implementation because mmap is unavailable.
-         *
-         * During construction, parser installation performs an initial synchronous metadata
-         * read so delimiter and header information are resolved before user reads begin.
-         *
-         * @note On native builds, bugs can exist in this path independently of the stream path.
-         * @note When writing tests that validate I/O behavior, test both filename and stream constructors.
-         * @see StreamParser for the stream-based alternative.
-         */
-        /** Open a reader, returning null on initialization failure.
-         *  A borrowed stream must outlive the reader and any pending worker.
-         *  In a no-exceptions build it must have a non-throwing exception mask.
+        /** Open a file and resolve the format and header before returning.
+         *  Returns null and sets error if initialization fails.
          */
         static std::unique_ptr<CSVReader> try_open(
             csv::string_view filename, CSVError& error,
             const CSVFormat& format = CSVFormat::guess_csv());
 
+        /** Borrow a stream and return null if initialization fails.
+         *  The stream must outlive the reader and any pending worker.
+         *  In a no-exceptions build it must have a non-throwing exception mask.
+         */
         template<typename TStream,
             csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
         static std::unique_ptr<CSVReader> try_open(
@@ -228,22 +221,19 @@ namespace csv {
 #endif
 
 #if CSV_EXCEPTIONS_ENABLED
+        /** Open a file and resolve the format and header before returning.
+         *  Native builds read a preview and memory-map the rest of the file
+         *  one window at a time. Emscripten reads the file through a stream.
+         */
         CSVReader(csv::string_view filename, const CSVFormat& format = CSVFormat::guess_csv()) {
             open_file(filename, format);
             internals::throw_error(error_);
         }
 
-        /** @brief Construct CSVReader from std::istream
-         * 
-         * Uses StreamParser. On native builds this is CODE PATH 2 of 2 and remains independent
-         * from the filename-based mmap path. On Emscripten, the filename constructor also funnels
-         * through this implementation.
-         *
-         *  @tparam TStream An input stream deriving from `std::istream`
-         *  @note Delimiter/header guessing is still available by default via CSVFormat::guess_csv().
-         *        For deterministic parsing of known dialects, pass an explicit CSVFormat.
-         *  @note On native builds, tests that validate I/O behavior should cover both constructors
-         *  @see MmapParser for the memory-mapped alternative
+        /** Borrow an input stream, which may be non-seekable.
+         *  Keep the stream alive until the reader and its workers finish.
+         *  By default the reader guesses the delimiter and header from the
+         *  preview. Pass a CSVFormat if you already know the dialect.
          */
         template<typename TStream,
             csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
@@ -767,8 +757,8 @@ namespace csv {
         /** Pointer to a object containing column information */
         internals::ColNamesPtr col_names = std::make_shared<internals::ColNames>();
 
-        /** Helper class which actually does the parsing */
-        std::unique_ptr<internals::parser::CSVParserDriverBase> parser = nullptr;
+        /** Owns the input source and parser across read requests. */
+        std::unique_ptr<internals::parser::ReadDriver> parser = nullptr;
 
         /** Queue of parsed CSV rows */
         std::unique_ptr<internals::ReaderQueue<CSVRow>> records;
@@ -1226,19 +1216,11 @@ namespace csv {
          *  Parser bootstrap and metadata/header handling shared across mmap and stream paths.
          */
         ///@{
-        /** Shared parser installation after source-specific bootstrap has completed
-         *  in concrete parser implementations.
-         */
-        void init_parser(std::unique_ptr<internals::parser::CSVParserDriverBase> parser);
+        void init_parser(std::unique_ptr<internals::Source> source, const CSVFormat& format);
 
-        template<typename TStream,
-            csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
+        template<typename TStream>
         void init_from_stream(TStream& source, const CSVFormat& format) {
-            this->init_parser(
-                std::unique_ptr<internals::parser::CSVParserDriverBase>(
-                    new internals::parser::StreamParser<TStream>(source, format, this->col_names)
-                )
-            );
+            init_parser(std::unique_ptr<internals::Source>(new internals::StreamSource<TStream>(source)), format);
         }
 
         /** Read until the header row is consumed (or EOF) to get metadata */

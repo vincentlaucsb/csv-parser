@@ -1,6 +1,7 @@
 #include "fixtures.hpp"
-#include "internal/parser/mmap.hpp"
-#include "internal/parser/stream.hpp"
+#include "internal/parser/driver.hpp"
+#include "internal/source/mmap.hpp"
+#include "internal/source/stream.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -886,33 +887,34 @@ namespace {
         CHECK(seen.offset == offset);
     }
 
-    void check_bound_retry(CSVParserDriverBase& driver, BoundRowSink& sink, BoundRowObservation& seen,
+    void check_bound_retry(ReadDriver& driver, BoundRowSink& sink, BoundRowObservation& seen,
         const char* expected, size_t offset) {
 #if CSV_EXCEPTIONS_ENABLED
         seen.interrupt = true;
-        REQUIRE_THROWS_AS(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink), InterruptedRow);
+        REQUIRE_THROWS_AS(driver.next_bound(internals::CSV_CHUNK_SIZE_FLOOR, sink), InterruptedRow);
         check_bound_observation(seen, expected, offset);
         seen.interrupt = false;
 #endif
         seen.field.clear();
         seen.offset = 0;
-        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_FLOOR, sink));
         check_bound_observation(seen, expected, offset);
     }
 
-    void check_bound_driver_resume(CSVParserDriverBase& driver, const std::string& input) {
+    void check_bound_driver_resume(ReadDriver& driver, const std::string& input) {
         BoundRowObservation seen;
         const std::vector<size_t> columns{1};
         auto sink = make_observing_sink(columns, seen);
 
-        // The small input fits in a single exhausted window. Check that a
-        // sink failure preserves the BOM skip and the resumed row's boundary.
+        // Preview consumes the BOM before the first sink call. On retry the
+        // driver must preserve both that offset and the next row's boundary.
+        REQUIRE(driver.utf8_bom());
         check_bound_retry(driver, sink, seen, "first", 3);
         check_bound_retry(driver, sink, seen, "sec\nond\"", input.find("22,"));
         // Consume the unterminated last row directly through the retained scanner.
-        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        REQUIRE(driver.next_bound(internals::CSV_CHUNK_SIZE_FLOOR, sink));
         check_bound_observation(seen, "last", input.find("33,"));
-        CHECK_FALSE(driver.next_bound(internals::CSV_CHUNK_SIZE_DEFAULT, sink));
+        CHECK_FALSE(driver.next_bound(internals::CSV_CHUNK_SIZE_FLOOR, sink));
         CHECK_FALSE(driver.error());
     }
 }
@@ -929,7 +931,14 @@ TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed 
     "[bound_reads]") {
     CSVFormat format;
     format.no_header().threading(false);
-    const std::string input = "\xef\xbb\xbf" "11,first\r\n22,\"sec\nond\"\"\"\r\n33,last";
+    CSVError error;
+    REQUIRE(format.try_chunk_size(internals::CSV_CHUNK_SIZE_FLOOR, error));
+    const bool split_crlf = GENERATE(false, true);
+    std::string input = "\xef\xbb\xbf";
+    // Fill the first data window through CR. A throw on the second
+    // record must leave the leading LF for the retry to skip again.
+    if (split_crlf) input.append(internals::CSV_CHUNK_SIZE_FLOOR - (sizeof("11,first\r") - 1), 'x');
+    input += "11,first\r\n22,\"sec\nond\"\"\"\r\n33,last";
 
 #if !defined(__EMSCRIPTEN__)
     SECTION("Memory-mapped file") {
@@ -938,13 +947,13 @@ TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed 
             std::ofstream out(file.filename, std::ios::binary);
             REQUIRE(out << input);
         }
-        MmapParser driver(file.filename, format);
+        ReadDriver driver(std::unique_ptr<internals::Source>(new internals::MmapSource(file.filename)), format);
         check_bound_driver_resume(driver, input);
     }
 #endif
     SECTION("Non-seekable stream") {
         NonSeekableStream stream(input);
-        StreamParser<NonSeekableStream> driver(stream, format);
+        ReadDriver driver(std::unique_ptr<internals::Source>(new internals::StreamSource<NonSeekableStream>(stream)), format);
         check_bound_driver_resume(driver, input);
     }
 }

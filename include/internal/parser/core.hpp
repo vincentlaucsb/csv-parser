@@ -133,7 +133,7 @@ namespace csv {
             /** Source bytes fully consumed by this window, including skipped_prefix_length. */
             size_t complete_prefix_length = 0;
 
-            /** Leading source bytes consumed without being parsed (a UTF-8 BOM). */
+            /** Leading LF consumed when the previous window ended with CR. */
             size_t skipped_prefix_length = 0;
 
             /** Whether this window produced at least one complete row. */
@@ -261,21 +261,6 @@ namespace csv {
         class CSVScanner {
         public:
             using RowSink = typename OutputPolicy::Sink;
-
-            CSVScanner() = default;
-
-            CSVScanner(
-                const CSVFormat& source_format,
-                const ColNamesPtr& col_names
-            ) : col_names_(col_names) {
-                // Only initialize the fields that are stable before format resolution.
-                // parse_flags_ and simd_sentinels_ are always set by resolve_format_from_head,
-                // so there is no point computing them here with a placeholder delimiter.
-                ws_flags_ = internals::make_ws_flags(
-                    source_format.trim_chars.data(), source_format.trim_chars.size()
-                );
-                has_ws_trimming_ = !source_format.trim_chars.empty();
-            }
 
             CSVScanner(
                 const ParseFlagMap& parse_flags,
@@ -435,12 +420,7 @@ namespace csv {
                 return result;
             }
 
-        protected:
-            void set_parse_flags(const ParseFlagMap& parse_flags) {
-                this->parse_flags_ = parse_flags;
-                this->simd_sentinels_ = simd::SentinelVecs(parse_flags.delimiter, parse_flags.quote);
-            }
-
+        private:
             /** @name Current Parser State */
             ///@{
             ColNamesPtr col_names_ = nullptr;
@@ -453,11 +433,6 @@ namespace csv {
             ParseFlagMap parse_flags_;
             ///@}
 
-            const WhitespaceMap& whitespace_flags() const noexcept {
-                return this->ws_flags_;
-            }
-
-        private:
             /** Trim membership uses the platform's signed or unsigned char offset. */
             WhitespaceMap ws_flags_;
 

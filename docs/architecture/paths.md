@@ -3,14 +3,21 @@
 The proposed v5.12.0 release adds indexed access through `csv::Document`.
 Ordinary, bound and borrowed callback reads share the scanner. Parallel
 callbacks use compact batches below a 2 GiB input budget and packed rows
-for larger budgets. These diagrams start after format and header resolution.
+for larger budgets. The driver checks the preview once before reading the header.
 
 ## Public dispatch
 
 ```mermaid
 flowchart LR
-  F[File or stream] --> D[Driver and header preview]
-  D --> R[CSVReader]
+  F[Native file] --> M[MmapSource]
+  S1[Stream, borrowed text or Emscripten file] --> S2[StreamSource]
+  M --> D[ReadDriver checks BOM and resolves format]
+  S2 --> D
+  D --> P[WindowParser reads requested header]
+  P --> R[CSVReader]
+  click M "../../include/internal/source/mmap.hpp"
+  click S2 "../../include/internal/source/stream.hpp"
+  click P "../../include/internal/parser/window_parser.hpp"
   R --> O[Ordinary rows]
   R --> N[Bound reads]
   R --> V[CSVReader::for_each_row]
@@ -34,7 +41,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  I[Source window] --> B[BOM and carried boundary state]
+  I[Source window] --> B[WindowParser handles split CRLF]
   B --> C[CSVScanner DFA]
   C -->|eligible after first record| Lanes[Load two SIMD vectors]
   Lanes --> X[simd::BlockParser]
@@ -212,7 +219,7 @@ flowchart LR
   K -->|prefetch one more window| D
   click H "../../include/internal/parser/driver.cpp"
   click D "../../include/internal/parser/scheduler.hpp"
-  click E "../../include/internal/parser/orchestrator.hpp"
+  click E "../../include/internal/parser/window_parser.hpp"
   click S "../../include/internal/speculative/scanner.hpp"
   click W "../../include/internal/speculative/parallel_parser.hpp"
   click V "../../include/internal/speculative/validator.hpp"
@@ -228,7 +235,7 @@ reader allocates one coordinator and starts its thread on first demand.
 Readers ask the queue whether to wait. After publication ends they join
 the task and drain remaining rows before reporting a worker failure.
 
-The orchestrator resolves the worker count once. Disabled threading and
+The window parser resolves the worker count once. Disabled threading and
 known sources below the size threshold use one worker. For streams of
 unknown length, the bytes seen so far must reach the threshold before a
 window can split. One-worker reads and windows that fit in one slice
@@ -396,8 +403,8 @@ flowchart LR
 
 A final input window can still contain unread rows. On a successful stop
 the driver keeps its suffix even when the source is exhausted. The
-orchestrator handles BOM and split CRLF. Continuation needs neither a
-seek nor a saved scanner. Each invocation creates a fresh visitor.
+window parser handles split CRLF. Continuation needs neither a seek
+nor a saved scanner. Each invocation creates a fresh visitor.
 
 ## Parallel callback execution
 
@@ -511,6 +518,11 @@ flowchart LR
 ```
 
 ## Optimization coverage
+
+File and stream sources supply windows to the same `ReadDriver`.
+Source dispatch happens on preview and refill. The driver skips a
+leading UTF-8 BOM before scoring delimiters, even if no header is read.
+With an explicit dialect, parsing starts at the same adjusted offset.
 
 | Workflow after headers | Output | Block scan on eligible SIMD input | Scheduling |
 |---|---|---|---|
