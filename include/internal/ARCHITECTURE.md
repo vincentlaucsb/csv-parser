@@ -699,7 +699,9 @@ For full testing strategy, checklist, and conventions, see:
 - `json_converter.hpp` shares object and array traversal. Only objects
   append escaped keys. Full rows visit the visible prefix directly.
   Projections resolve names in request order and preserve duplicates.
-  DataFrame rows check physical bounds before visiting the fields.
+  A DataFrame row reads each requested cell once and holds the snapshot
+  until formatting finishes. A missing cell fails the whole export.
+  A plain CSVRow skips missing fields in a projection.
 - Writer checked operations observe stream status and preserve borrowed exception masks.
   File close is explicit when failure must be observed; destructors do best-effort cleanup.
   In both exception modes, `DelimWriter::append_checked_row` validates
