@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-#include "internal/parser/mmap.hpp"
+#include "internal/parser/driver.hpp"
 
 namespace {
     bool arg_is(int argc, char** argv, const char* value) {
@@ -38,9 +38,9 @@ int main(int argc, char** argv) {
     const bool simd_check = arg_is(argc, argv, "simd-check");
 
     if (align_check) {
-        void* ptr = ::operator new(sizeof(csv::internals::parser::MmapParser));
+        void* ptr = ::operator new(sizeof(csv::internals::parser::ReadDriver));
         std::cerr << "alignof(simd::SentinelVecs)=" << alignof(csv::internals::simd::SentinelVecs)
-                  << " alignof(MmapParser)=" << alignof(csv::internals::parser::MmapParser)
+                  << " alignof(ReadDriver)=" << alignof(csv::internals::parser::ReadDriver)
                   << " ptr_mod_32=" << (reinterpret_cast<std::uintptr_t>(ptr) % 32) << '\n';
         ::operator delete(ptr);
         return 0;

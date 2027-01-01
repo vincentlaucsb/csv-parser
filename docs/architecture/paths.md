@@ -3,14 +3,21 @@
 The proposed v5.12.0 release adds indexed access through `csv::Document`.
 Ordinary, bound and borrowed callback reads share the scanner. Parallel
 callbacks use compact batches below a 2 GiB input budget and packed rows
-for larger budgets. These diagrams start after format and header resolution.
+for larger budgets. The driver checks the preview once before reading the header.
 
 ## Public dispatch
 
 ```mermaid
 flowchart LR
-  F[File or stream] --> D[Driver checks BOM and resolves format]
-  D --> R[CSVReader]
+  F[Native file] --> M[MmapSource]
+  S1[Stream, borrowed text or Emscripten file] --> S2[StreamSource]
+  M --> D[ReadDriver checks BOM and resolves format]
+  S2 --> D
+  D --> P[WindowParser reads requested header]
+  P --> R[CSVReader]
+  click M "../../include/internal/source/mmap.cpp"
+  click S2 "../../include/internal/source/stream.hpp"
+  click P "../../include/internal/parser/window_parser.hpp"
   R --> O[Ordinary rows]
   R --> N[Bound reads]
   R --> V[CSVReader::for_each_row]
@@ -396,8 +403,8 @@ flowchart LR
 
 A final input window can still contain unread rows. On a successful stop
 the driver keeps its suffix even when the source is exhausted. The
-window parser handles split CRLF. Continuation needs neither a
-seek nor a saved scanner. Each invocation creates a fresh visitor.
+window parser handles split CRLF. Continuation needs neither a seek
+nor a saved scanner. Each invocation creates a fresh visitor.
 
 ## Parallel callback execution
 
@@ -512,7 +519,8 @@ flowchart LR
 
 ## Optimization coverage
 
-All reader paths share the driver’s preview check. The driver skips a
+File and stream sources supply windows to the same `ReadDriver`.
+Source dispatch happens on preview and refill. The driver skips a
 leading UTF-8 BOM before scoring delimiters, even if no header is read.
 With an explicit dialect, parsing starts at the same adjusted offset.
 

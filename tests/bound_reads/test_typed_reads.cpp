@@ -1,6 +1,7 @@
 #include "fixtures.hpp"
-#include "internal/parser/mmap.hpp"
-#include "internal/parser/stream.hpp"
+#include "internal/parser/driver.hpp"
+#include "internal/source/mmap.hpp"
+#include "internal/source/stream.hpp"
 
 #include <deque>
 #include <limits>
@@ -1313,7 +1314,7 @@ TEST_CASE("Vector capacity uses complete data records from the winning delimiter
     } else if (mode == "trimmed") {
         REQUIRE(format.try_trim({' '}, error));
     }
-    auto check = [&](CSVParserDriverBase& driver, size_t bytes, size_t mean) {
+    auto check = [&](ReadDriver& driver, size_t bytes, size_t mean) {
         REQUIRE_FALSE(driver.error());
         REQUIRE(driver.get_resolved_format().format.get_header() == 2);
         RowCollection rows;
@@ -1334,14 +1335,14 @@ TEST_CASE("Vector capacity uses complete data records from the winning delimiter
     SECTION("Memory-mapped file") {
         const auto size = std::ifstream(filename, std::ios::binary | std::ios::ate).tellg();
         REQUIRE(size > 0);
-        MmapParser driver(filename, format);
+        ReadDriver driver(std::unique_ptr<internals::Source>(new internals::MmapSource(filename)), format);
         const size_t mean = mode == "guessed" ? 1040 : 1024;
         check(driver, fits_preview ? 0 : static_cast<size_t>(size) - header.size(), mean);
     }
 #endif
     SECTION("File stream") {
         std::ifstream input(filename, std::ios::binary);
-        StreamParser<std::ifstream> driver(input, format);
+        ReadDriver driver(std::unique_ptr<internals::Source>(new internals::StreamSource<std::ifstream>(input)), format);
         check(driver, 0, 1024);
     }
 }

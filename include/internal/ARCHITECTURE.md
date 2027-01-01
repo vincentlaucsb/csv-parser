@@ -30,16 +30,15 @@ For AI-agent workflow and guardrails, see ../../AGENTS.md and ../../tests/AGENTS
 
 ## 1. System Shape
 
-The parser is a streaming producer-consumer pipeline:
+Both input sources feed the same streaming reader.
 
-1. A parser implementation reads source bytes in chunks.
-2. Parsed rows are emitted into a queue.
-3. Consumer-side APIs expose rows and fields lazily.
-
-Two independent parser paths exist and must be kept behaviorally aligned:
-
-- File constructor path: memory-mapped parser
-- iostream constructor path: stream parser
+1. A native file uses `MmapSource`. Borrowed streams, owned streams and
+   the Emscripten filename constructor use `StreamSource`.
+2. The read driver requests a preview, checks the encoding and resolves
+   the format. It keeps the unread bytes for the first parse.
+3. The window parser selects the scanner and scheduling strategy. For
+   ordinary reads, the scanner emits rows into the reader's queue.
+4. Consumer APIs expose rows and fields lazily.
 
 ## 2. Major Components
 
@@ -117,11 +116,12 @@ Two independent parser paths exist and must be kept behaviorally aligned:
     `ParserChunkResult` reports the ending state and complete prefix
     before EOF handling. Both source adapters use the format-based
     driver. The window parser resets scanner state for replay and split CRLF.
-  - Source adapters feed byte windows into it; it does not own file, mmap, or stream source mechanics.
+  - Receives a view and an owner so it can scan either kind of input.
 
-- CSVParserDriverBase
-  - Resolves the format, tracks the unread window and retries incomplete
-    records. The driver owns a `WindowParser` through its interface.
+- ReadDriver
+  - Owns the input source and a `WindowParser`. Checks the preview,
+    resolves the format, tracks the unread window and retries incomplete
+    records. The source handles only input and buffer lifetimes.
   - Keeps the resolved delimiter, trim flags and SIMD sentinels for
     sampling and direct typed reads. Only the scanners own row writers.
 
@@ -158,13 +158,13 @@ Two independent parser paths exist and must be kept behaviorally aligned:
   - Handles a CRLF split across windows, including retries when a bound
     destination throws. Each scanner writes directly to its selected sink.
 
-- MmapParser
-  - Reads chunks from memory maps and handles chunk-transition remainder.
-  - Declared in parser/mmap.hpp; implemented in parser/mmap.cpp.
-
-- StreamParser
-  - Reads chunks from stream sources.
-  - Template definition lives in parser/stream.hpp.
+- [Input sources](source/)
+  - `MmapSource` remaps a file from the first unread byte.
+  - `StreamSource<TStream>` carries an unfinished record forward. It
+    reuses the buffer only while the source has exclusive ownership.
+  - `StringViewStream` adapts borrowed text to the same stream path.
+  - [window.hpp](source/window.hpp) describes a view into the input,
+    its absolute position and the owner that keeps its bytes alive.
 
 ### Internal storage and transport
 
@@ -189,12 +189,14 @@ Two independent parser paths exist and must be kept behaviorally aligned:
 
 ### Relationship diagrams
 
-The driver passes windows to a parser that owns its scanners.
+Both constructors select a source once. The driver requests bytes from
+that source and passes windows to the parser.
 
 ```text
 CSVReader
-  └─ MmapParser or StreamParser (CSVParserDriverBase)
-       ├─ preview, resolved format and unread bytes
+  ├─ CSVReadScheduler
+  └─ ReadDriver
+       ├─ Source (MmapSource or StreamSource)
        └─ WindowParser
             ├─ serial row scanner
             ├─ bound scanner on demand
@@ -226,7 +228,7 @@ Source bytes -> parser chunk read -> parse loop -> packed record -> CSVRow enque
 Operationally:
 
 1. CSVReader starts a read cycle with current chunk size.
-2. Parser next(bytes) ingests one chunk and emits complete rows.
+2. `ReadDriver::next(bytes)` requests input and passes a window to `WindowParser`.
 3. Queue buffers rows for consumer-side retrieval.
 4. CSVRow locates the decoded field by index. CSVField performs lazy scalar
    classification unless the scanner already classified it.
@@ -371,13 +373,11 @@ back to an ordinary row or a different mapping.
 
 ## 4. Key Invariants
 
-### Internal folders map to internal namespaces
+### Internal names
 
-When a subsystem earns a folder under `include/internal/`, its namespace should
-follow the folder path. For example, parser source adapters live in
-`include/internal/parser/` and `csv::internals::parser`, while speculative
-helpers live in `include/internal/speculative/` and
-`csv::internals::speculative`.
+The [source adapters](source/) use `csv::internals` directly. The driver
+and window parser live in `csv::internals::parser`. Speculative helpers
+use `csv::internals::speculative` to distinguish them from ordinary reads.
 
 ### Chunk boundary integrity
 
@@ -404,7 +404,7 @@ an exact-fit final record from a record exceeding the budget.
 
 ### Path parity
 
-Mmap and stream parsers must preserve the same externally observable behavior.
+Mapped files and streams must produce the same rows, offsets and errors.
 
 ### Reader worker state during background parsing
 
@@ -412,7 +412,7 @@ A single-threaded application can still have two threads touching parser state.
 The consumer may wake after rows have been queued and call metadata accessors
 while `CSVReadScheduler`'s worker finishes the current source window. Queue
 synchronization protects row transport; it does not by itself protect state in
-the source adapter or window parser.
+the source, driver or window parser.
 
 `CSVReader` intentionally has no public EOF accessor. Source exhaustion can be
 observed while parsed rows remain queued, so it is not the same as reader
@@ -420,8 +420,8 @@ exhaustion. `has_next_row()` and `try_has_next_row()` answer whether a logical
 row can be returned by driving `check_for_rows()` and taking a synchronized copy
 of the queue front; a returnable row remains queued. Policy-excluded physical
 records may be discarded while searching. The source-exhaustion flag in
-`CSVParserDriverBase` is therefore a plain, worker-owned `bool`. `MmapParser` and
-`StreamParser` read and write it on the active parser thread, while consumer-side
+`ReadDriver` is therefore a plain, worker-owned `bool`. The driver updates
+it as it consumes windows on the active parser thread. Consumer-side
 checks in `check_for_rows()` and `initial_read()` occur only after
 `CSVReadScheduler` has joined. Preserve that ownership and join ordering instead
 of exposing the flag to an unsynchronized observer.
@@ -638,10 +638,10 @@ This invariant is canonical here and summarized in the root `AGENTS.md` guidance
   - parser/core.hpp, speculative/chunks.hpp
 
 - Chunk transition changes:
-  - parser/mmap.cpp (MmapParser next), parser/stream.hpp (StreamParser next)
+  - source/mmap.cpp (MmapSource remapping), source/stream.hpp (StreamSource refill)
 
 - Speculative parallel parsing changes:
-  - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp, parser/window_parser.hpp, speculative/diagnostics.hpp, parser/mmap.cpp, parser/stream.hpp
+  - speculative/scanner.hpp, speculative/validator.hpp, speculative/parallel_parser.hpp, parser/window_parser.hpp, speculative/diagnostics.hpp, source/mmap.cpp, source/stream.hpp
 
 - Reader worker/iteration behavior, worker-owned EOF, and concurrent diagnostics
   publication:
@@ -682,8 +682,9 @@ For full testing strategy, checklist, and conventions, see:
   `CSVField::try_get()` and C++23 `as<T>()` use the same typed conversion dispatch,
   including string, view and long-double cases.
 - Reader factories create privately initialized readers and return no object on failure;
-  no public closed-reader state is introduced. Source adapters own read-operation error
-  state. Only the read worker writes it, and the consumer copies it after joining.
+  no public closed-reader state is introduced. The driver stores read errors.
+  For background reads, only the worker writes them. The consumer copies
+  them after joining.
   Consumer-side row-policy errors are recorded separately as terminal reader errors.
 - Callbacks, schedulers and task pools retain user exception propagation,
   `std::exception_ptr` ownership, cleanup and rethrows. Exception-disabled

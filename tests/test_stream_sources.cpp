@@ -9,7 +9,7 @@
 #if CSV_EXCEPTIONS_ENABLED
 //
 // Tests for third-party stream compatibility
-// Issue #259: StreamParser compilation error with some stream sources
+// Issue #259: Reader compilation error with some stream sources
 //
 
 #include <catch2/catch_all.hpp>
@@ -747,10 +747,19 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
     const std::string note = "abcdefghijklmnopqrstuvwxyz0123456789";
     const size_t row_bytes = 7 + note.size() + 2;
     const std::string header = "id,note\n";
+    // Streams refill after the header. Files first consume the preview.
+    // Keep both split rows the same width so the offset checks still apply.
+    const size_t stream_split = budget / row_bytes;
+    const size_t file_split = stream_split + (internals::CSV_HEAD_PREVIEW_SIZE - header.size()) / row_bytes;
+    const std::string multiline = "\"first\n\"\"quoted\"\" line, second line\"";
+    REQUIRE(multiline.size() == note.size());
+    REQUIRE(budget % row_bytes > sizeof("1000000,\"") - 1);
+    REQUIRE(budget % row_bytes < row_bytes - 1);
     std::string content = header;
     content.reserve(header.size() + row_count * row_bytes);
     for (size_t i = 0; i + 1 < row_count; ++i) {
-        content += std::to_string(first_id + i) + ',' + note + '\n';
+        const auto& field = i == stream_split || i == file_split ? multiline : note;
+        content += std::to_string(first_id + i) + ',' + field + '\n';
     }
 
     content += std::to_string(first_id + row_count - 1) + ",\"last\n\"\"record\"\"\"";
@@ -761,6 +770,8 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
         CHECK(initial.get_format().get_chunk_size() == budget);
         SourceBudgetReader reader(std::move(initial));
         const size_t rows_per_window = budget / row_bytes;
+        const size_t split = stream ? stream_split : file_split;
+        bool saw_split = false;
         size_t consumed = 0;
         size_t independent_reads = 0;
         bool saw_full_window = false;
@@ -782,6 +793,10 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
             REQUIRE(reader.try_read_chunk(rows, buffered, error));
             REQUIRE(rows.size() == buffered);
             if (consumed == 0) retained = rows.front();
+            if (consumed == split) {
+                CHECK(rows.front().try_field(1, error).get_sv() == "first\n\"quoted\" line, second line");
+                saw_split = true;
+            }
             for (const auto& row : rows) {
                 size_t id = 0;
                 if (!row.try_field(0, error).try_get(id) || id != first_id + consumed ||
@@ -807,6 +822,7 @@ TEST_CASE("Reader source windows stay within one chunk budget", "[source_budget]
         CHECK(consumed == row_count);
         CHECK(rows.back().try_field(1, error).get_sv() == "last\n\"record\"");
         CHECK(saw_full_window);
+        CHECK(saw_split);
         CHECK(retained.byte_offset() == header.size());
         CHECK(retained.try_field(0, error).get_sv() == "1000000");
         CHECK(retained.try_field(1, error).get_sv() == note);

@@ -130,15 +130,16 @@ the binding, data types, workers and fallback cases alongside results.
 Keep scanner-only, full-record and projected reads distinct. A regression
 check that skips a path cannot establish that path's performance at scale.
 
-## Critical: Two Independent Code Paths
+## Test both input sources
 
-The `CSVReader` class has **two completely different implementations**:
+Both `CSVReader` constructors use the same `ReadDriver` and `WindowParser`.
+File mappings and stream buffers handle incomplete records differently.
 
 ```cpp
-// PATH 1: Memory-mapped I/O (MmapParser)
+// MmapSource remaps from the first unread byte.
 CSVReader reader("filename.csv");
 
-// PATH 2: Stream-based (StreamParser)
+// StreamSource carries unread bytes into the next buffer.
 std::ifstream infile("filename.csv", std::ios::binary);
 CSVReader reader(infile, format);
 ```
@@ -241,7 +242,16 @@ Keep `include/external/classify_scalar.hpp` identical to its pinned upstream sou
    Keep explicit initializers in base and member declaration order, which
    is the order C++ uses. This keeps GCC/Clang `-Wreorder` clean and makes
    initialization dependencies clear.
-10. **Internal folder namespaces should match folder structure.** When adding or moving files under `include/internal/`, place their contents in the matching nested namespace when practical. For example, `include/internal/speculative/` maps to `csv::internals::speculative`, and `include/internal/parser/` maps to `csv::internals::parser`. Do not churn existing files solely for this rule unless the namespace move is part of an intentional architecture cleanup.
+10. **Name classes after their responsibilities.** Reconsider names with
+    more than three nouns, repeated namespace prefixes or details like
+    `Base`, `Impl` and the `I` prefix. Check whether the class has too
+    many jobs before abbreviating its name. Prefer composition when
+    inheritance serves mainly to reuse implementation.
+
+    Use `csv::internals` directly for unambiguous names such as
+    `MmapSource` in `include/internal/source/`. Keep nested namespaces
+    where they distinguish roles, as in `csv::internals::speculative`.
+    Limit namespace changes to the code under review.
 11. **Do not accidentally pass large objects by value.** Use `const&` for observation, `&` for mutation, and `&&` / by-value-with-an-explicit-`std::move` for ownership transfer. If passing a large object by value is intentional, make the consuming semantics obvious at the call site or add a brief comment.
 12. **Choose iterator ownership to match the exposed value.** `CSVReader`, `DataFrameRow`, and `DataFrameColumn` retain cached proxies. `CSVRow` field iterators deliberately return short-lived `CSVField` values with independent lazy conversion caches; never introduce chunk-owned field-wrapper caches to preserve references. They capture the row span and retain its chunk, without retaining a pointer to a reusable `CSVRow`. Their legacy category is input, while C++20 iterator concepts support random access and standard reverse adaptors. Keep the small value-returning reverse iterator for C++11-17 compatibility. `CSVField` queries and ordinary conversions are logically const: only derived type/value caches are mutable; reads preserve text and interpretation. Explicit custom decimal interpretation stays non-const. See `docs/source/row_iterators.md` for lifetime and migration details.
 13. **Remove unused functions.** Delete internal functions once you verify

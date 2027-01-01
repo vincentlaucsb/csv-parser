@@ -15,8 +15,7 @@ namespace csv {
         }
         init_from_stream(*owned_stream, format);
 #else
-        init_parser(std::unique_ptr<internals::parser::CSVParserDriverBase>(
-            new internals::parser::MmapParser(filename, format, col_names)));
+        init_parser(std::unique_ptr<internals::Source>(new internals::MmapSource(filename)), format);
 #endif
     }
 
@@ -69,14 +68,13 @@ namespace csv {
 #ifdef _MSC_VER
 #pragma region Format and header helpers
 #endif
-    void CSVReader::init_parser(
-        std::unique_ptr<internals::parser::CSVParserDriverBase> parser_impl
-    ) {
-        if (parser_impl->error()) {
-            error_ = parser_impl->error();
+    void CSVReader::init_parser(std::unique_ptr<internals::Source> source, const CSVFormat& format) {
+        parser.reset(new internals::parser::ReadDriver(std::move(source), format, col_names));
+        if (parser->error()) {
+            error_ = parser->error();
             return;
         }
-        const auto& resolved = parser_impl->get_resolved_format();
+        const auto& resolved = parser->get_resolved_format();
         this->_format = resolved.format;
         this->_chunk_size = this->_format.get_chunk_size();
         this->n_cols = resolved.n_cols;
@@ -85,7 +83,6 @@ namespace csv {
             this->set_col_names(this->_format.col_names);
         }
 
-        this->parser = std::move(parser_impl);
         records.reset(new internals::ReaderQueue<CSVRow>(resolved.background));
         read_scheduler_ = internals::CSVReadScheduler(resolved.background);
         this->parser->set_output(*records);

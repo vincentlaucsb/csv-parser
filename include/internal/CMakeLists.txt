@@ -20,11 +20,13 @@ set(_reader_sources
 		parser/driver.hpp
 		parser/driver.cpp
 		parser/guessing.cpp
-		parser/mmap.hpp
-		parser/mmap.cpp
 		parser/window_parser.hpp
 		parser/scheduler.hpp
-		parser/stream.hpp
+		source/window.hpp
+		source/mmap.hpp
+		source/mmap.cpp
+		source/stream.hpp
+		source/string_view_stream.hpp
 		speculative/chunks.hpp
 		speculative/chunk_parser.hpp
 		speculative/diagnostics.hpp
@@ -42,7 +44,6 @@ set(_reader_sources
 		raw_csv_data.hpp
 		row_deque.hpp
 		single_thread_deque.hpp
-		string_view_stream.hpp
 		thread_safe_deque.hpp
 	)
 

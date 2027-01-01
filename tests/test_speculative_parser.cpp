@@ -1,8 +1,9 @@
 #include <catch2/catch_all.hpp>
 #include "internal/csv_row.hpp"
 #include "internal/parser/callback_batch.hpp"
-#include "internal/parser/mmap.hpp"
-#include "internal/parser/stream.hpp"
+#include "internal/parser/driver.hpp"
+#include "internal/source/mmap.hpp"
+#include "internal/source/stream.hpp"
 #include "internal/speculative/parallel_parser.hpp"
 #include "internal/speculative/scanner.hpp"
 #include "internal/speculative/validator.hpp"
@@ -797,7 +798,7 @@ TEST_CASE("ParallelCSVParser repairs chunks split between CR and LF", "[raw_csv_
 }
 
 #if !defined(__EMSCRIPTEN__)
-TEST_CASE("MmapParser speculative path preserves row order and split quoted rows", "[raw_csv_parse][speculative][mmap]") {
+TEST_CASE("Speculative file parsing preserves row order and split quoted rows", "[raw_csv_parse][speculative][mmap]") {
     FileGuard cleanup("./tests/data/tmp_speculative_mmap.csv");
 
     const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
@@ -828,7 +829,7 @@ TEST_CASE("MmapParser speculative path preserves row order and split quoted rows
         .speculative_parallel_threads(2);
 
     RowCollection output;
-    MmapParser parser(cleanup.filename, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::MmapSource(cleanup.filename)), format);
     parser.set_output(output);
 
     while (!parser.eof()) {
@@ -849,7 +850,7 @@ TEST_CASE("MmapParser speculative path preserves row order and split quoted rows
 }
 #endif
 
-TEST_CASE("StreamParser speculative path preserves row order and split worker chunks", "[raw_csv_parse][speculative][stream]") {
+TEST_CASE("Speculative stream parsing preserves row order and split worker chunks", "[raw_csv_parse][speculative][stream]") {
     const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
     std::string content;
     size_t generated_rows = 0;
@@ -873,7 +874,7 @@ TEST_CASE("StreamParser speculative path preserves row order and split worker ch
         .speculative_parallel_threads(2);
 
     RowCollection output;
-    StreamParser<std::stringstream> parser(input, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::StreamSource<std::stringstream>(input)), format);
     parser.set_output(output);
 
     while (!parser.eof()) {
@@ -895,7 +896,7 @@ TEST_CASE("StreamParser speculative path preserves row order and split worker ch
     REQUIRE(rows[generated_rows + 1][2] == "ok");
 }
 
-TEST_CASE("StreamParser speculative path carries quoted rows across buffered windows", "[raw_csv_parse][speculative][stream]") {
+TEST_CASE("Speculative stream parsing carries quoted rows across buffered windows", "[raw_csv_parse][speculative][stream]") {
     const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
     const std::string padding(window_size - 64, 'q');
     std::string content = "first," + std::string(128, 'a') + ",row\n";
@@ -913,7 +914,7 @@ TEST_CASE("StreamParser speculative path carries quoted rows across buffered win
         .speculative_parallel_threads(2);
 
     RowCollection output;
-    StreamParser<std::stringstream> parser(input, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::StreamSource<std::stringstream>(input)), format);
     parser.set_output(output);
 
     while (!parser.eof()) {
@@ -931,7 +932,7 @@ TEST_CASE("StreamParser speculative path carries quoted rows across buffered win
     REQUIRE(rows[2][0] == "last");
 }
 
-TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[raw_csv_parse][speculative][stream]") {
+TEST_CASE("Speculative stream parsing flushes pending suffix once at EOF", "[raw_csv_parse][speculative][stream]") {
     const size_t window_size = internals::CSV_CHUNK_SIZE_FLOOR;
     const size_t request_size = GENERATE(size_t{32}, internals::CSV_CHUNK_SIZE_FLOOR);
     const std::string padding(window_size - std::string("final,\"\",done").size(), 'z');
@@ -949,7 +950,7 @@ TEST_CASE("StreamParser speculative path flushes pending suffix once at EOF", "[
         .speculative_parallel_threads(2);
 
     RowCollection output;
-    StreamParser<std::stringstream> parser(input, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::StreamSource<std::stringstream>(input)), format);
     parser.set_output(output);
 
     // The caller can keep requesting a small read even when the remaining
@@ -1124,7 +1125,7 @@ TEST_CASE("Speculative fragment repair retains a blank record at a window bounda
 #endif
 
 #if CSV_EXCEPTIONS_ENABLED
-TEST_CASE("StreamParser stays serial when runtime threading is disabled", "[raw_csv_parse][stream]") {
+TEST_CASE("Stream parsing stays serial when runtime threading is disabled", "[raw_csv_parse][stream]") {
     std::stringstream input(
         "a,b,c\n"
         "1,2,3\n"
@@ -1136,7 +1137,7 @@ TEST_CASE("StreamParser stays serial when runtime threading is disabled", "[raw_
         .threading(false);
 
     RowCollection output;
-    StreamParser<std::stringstream> parser(input, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::StreamSource<std::stringstream>(input)), format);
     parser.set_output(output);
     parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
 
@@ -1149,7 +1150,7 @@ TEST_CASE("StreamParser stays serial when runtime threading is disabled", "[raw_
     REQUIRE(rows[2][2] == "6");
 }
 
-TEST_CASE("Runtime threading switch keeps StreamParser synchronous", "[raw_csv_parse][stream]") {
+TEST_CASE("Runtime threading switch keeps stream parsing synchronous", "[raw_csv_parse][stream]") {
     std::stringstream input(
         "a,b,c\n"
         "1,2,3\n"
@@ -1163,7 +1164,7 @@ TEST_CASE("Runtime threading switch keeps StreamParser synchronous", "[raw_csv_p
         .speculative_parallel_threads(2);
 
     RowCollection output;
-    StreamParser<std::stringstream> parser(input, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::StreamSource<std::stringstream>(input)), format);
     parser.set_output(output);
     parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
 
@@ -1177,7 +1178,7 @@ TEST_CASE("Runtime threading switch keeps StreamParser synchronous", "[raw_csv_p
 }
 
 #if !CSV_ENABLE_THREADS
-TEST_CASE("StreamParser stays serial in no-thread builds", "[raw_csv_parse][stream]") {
+TEST_CASE("Stream parsing stays serial in no-thread builds", "[raw_csv_parse][stream]") {
     std::stringstream input(
         "a,b,c\n"
         "1,2,3\n"
@@ -1190,7 +1191,7 @@ TEST_CASE("StreamParser stays serial in no-thread builds", "[raw_csv_parse][stre
         .speculative_parallel_threads(2);
 
     RowCollection output;
-    StreamParser<std::stringstream> parser(input, format);
+    ReadDriver parser(std::unique_ptr<internals::Source>(new internals::StreamSource<std::stringstream>(input)), format);
     parser.set_output(output);
     parser.next(internals::CSV_CHUNK_SIZE_FLOOR);
 

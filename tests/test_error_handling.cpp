@@ -805,27 +805,21 @@ namespace {
 
     // Fail after the real source publishes its first window. Ordinary
     // stream failures happen during refill, before any rows are published.
-    class FailingWindow : public internals::parser::CSVParserDriverBase {
+    class FailingWindow : public internals::parser::ReadDriver {
     public:
-        explicit FailingWindow(std::unique_ptr<CSVParserDriverBase> source)
-            : source_(std::move(source)) {}
+        explicit FailingWindow(ReadDriver&& driver) : ReadDriver(std::move(driver)) {}
 
-        void next(size_t) override {
-            source_->next_rows();
+        void next(size_t bytes) override {
+            ReadDriver::next(bytes);
             eof_ = true;
             throw WindowFailure{};
         }
-
-    private:
-        using Window = internals::parser::CSVSourceWindow;
-        Window load_window(Window&, size_t) override { return {}; }
-        std::unique_ptr<CSVParserDriverBase> source_;
     };
 
     class FailingReader : public CSVReader {
     public:
         explicit FailingReader(CSVReader&& source) : CSVReader(std::move(source)) {
-            parser.reset(new FailingWindow(std::move(parser)));
+            parser.reset(new FailingWindow(std::move(*parser)));
         }
 
         size_t queued() const { return records->size(); }

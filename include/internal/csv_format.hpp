@@ -17,7 +17,7 @@ namespace csv {
         /** Read a delimiter after configuration has been validated and resolved to one candidate. */
         char resolved_delimiter(const CSVFormat& format) noexcept;
         namespace parser {
-            class CSVParserDriverBase;
+            class ReadDriver;
         }
     }
 
@@ -255,7 +255,7 @@ namespace csv {
         }
 
         friend CSVReader;
-        friend internals::parser::CSVParserDriverBase;
+        friend internals::parser::ReadDriver;
         friend char internals::resolved_delimiter(const CSVFormat& format) noexcept;
         
     private:

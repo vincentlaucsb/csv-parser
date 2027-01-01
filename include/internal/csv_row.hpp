@@ -45,9 +45,6 @@ namespace csv {
 
     namespace internals {
         template<typename, bool> class CSVRowOutput;
-        namespace parser {
-            class CSVParserDriverBase;
-        }
         namespace speculative {
             struct CSVRowFragment;
         }
@@ -507,7 +504,6 @@ namespace csv {
         template<class...> friend class CSVBinding;
         template<typename, bool> friend class internals::CSVRowOutput;
         friend struct internals::data_frame::RowViewAccessor;
-        friend internals::parser::CSVParserDriverBase;
         friend struct internals::speculative::CSVRowFragment;
 
         CSVRow() = default;

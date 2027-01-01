@@ -1,6 +1,7 @@
 #include "fixtures.hpp"
-#include "internal/parser/mmap.hpp"
-#include "internal/parser/stream.hpp"
+#include "internal/parser/driver.hpp"
+#include "internal/source/mmap.hpp"
+#include "internal/source/stream.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -886,7 +887,7 @@ namespace {
         CHECK(seen.offset == offset);
     }
 
-    void check_bound_retry(CSVParserDriverBase& driver, BoundRowSink& sink, BoundRowObservation& seen,
+    void check_bound_retry(ReadDriver& driver, BoundRowSink& sink, BoundRowObservation& seen,
         const char* expected, size_t offset) {
 #if CSV_EXCEPTIONS_ENABLED
         seen.interrupt = true;
@@ -900,7 +901,7 @@ namespace {
         check_bound_observation(seen, expected, offset);
     }
 
-    void check_bound_driver_resume(CSVParserDriverBase& driver, const std::string& input) {
+    void check_bound_driver_resume(ReadDriver& driver, const std::string& input) {
         BoundRowObservation seen;
         const std::vector<size_t> columns{1};
         auto sink = make_observing_sink(columns, seen);
@@ -946,13 +947,13 @@ TEST_CASE("Serial bound scanner retries interrupted rows and finishes a resumed 
             std::ofstream out(file.filename, std::ios::binary);
             REQUIRE(out << input);
         }
-        MmapParser driver(file.filename, format);
+        ReadDriver driver(std::unique_ptr<internals::Source>(new internals::MmapSource(file.filename)), format);
         check_bound_driver_resume(driver, input);
     }
 #endif
     SECTION("Non-seekable stream") {
         NonSeekableStream stream(input);
-        StreamParser<NonSeekableStream> driver(stream, format);
+        ReadDriver driver(std::unique_ptr<internals::Source>(new internals::StreamSource<NonSeekableStream>(stream)), format);
         check_bound_driver_resume(driver, input);
     }
 }

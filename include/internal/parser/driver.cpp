@@ -1,54 +1,24 @@
 #include "driver.hpp"
 #include "window_parser.hpp"
+#include "../source/mmap.hpp"
+#include "../source/stream.hpp"
 
 #include <cassert>
-#include <cerrno>
-#include <system_error>
 
 namespace csv {
     namespace internals {
         namespace parser {
+        std::string get_csv_head(csv::string_view filename, CSVError& error) {
 #if defined(__EMSCRIPTEN__)
-        // Opens the file and delegates to the template overload to avoid duplicating the read/resize logic.
-        std::string get_csv_head_stream(csv::string_view filename, CSVError& error) {
             error.clear();
             std::ifstream infile(std::string(filename), std::ios::binary);
             if (!infile.is_open()) {
                 fail(error, CSVErrorCode::OpenFailed, make_prefixed_message(ERROR_CANNOT_OPEN_FILE, filename));
                 return {};
             }
-            return get_csv_head_stream(infile, error);
-        }
-#endif
-
-#if !defined(__EMSCRIPTEN__)
-        std::pair<std::string, size_t> get_csv_head_mmap(
-            csv::string_view filename, CSVError& failure, size_t budget) {
-            failure.clear();
-            errno = 0;
-            std::ifstream input(std::string(filename), std::ios::binary | std::ios::ate);
-            const std::streamoff length = input ? static_cast<std::streamoff>(input.tellg()) : std::streamoff(-1);
-            if (length < 0 || static_cast<uintmax_t>(length) > (std::numeric_limits<size_t>::max)()) {
-                const std::error_code system_error = length >= 0
-                    ? std::make_error_code(std::errc::value_too_large)
-                    : (errno ? std::error_code(errno, std::generic_category())
-                             : std::make_error_code(std::errc::io_error));
-                fail(failure, CSVErrorCode::OpenFailed, make_prefixed_message(ERROR_CANNOT_OPEN_FILE, filename));
-                failure.system = system_error;
-                return {};
-            }
-            const size_t file_size = static_cast<size_t>(length);
-            if (file_size == 0 || budget == 0) return { {}, file_size };
-            input.seekg(0);
-            std::string head(std::min(file_size, std::min(budget, CSV_HEAD_PREVIEW_SIZE)), '\0');
-            head.resize(read_stream_bytes(input, &head[0], head.size(), failure));
-            return { std::move(head), file_size };
-        }
-#endif
-
-        std::string get_csv_head(csv::string_view filename, CSVError& error) {
-#if defined(__EMSCRIPTEN__)
-            return get_csv_head_stream(filename, error);
+            std::string head(CSV_HEAD_PREVIEW_SIZE, '\0');
+            head.resize(read_stream_bytes(infile, &head[0], head.size(), error));
+            return head;
 #else
             return get_csv_head_mmap(filename, error).first;
 #endif
@@ -81,14 +51,22 @@ namespace csv {
         namespace parser {
 
 #ifdef _MSC_VER
-#pragma region CSVParserDriverBase
+#pragma region ReadDriver
 #endif
 
-        bool CSVParserDriverBase::prepare_window(size_t bytes) {
+        ReadDriver::ReadDriver(std::unique_ptr<Source> source, const CSVFormat& format,
+            const ColNamesPtr& col_names) : source_(std::move(source)) {
+            window_ = source_->read_preview(format.get_chunk_size(), error_);
+            if (!error_) resolve_format_from_head(format, col_names);
+        }
+
+        bool ReadDriver::prepare_window(size_t bytes) {
             if (eof_ || error_) return false;
             if (refill_window_) {
                 resident_bytes_ = {};
-                window_ = load_window(window_, bytes);
+                const size_t threshold = uses_automatic_source_budget()
+                    ? resolved_.format.get_speculative_parallel_min_bytes() : 0;
+                source_->load_window(window_, bytes, threshold, error_);
                 resident_bytes_ = window_.bytes;
                 resident_offset_ = window_.offset;
                 refill_window_ = false;
@@ -96,7 +74,7 @@ namespace csv {
             return !error_;
         }
 
-        void CSVParserDriverBase::consume_window(size_t consumed, bool refill) {
+        void ReadDriver::consume_window(size_t consumed, bool refill) {
             resume_bound_ = false;
             window_.bytes.remove_prefix(consumed);
             window_.offset += consumed;
@@ -106,13 +84,13 @@ namespace csv {
             refill_window_ = refill || window_.bytes.empty();
         }
 
-        void CSVParserDriverBase::next(size_t bytes) {
+        void ReadDriver::next(size_t bytes) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
                 return window_parser_->parse_window(window, budget);
             }, false);
         }
 
-        void CSVParserDriverBase::next_header(size_t bytes, size_t limit) {
+        void ReadDriver::next_header(size_t bytes, size_t limit) {
             if (eof_ || error_) return;
             const bool retained = !refill_window_;
             const bool preview = window_.preview == CSVSourceWindow::Preview::Stream;
@@ -120,7 +98,6 @@ namespace csv {
             else if (!prepare_window(bytes)) return;
             const bool short_window = preview || retained || window_.staged_budget != 0;
             const auto result = window_parser_->parse_header(window_, limit);
-            if (error_) return;
             const bool need_more = limit != 0 && !result.completed_row();
 #ifdef CSV_TRACE_CAPTURE
             CSV_TRACE_CAPTURE(header, window_.offset, result.skipped_prefix_length, result.complete_prefix_length);
@@ -134,18 +111,18 @@ namespace csv {
             }
         }
 
-        CSVRow CSVParserDriverBase::pop_header_row() {
+        CSVRow ReadDriver::pop_header_row() {
             auto row = window_parser_->pop_header();
             // Blank preamble rows affect the header index but were never counted.
             if (guessed_sample_.rows && row.size()) --guessed_sample_.rows;
             return row;
         }
 
-        size_t CSVParserDriverBase::record_capacity_hint(size_t record_size, bool native) const {
+        size_t ReadDriver::record_capacity_hint(size_t record_size, bool native) const {
             // Reuse the unread file preview after header processing. Don't rescan
             // an entire small file or request additional bytes from a stream.
             if (window_.preview != CSVSourceWindow::Preview::File || window_.exhausted ||
-                window_.bytes.empty() || window_.offset >= source_size_) return 0;
+                window_.bytes.empty() || window_.offset >= source_->size()) return 0;
             auto sample = guessed_sample_;
             if (sample.bytes) {
                 if (sample.bytes <= window_.offset) return 0;
@@ -161,15 +138,15 @@ namespace csv {
             // larger partial reserve can make the last reallocation costlier.
             const size_t mean = sample.bytes / sample.rows;
             const bool fits = native && mean >= record_size / 2 + record_size % 2;
-            return (source_size_ - window_.offset) / (fits ? mean : (std::max)(record_size, mean));
+            return (source_->size() - window_.offset) / (fits ? mean : (std::max)(record_size, mean));
         }
 
-        bool CSVParserDriverBase::retry_incomplete_window(size_t budget, bool short_window, size_t consumed) {
+        bool ReadDriver::retry_incomplete_window(size_t budget, bool short_window, size_t consumed) {
             if (eof_ || error_) return false;
             // Retry from the record boundary after a preview, a retained
             // suffix, or a skipped linefeed reduced the available space.
             if (short_window || consumed != 0) return true;
-            if (probe_source_eof()) {
+            if (source_->probe_eof(error_)) {
                 window_.exhausted = true;
                 refill_window_ = false;
                 return true;
@@ -179,8 +156,8 @@ namespace csv {
         }
 
         template<class Parse>
-        bool CSVParserDriverBase::read_window(size_t bytes, const Parse& parse, bool retain_completed) {
-            const size_t budget = format.format.get_chunk_size();
+        bool ReadDriver::read_window(size_t bytes, const Parse& parse, bool retain_completed) {
+            const size_t budget = resolved_.format.get_chunk_size();
             // Increase a repeated short request to leave room for the unfinished record.
             if (refill_window_ && bytes < budget && window_.bytes.size() >= bytes) bytes = budget;
             while (!eof_ && !error_) {
@@ -188,7 +165,6 @@ namespace csv {
                 if (!prepare_window(bytes)) return false;
                 const bool short_window = retained || window_.staged_budget != 0;
                 const auto result = parse(window_, bytes);
-                if (error_) return false;
                 const bool produced = result.completed_row();
                 consume_window(result.complete_prefix_length, !produced || !retain_completed);
                 if (produced) return true;
@@ -198,13 +174,13 @@ namespace csv {
             return false;
         }
 
-        void CSVParserDriverBase::next_direct(const ParseDirectWindow& parse, bool retain_suffix) {
-            read_window(format.format.get_chunk_size(), [&](const CSVSourceWindow& window, size_t) {
+        void ReadDriver::next_direct(const ParseDirectWindow& parse, bool retain_suffix) {
+            read_window(resolved_.format.get_chunk_size(), [&](const CSVSourceWindow& window, size_t) {
                 return window_parser_->parse_direct(window, parse);
             }, retain_suffix);
         }
 
-        bool CSVParserDriverBase::next_bound(size_t bytes, BoundRowSink& sink) {
+        bool ReadDriver::next_bound(size_t bytes, BoundRowSink& sink) {
             const bool produced = read_window(bytes, [&](const CSVSourceWindow& window, size_t) {
                 const bool resume = resume_bound_;
                 // If the sink throws, retry from the driver's last completed record.
@@ -216,14 +192,14 @@ namespace csv {
         }
 
 #if CSV_ENABLE_THREADS
-        void CSVParserDriverBase::next_bound_window(size_t bytes, const ParseBoundWindow& parse) {
+        void ReadDriver::next_bound_window(size_t bytes, const ParseBoundWindow& parse) {
             read_window(bytes, [&](const CSVSourceWindow& window, size_t budget) {
                 return window_parser_->parse_bound_window(window, budget, parse);
             }, false);
         }
 #endif
 
-        csv::string_view CSVParserDriverBase::resident_text(size_t offset) const noexcept {
+        csv::string_view ReadDriver::resident_text(size_t offset) const noexcept {
             const size_t index = offset - resident_offset_;
             const bool in_window = offset >= resident_offset_ && index < resident_bytes_.size();
             assert(in_window);
@@ -231,7 +207,7 @@ namespace csv {
         }
 
 #if CSV_ENABLE_THREADS
-        void CSVParserDriverBase::resume_at_record(size_t offset) {
+        void ReadDriver::resume_at_record(size_t offset) {
             const auto text = resident_text(offset);
             if (text.empty()) {
                 fail_static(error_, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
@@ -247,10 +223,7 @@ namespace csv {
         }
 #endif
 
-        void CSVParserDriverBase::resolve_format_from_head(const CSVFormat& source_format,
-            const ColNamesPtr& col_names, CSVSourceWindow&& preview) {
-            if (error_) return;
-            window_ = std::move(preview);
+        void ReadDriver::resolve_format_from_head(const CSVFormat& source_format, const ColNamesPtr& col_names) {
             resident_bytes_ = window_.bytes;
             // A partial stream preview is enough for header inference. Direct
             // data reads must still fill the requested window before parsing.
@@ -272,7 +245,7 @@ namespace csv {
             if (utf8_bom_) CSV_TRACE_CAPTURE(bom, window_.offset);
 #endif
 
-            auto& resolved = format;
+            auto& resolved = resolved_;
             resolved.format = source_format;
 
             const bool infer_delimiter = source_format.guess_delim();
@@ -308,7 +281,7 @@ namespace csv {
             scalar_eligible_ = scalar_dialect(delimiter, parse_flags_.quote, !resolved.format.trim_chars.empty());
 
             window_parser_ = make_window_parser({
-                parse_flags_, ws_flags_, resolved.format, col_names, source_size_, !unknown_size
+                parse_flags_, ws_flags_, resolved.format, col_names, source_->size(), !unknown_size
             });
             const size_t workers = parse_worker_count();
             // An exhausted preview still contains unparsed rows, but a single

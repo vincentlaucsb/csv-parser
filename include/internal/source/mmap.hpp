@@ -1,12 +1,17 @@
 #pragma once
 
-#include "driver.hpp"
+#include "window.hpp"
 
 #if !defined(__EMSCRIPTEN__)
+#include "../../external/mio.hpp"
+
 namespace csv {
     namespace internals {
-        namespace parser {
-        /** Parser for memory-mapped files.
+        /** Read the format preview and obtain the total size for the mmap adapter. */
+        std::pair<std::string, size_t> get_csv_head_mmap(csv::string_view filename, CSVError& error,
+            size_t budget = CSV_HEAD_PREVIEW_SIZE);
+
+        /** Read a file one mapping at a time.
          *
          *  @par Implementation
          *  This class constructs moving windows over a file to avoid
@@ -18,22 +23,17 @@ namespace csv {
          *  The first window reuses the pre-read head buffer used for format
          *  guessing. Subsequent windows map from the next unread record.
          */
-        class MmapParser : public CSVParserDriverBase {
+        class MmapSource final : public Source {
         public:
-            MmapParser(
-                csv::string_view filename,
-                const CSVFormat& format,
-                const ColNamesPtr& col_names = nullptr
-            );
+            explicit MmapSource(csv::string_view filename);
+
+            CSVSourceWindow read_preview(size_t budget, CSVError& error) override;
+            void load_window(CSVSourceWindow& window, size_t budget,
+                size_t staging_threshold, CSVError& error) override;
 
         private:
-            CSVSourceWindow read_preview(size_t budget);
-            CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) override;
-            CSVSourceWindow map_window(size_t offset, size_t length, CSVError& error) const;
-
             std::string filename_;
         };
-        }
     }
 }
 #endif

@@ -1,5 +1,5 @@
 /** @file
- *  @brief Contains CSV parser source-adapter declarations and format helpers.
+ *  @brief Resolve the input format and drive parsing across source windows.
  */
 
 #pragma once
@@ -17,9 +17,6 @@
 #include <utility>
 #include <vector>
 
-#if !defined(__EMSCRIPTEN__)
-#include "../../external/mio.hpp"
-#endif
 #include "../col_names.hpp"
 #include "../common.hpp"
 #include "../csv_exceptions.hpp"
@@ -28,6 +25,7 @@
 #include "bound_row.hpp"
 #include "../csv_row.hpp"
 #include "../reader_queue.hpp"
+#include "../source/window.hpp"
 #include "../speculative/diagnostics.hpp"
 #include "../speculative/parallel_parser.hpp"
 
@@ -64,52 +62,6 @@ namespace csv {
             csv::string_view head, const std::vector<char>& delims, CSVError& error,
             const CSVFormat& dialect = CSVFormat(), RecordSample* sample = nullptr);
 
-        template<typename TStream>
-        size_t read_stream_bytes(TStream& source, char* destination, size_t size, CSVError& error) {
-#if !CSV_EXCEPTIONS_ENABLED
-            if (source.exceptions() != std::ios::goodbit) {
-                fail_static(error, CSVErrorCode::InvalidArgument,
-                    "Explicit CSV reads require a non-throwing stream exception mask.");
-                return 0;
-            }
-#endif
-            CSV_TRY {
-                source.read(destination, static_cast<std::streamsize>(size));
-            }
-            CSV_CATCH((const std::ios_base::failure&), {
-                if (!source.eof() || source.bad()) {
-                    fail_static(error, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                    return 0;
-                }
-            })
-            if (source.bad() || (source.fail() && !source.eof())) {
-                fail_static(error, CSVErrorCode::ReadFailed, ERROR_STREAM_READ_FAILURE);
-                return 0;
-            }
-            return static_cast<size_t>(source.gcount());
-        }
-
-        /** Read the first 500KB from a seekless stream source. */
-        template<typename TStream,
-            csv::enable_if_t<std::is_base_of<std::istream, TStream>::value, int> = 0>
-        std::string get_csv_head_stream(TStream& source, CSVError& error) {
-            error.clear();
-            std::string buf(CSV_HEAD_PREVIEW_SIZE, '\0');
-            buf.resize(read_stream_bytes(source, &buf[0], buf.size(), error));
-            return buf;
-        }
-
-#if defined(__EMSCRIPTEN__)
-        /** Open a file-backed source and read the first 500KB through the stream path. */
-        std::string get_csv_head_stream(csv::string_view filename, CSVError& error);
-#endif
-
-#if !defined(__EMSCRIPTEN__)
-        /** Read the format preview and obtain the total size for the mmap adapter. */
-        std::pair<std::string, size_t> get_csv_head_mmap(csv::string_view filename, CSVError& error,
-            size_t budget = CSV_HEAD_PREVIEW_SIZE);
-#endif
-
         /** Read the format preview from a file. */
         std::string get_csv_head(csv::string_view filename, CSVError& error);
 
@@ -118,8 +70,6 @@ namespace csv {
             size_t n_cols = 0;
             bool background = false;
         };
-
-        class CSVParserDriverBase;
         }
     }
 
@@ -165,17 +115,6 @@ namespace csv {
 
     namespace internals {
         namespace parser {
-
-        struct CSVSourceWindow {
-            csv::string_view bytes;
-            std::shared_ptr<void> owner;
-            size_t offset = 0;
-            size_t capacity = 0; // Stream buffer capacity, including any consumed prefix.
-            size_t staged_budget = 0; // A provisional physical window below the stream's threshold.
-            bool exhausted = false;
-            enum class Preview { None, File, Stream };
-            Preview preview = Preview::None;
-        };
 
 #if CSV_ENABLE_THREADS
         using ParseBoundWindow = std::function<speculative::ParallelCSVParseResult(
@@ -232,9 +171,11 @@ namespace csv {
             const WindowParserArgs& args);
 
         /** Resolve the preview and feed each source window to the same parser. */
-        class CSVParserDriverBase {
+        class ReadDriver {
         public:
-            virtual ~CSVParserDriverBase() {}
+            ReadDriver(std::unique_ptr<Source> source, const CSVFormat& format,
+                const ColNamesPtr& col_names = nullptr);
+            virtual ~ReadDriver() = default;
 
             /** Source errors are read by the consumer only after joining its scheduler. */
             const CSVError& error() const noexcept { return error_; }
@@ -242,7 +183,7 @@ namespace csv {
             /** Whether or not we have reached the end of source */
             bool eof() const noexcept { return this->eof_; }
 
-            const ResolvedFormat& get_resolved_format() const noexcept { return format; }
+            const ResolvedFormat& get_resolved_format() const noexcept { return resolved_; }
 
             /** Parse the next block of data */
             virtual void next(size_t bytes = CSV_CHUNK_SIZE_DEFAULT);
@@ -251,9 +192,9 @@ namespace csv {
              *  bytes. read_window retries long records at the full budget.
              *  Explicit budgets and bound reads keep their original windows. */
             size_t row_window_budget() const {
-                const auto budget = format.format.get_chunk_size();
+                const auto budget = resolved_.format.get_chunk_size();
                 // Avoid a second parse window when the entire file fits in one.
-                const bool fits = source_size_ != 0 && source_size_ <= budget;
+                const bool fits = source_->size() != 0 && source_->size() <= budget;
                 return uses_automatic_source_budget() && !fits ? budget / 2 : budget;
             }
 
@@ -299,7 +240,7 @@ namespace csv {
             void resume_at_record(size_t offset);
 
             bool callback_prefetch_eligible() const noexcept {
-                return source_size_ > format.format.get_chunk_size();
+                return source_->size() > resolved_.format.get_chunk_size();
             }
 
             template<class Parser, class Payload, class Config, class Queue>
@@ -329,13 +270,13 @@ namespace csv {
             }
 #endif
 
-            virtual SpeculativeParseDiagnostics speculative_diagnostics() const noexcept {
+            SpeculativeParseDiagnostics speculative_diagnostics() const noexcept {
                 return this->window_parser_
                     ? this->window_parser_->diagnostics()
                     : SpeculativeParseDiagnostics();
             }
 
-            virtual size_t parse_worker_count() const noexcept {
+            size_t parse_worker_count() const noexcept {
                 return this->window_parser_
                     ? this->window_parser_->worker_count()
                     : 1;
@@ -344,26 +285,13 @@ namespace csv {
             bool utf8_bom() const noexcept { return utf8_bom_; }
 
         protected:
-            /** @name Current Stream/File State */
-            ///@{
+            ReadDriver(ReadDriver&&) = default;
             bool eof_ = false;
-            CSVError error_;
-
-            ResolvedFormat format;
-
-            /** The size of the incoming CSV */
-            size_t source_size_ = 0;
-            ///@}
-
-            void resolve_format_from_head(const CSVFormat& source_format, const ColNamesPtr& col_names,
-                CSVSourceWindow&& preview);
-            bool uses_automatic_source_budget() const noexcept { return !format.format.chunk_size_explicitly_set_; }
-
-            virtual CSVSourceWindow load_window(CSVSourceWindow& remainder, size_t budget) = 0;
-            // A stream can reach its byte limit before its EOF flag is set.
-            virtual bool probe_source_eof() { return false; }
 
         private:
+            void resolve_format_from_head(const CSVFormat& source_format, const ColNamesPtr& col_names);
+            bool uses_automatic_source_budget() const noexcept { return !resolved_.format.chunk_size_explicitly_set_; }
+
             template<class Parse>
             bool read_window(size_t bytes, const Parse& parse, bool retain_completed);
 #if CSV_ENABLE_THREADS
@@ -373,6 +301,9 @@ namespace csv {
             void consume_window(size_t consumed, bool refill);
             bool retry_incomplete_window(size_t budget, bool short_window, size_t consumed);
 
+            CSVError error_;
+            ResolvedFormat resolved_;
+            std::unique_ptr<Source> source_;
             std::unique_ptr<WindowParserInterface> window_parser_;
             ParseFlagMap parse_flags_;
             WhitespaceMap ws_flags_;
