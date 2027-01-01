@@ -547,7 +547,9 @@ TEST_CASE("CSVField reports overflow for decimals outside the range of double", 
             [&](CSVReader& reader, CSVError& error) {
                 CSVRow row;
                 REQUIRE(reader.try_read_row(row, error));
-                check(row["value"]);
+                auto field = row.try_field("value", error);
+                REQUIRE_FALSE(error);
+                check(field);
             });
     }
 }
