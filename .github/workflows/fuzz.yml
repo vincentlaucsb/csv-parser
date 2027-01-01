@@ -1,8 +1,10 @@
 name: CSV fuzzing
 on:
   pull_request:
+    paths-ignore: ['**/*.md']
   push:
     branches: [master]
+    paths-ignore: ['**/*.md']
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
