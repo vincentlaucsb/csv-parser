@@ -42,6 +42,41 @@ def capture(source, output, *flags):
     return sample['runs']
 
 
+
+def check_scalar(run, source):
+    # Only count cursor advances. Materialization refers back to these spans.
+    data = source.read_bytes()
+    cursor = 0
+    assert not run['truncated']
+    for e in run['events']:
+        kind = e['kind']
+        assert kind not in ('load', 'skip', 'vector')
+        if kind not in ('scan', 'ordinary', 'delimiter', 'newline', 'crlf', 'open', 'close',
+                        'literal', 'escape', 'number', 'advance', 'prefix', 'eof'):
+            continue
+        a, b = e['a'], e['b']
+        assert a == cursor, (cursor, e)
+        cursor = b
+        if kind == 'prefix':
+            assert data[a:b] == b'\xef\xbb\xbf'
+            continue
+        if kind == 'advance':
+            assert data[a:b] == b','
+            continue
+        state = e['state']
+        assert int(state['data_pos_']) + e['w'] == a
+        assert int(state['byte']) == data[a]
+        if kind == 'number':
+            assert int(state['next-start']) == b - a
+        elif kind == 'escape':
+            assert data[a:b] == b'""' and state['effective'] == 'QUOTE_ESCAPE_QUOTE'
+        elif kind == 'crlf':
+            assert data[a:b] == b'\r\n'
+        else:
+            assert b == a + 1
+    assert cursor == len(data)
+
+
 with TemporaryDirectory(dir=BUILD) as temp:
     path, out = Path(temp, 'example.csv'), Path(temp, 'example.html')
     simd, scalar = capture(HERE / 'orchard.csv', out)
@@ -52,7 +87,16 @@ with TemporaryDirectory(dir=BUILD) as temp:
         assert [(i, bytes.fromhex(s).decode()) for i, s in actual] == expected
         decoded = next(e for e in run['events'] if e['row'] == 4 and e['kind'] == 'decoded')
         assert (decoded['a'], decoded['b'], bytes.fromhex(decoded['detail'])) == (50, 54, b'A"B')
+    check_scalar(scalar, HERE / 'orchard.csv')
+    comma = next(e['state'] for e in scalar['events'] if e['a'] == 29)
+    assert (comma['raw'], comma['effective'], comma['quote_escape_']) == ('DELIMITER', 'NOT_SPECIAL', 'true')
+    assert (comma['data_pos_'], comma['row_start_'], comma['field_start_']) == ('17', '9', '5')
     events = simd['events']
+    saved = next(e['state'] for e in events if e['kind'] == 'pause')
+    reused = next(e['state'] for e in events if e['kind'] == 'reuse')
+    assert saved['cursor->separators'] == reused['separators']
+    assert saved['budget->remaining'] == '0' and reused['budget->remaining'] == '1'
+    assert int(saved['cursor->width']) == simd['width'] and reused['cursor->width'] == '0'
     assert [e['row'] for e in events if e['kind'] == 'load' and e['a'] == 21] == [2]
     assert any(e['kind'] == 'reuse' and e['row'] == 3 and e['a'] == 36 for e in events)
     assert any(e['row'] == 3 and e['kind'] == 'number' and 'bound_row.hpp:' in e['site']
@@ -63,6 +107,11 @@ with TemporaryDirectory(dir=BUILD) as temp:
         assert simd['totals'] == [127, 33, 9, 27, 0, 12, 0, 0, 0]
         assert int(simd['index'][-1]['masks'].split()[3]) >> 63 == 1
     for run in capture(HERE / 'orchard.csv', out, '--rows'):
+        if not run['width']:
+            check_scalar(run, HERE / 'orchard.csv')
+        commits = [e['state'] for e in run['events'] if e['kind'] == 'commit' and e['row'] == 4]
+        assert [int(c['used']) for c in commits] == [1, 2, 5]
+        assert commits[-1]['used-length'] == '2' and commits[-1]['length'] == '3'
         packed = [e for e in run['events'] if e['kind'] == 'packed']
         reads = [e for e in run['events'] if e['kind'] == 'read']
         assert len(packed) == len(reads) == len(expected)
@@ -83,6 +132,19 @@ with TemporaryDirectory(dir=BUILD) as temp:
     assert capped['totals'] == simd['totals']
     for run in capture(HERE / 'dense.csv', out):
         assert run['totals'][4] and not run['count']
+        assert any(e['kind'] == 'search' and e['b'] - e['a'] == 9 for e in run['events'])
+        assert any(e['kind'] == 'retry' and e['row'] == 4 for e in run['events'])
+        if not run['width']:
+            assert [e['a'] for e in run['events'] if e['kind'] == 'text' and e['row'] == 1] == list(range(10, 14))
+    path.write_bytes(b'\xef\xbb\xbfid,lot,name\r\n154,\t ,"a,\r\nb""c"\r\n155,,z')
+    check_scalar(capture(path, out)[1], path)
+    check_scalar(capture(path, out, '--rows')[1], path)
+    path.write_bytes(b'id,lot,name\n1,x,"A"')
+    for flags in [(), ('--rows',)]:
+        run = capture(path, out, *flags)[1]
+        check_scalar(run, path)
+        final = next(e for e in run['events'] if e['kind'] == 'eof')
+        assert final['state']['pending_quote_'] == 'true' and final['a'] == 18
     path.write_bytes(b'')
     capture(path, out)
     path.write_bytes(b'id,lot,name\n1,a,x\nno,b,y\n3,c,z\n')
@@ -97,7 +159,7 @@ with TemporaryDirectory(dir=BUILD) as temp:
     assert capture(path, out, '--delimiter', r'\t')[0]['rows'] == 2
     # The first row outgrows the preview. Only the retry can publish it.
     path.write_bytes(b'id,skip,name\n1,x,' + b'a' * 500000 + b'\n')
-    retry = capture(path, BUILD / 'retry.html', '--window', '512000', '--cap', '30')[0]
+    retry = capture(path, BUILD / 'retry.html', '--window', '512000', '--cap', '128')[0]
     assert sum(e['kind'] == 'number' for e in retry['events']) == 2
     assert retry['rows'] == 1
     path.write_bytes(b'id,lot,name\n' + b'1,a,x\r\n'*80000)

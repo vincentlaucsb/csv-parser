@@ -69,12 +69,15 @@ namespace csv {
                         const auto boundary = next == end ? ParseFlags::NEWLINE : (*parse_flags_)[*next];
                         if (boundary < ParseFlags::DELIMITER) break;
 #ifdef CSV_TRACE_CAPTURE
-                        CSV_TRACE_CAPTURE(value, "number", start - bytes_.data(), column, start, next - start);
+                        CSV_TRACE_CAPTURE(value, "number", start - bytes_.data(), column, start, next - start, slot_);
 #endif
                         ++slot_;
                         if (boundary != ParseFlags::DELIMITER || next + 1 == end ||
                             (*parse_flags_)[next[1]] != ParseFlags::NOT_SPECIAL)
                             return static_cast<size_t>(next - start);
+#ifdef CSV_TRACE_CAPTURE
+                        CSV_TRACE_CAPTURE(separator, next - bytes_.data(), column, slot_);
+#endif
                         ++column;
                         start = next + 1;
                         pos = static_cast<size_t>(start - bytes_.data());
@@ -96,7 +99,7 @@ namespace csv {
                     if (ws_flags_) field = get_trimmed(field, *ws_flags_);
                     sink_->field(sink_->context, slot_, field);
 #ifdef CSV_TRACE_CAPTURE
-                    CSV_TRACE_CAPTURE(value, doubled ? "decoded" : "slice", row_start + start, column, field.data(), field.size(), length);
+                    CSV_TRACE_CAPTURE(value, doubled ? "decoded" : "slice", row_start + start, column, field.data(), field.size(), slot_, length);
 #endif
                     ++slot_;
                 }

@@ -288,11 +288,14 @@ namespace csv {
                 if (refill_window_ || window_.offset == 0 || eof_ || error_) return false;
                 const auto* sentinels = this->scalar_sentinels();
                 if (!sentinels) return false;
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(attempt, window_.offset, window_.bytes.size());
+#endif
                 const size_t consumed = plan.read_record(window_.bytes, *sentinels, this->parse_flags_, window_.owner, row);
-                if (!consumed) return false;
 #ifdef CSV_TRACE_CAPTURE
                 CSV_TRACE_CAPTURE(dense, window_.offset, consumed);
 #endif
+                if (!consumed) return false;
                 consume_window(consumed, false);
                 return true;
             }

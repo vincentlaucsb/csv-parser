@@ -64,6 +64,30 @@ OPERATIONS = {
     'fallback': 'while (this->data_pos_ < in.size())',
     'tail': 'while (this->data_pos_ < in.size())',
     'scan': '++data_pos_;',
+    'ordinary': 'while (data_pos_ < in.size() && compound_parse_flag',
+    'delimiter': 'case ParseFlags::DELIMITER:',
+    'newline': 'case ParseFlags::NEWLINE:',
+    'crlf': 'else if (parse_flag(in[this->data_pos_ + 1]) == ParseFlags::NEWLINE)',
+    'escape': 'data_pos_ += 2;',
+    'pending': 'this->pending_quote_ = true;',
+    'eof': 'this->data_pos_ = this->bytes_.size();',
+    'pendingCR': 'this->pending_linefeed_ = true;',
+    'open': 'if (this->field_length_ == 0)',
+    'close': 'if (next_ch >= ParseFlags::DELIMITER)',
+    'literal': 'switch (compound_parse_flag(',
+    'advance': 'start = next + 1;',
+    'boundary': 'const auto end = base + bit;',
+    'commit': 'arena_.commit(column, n);',
+    'prefix': 'const auto offset = window.offset + skip;',
+    'attempt': 'plan.read_record(',
+    'retry': 'if (!consumed) return false;',
+    'separator': 'return pos != end && *pos++ == expected;',
+    'integer': 'const bool success = classify_scalar::parse_integer_prefix(pos, end, parsed)',
+    'text': 'while (pos != end && flags[*pos]',
+    'vector': 'pos = base + simd::find_next_non_special(',
+    'marker': 'const char marker = *pos++;',
+    'search': 'std::memchr(pos, marker,',
+    'terminator': 'return static_cast<size_t>(cursor.pos - bytes.data()) + 1;',
     'skip': 'data_pos_ = simd::find_next_non_special(',
     'number': 'next = read(sink.record,',
     'ignore': 'if (!selected(column)) return;',
@@ -146,11 +170,13 @@ def run(mode, path, args, sources):
     events, index = [], []
     with path.open('rb') as source:
         for line in data[2:]:
-            stream, file, number, kind, *fields, detail = line.split('\t')
+            stream, file, number, kind, *fields, state, detail = line.split('\t')
             start, end, row, col, window, limit = map(int, fields)
             event = dict(kind=kind, a=start, b=end, row=row, col=col, w=window, z=limit,
                          site=site(sources, file, number, kind), detail=detail,
                          hook=f'{Path(file).resolve().relative_to(ROOT).as_posix()}:{number}')
+            if state:
+                event['state'] = dict(pair.split('=', 1) for pair in state.split())
             if stream == 'E':
                 events.append(event)
             else:

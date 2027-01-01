@@ -66,6 +66,9 @@ namespace csv {
         template<bool EagerClassify, CSVChunkIndex MaxOffset = CSV_CHUNK_INDEX_MAX,
             std::ptrdiff_t MaxSpan = (std::numeric_limits<std::ptrdiff_t>::max)()>
         class PackedWriter {
+#ifdef CSV_TRACE_CAPTURE
+            friend struct ::csv_trace::Recorder;
+#endif
             static_assert(MaxOffset >= 8 && MaxSpan >= 8, "Packed limits must fit an empty record header");
 
             // The header and text must fit a 32-bit offset. Pointer differences
