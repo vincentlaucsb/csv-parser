@@ -7,7 +7,7 @@ struct Entry {
 };
 
 int main(int argc, char** argv) {
-    if (argc != 9) return 2;
+    if (argc != 10) return 2;
 #ifdef CSV_TRACE_CAPTURE
     auto& trace = csv_trace::recorder;
 #if defined(CSV_SIMD_AVX2)
@@ -38,7 +38,22 @@ int main(int argc, char** argv) {
     csv::CSVError error;
     uint64_t digest = 0;
     auto reader = csv::CSVReader::try_open(argv[1], error, format);
-    if (reader) {
+    if (reader && std::string(argv[9]) == "rows") {
+        csv::CSVRow row;
+        while (reader->try_read_row(row, error)) {
+#ifdef CSV_TRACE_CAPTURE
+            CSV_TRACE_CAPTURE(read, row.byte_offset(), row.size());
+#else
+            ++count;
+#endif
+            digest = digest * 131 + row.size();
+            for (size_t i = 0; i < row.size(); ++i) {
+                const auto value = row[i].get_sv();
+                digest = digest * 131 + value.size();
+                for (unsigned char byte : value) digest = digest * 131 + byte;
+            }
+        }
+    } else if (reader) {
         Entry entry;
         auto binding = reader->try_bind_columns(error, csv::column(argv[2], entry.id),
             csv::column(argv[3], entry.name));

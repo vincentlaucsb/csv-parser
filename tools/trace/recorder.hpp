@@ -41,7 +41,8 @@ namespace csv_trace {
         size_t header_bytes = 0, prefix = 0, startup = 0, ordinary = 0, rejected = 0;
         size_t block_bytes = 0, typed = 0, consumed = 0;
         size_t window = 0, limit = 0, base = 0, begin_row = 0, restart = 0, search = 0;
-        bool active = false, resumed = false, truncated = false;
+        size_t first_block = 0, rejected_row = 0;
+        bool row_mode = false, active = false, resumed = false, truncated = false;
         const char* reason = nullptr;
         Site decision{}, transfer{};
         size_t column = 0, scan_column = 0;
@@ -79,7 +80,9 @@ namespace csv_trace {
             ++rows;
         }
 
-        void begin(Site site, size_t offset, size_t size, size_t skip, bool resume) {
+        void begin(Site site, size_t offset, size_t size, size_t skip, bool resume, bool pack = false) {
+            row_mode = pack;
+            first_block = 0;
             active = true;
             resumed = resume;
             reason = nullptr;
@@ -88,10 +91,11 @@ namespace csv_trace {
             begin_row = restart = consumed;
             if (!resume) window = consumed;
             limit = offset + size;
-            emit(site, resume ? "resume" : "startup", consumed, consumed);
+            emit(site, pack ? "window" : resume ? "resume" : "startup", consumed, consumed);
         }
 
         void load(Site site, size_t offset, uint64_t quotes, bool inside) {
+            if (!first_block) first_block = window + offset;
             ++blocks;
             base = window + offset;
             evidence = std::to_string(base) + " " + std::to_string(quotes) + " " + std::to_string(inside);
@@ -125,6 +129,7 @@ namespace csv_trace {
         }
 
         void reject(Site site, size_t start, size_t field, const char* why) {
+            rejected_row = rows + 1;
             reason = why;
             column = field;
             decision = site;
@@ -134,7 +139,7 @@ namespace csv_trace {
         void handoff(Site site, size_t next, size_t field, bool dfa) {
             transfer = site;
             restart = window + next;
-            if (dfa) emit(site, reason ? "fallback" : "tail", restart, restart, field);
+            if (dfa || (row_mode && restart < limit)) emit(site, reason ? "fallback" : "tail", restart, restart, field);
         }
 
         void finish(Site, size_t count) {
@@ -143,16 +148,36 @@ namespace csv_trace {
             // A short window can be retried from its first record. Credit
             // only the prefix the driver actually removes from the input.
             const size_t boundary = (std::min)(restart, consumed);
-            block_bytes += boundary - begin_row;
+            if (row_mode && !first_block) {
+                startup += count;
+                return;
+            }
+            const auto start = row_mode ? (std::min)(boundary, first_block) : begin_row;
+            startup += start - begin_row;
+            block_bytes += boundary - start;
             if (reason) {
                 rejected += consumed - boundary;
                 if (fallbacks++ / page_size == page)
                     index.push_back({decision, "reject", restart, (std::max)(restart, consumed),
-                        rows + 1, column, window, limit, evidence + "|" + reason + "|" +
+                        rejected_row, column, window, limit, evidence + "|" + reason + "|" +
                         transfer.file + "|" + std::to_string(transfer.line)});
-            } else if (resumed) ordinary += consumed - boundary;
+            } else if (resumed || row_mode) ordinary += consumed - boundary;
             else startup += count;
-            if (count) ++rows;
+            if (count && !row_mode) ++rows;
+        }
+
+        void packed(Site site, size_t start, size_t end, size_t fields, const char* record, size_t size) {
+            if (!active || !row_mode) return;
+            if (events.size() < cap)
+                emit(site, "packed", window + start, window + end, fields, sample(record, size));
+            else truncated = true;
+            ++rows;
+        }
+
+        void read(Site site, size_t offset, size_t fields) {
+            ++published;
+            emit(site, "read", offset, offset, fields);
+            if (!truncated) events.back().row = published;
         }
 
         void scan(Site site, size_t pos, size_t field) {

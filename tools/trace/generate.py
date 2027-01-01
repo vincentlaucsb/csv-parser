@@ -49,6 +49,9 @@ def fingerprint(path):
 # lines later, or (for publication) after the reader returned to main.
 OPERATIONS = {
     'header': 'parse_orchestrator_->parse_header(',
+    'window': 'parser.parse_chunk(chunk, window.owner, parser.output(), offset)',
+    'packed': 'auto record = arena_.finish(width)',
+    'read': 'while (reader->try_read_row(row, error))',
     'startup': 'bound_scanner_->parse_prefix(',
     'resume': 'bound_scanner_->resume_prefix(',
     'dense': 'plan.read_record(',
@@ -123,7 +126,7 @@ def site(sources, file, line, kind):
 
 def run(mode, path, args, sources):
     flags = [path, args.id, args.name, args.delimiter, args.quote, str(args.cap),
-             str(args.page), str(args.window)]
+             str(args.page), str(args.window), "rows" if args.rows else "bound"]
     data = subprocess.check_output([executable(mode, 'csv_trace'), *flags]).decode().splitlines()
     backend, *values = data[0].split(' ')
     if (backend == 'Scalar') != (mode == 'scalar'):
@@ -182,12 +185,15 @@ def capture(path, args, sources):
                           '--page', str(page), '--cap', str(args.cap), '--window', str(args.window),
                           '--id=' + args.id, '--name=' + args.name, '--delimiter=' + args.delimiter,
                           '--quote=' + args.quote]
+                if args.rows:
+                    tokens.append('--rows')
                 if os.name == 'nt':
                     commands.append('python ' + ' '.join("'" + t.replace("'", "''") + "'" for t in tokens[1:]))
                 else:
                     commands.append(shlex.join(tokens))
     with path.open('rb') as source:
         return dict(file=path.name, size=path.stat().st_size, sha=sha, bytes=source.read(PREVIEW).hex(),
+                    rows=args.rows, littleEndian=sys.byteorder == 'little', delimiter=args.delimiter, quote=args.quote, window=args.window,
                     runs=runs, page=args.page, commands=commands, id=args.id, name=args.name)
 
 
@@ -195,6 +201,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('file', type=Path, nargs='?')
     parser.add_argument('--output', type=Path, default=ROOT / 'build/trace.html')
+    parser.add_argument('--rows', action='store_true', help='Read every field into CSVRow')
     parser.add_argument('--id', default='id')
     parser.add_argument('--name', default='name')
     parser.add_argument('--delimiter', default=',')
@@ -221,6 +228,9 @@ def main():
     sources = {}
     files = [args.file] if args.file else [HERE / 'orchard.csv', HERE / 'dense.csv']
     samples = [capture(path, args, sources) for path in files]
+    if not args.file and not args.rows:
+        args.rows = True
+        samples.append(capture(files[0], args, sources))
     revision = subprocess.check_output(['git', 'log', '-1', '--format=%H', '--', 'include',
                                         'tools/trace/main.cpp', 'tools/trace/recorder.hpp'],
                                        cwd=ROOT, text=True).strip()

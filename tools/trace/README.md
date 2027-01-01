@@ -1,10 +1,25 @@
-# Replay a bound CSV read
+# Replay a single-threaded CSV read
 
 Open [trace.html](../../docs/assets/trace.html) in a browser or follow
 **CSV trace explorer** on the Doxygen home page. It's a single file.
 Doxygen copies it beside `index.html` via `HTML_EXTRA_FILES`. An existing
 Doxygen HTML page can also use
 `<iframe title="CSV trace explorer" src="trace.html" width="100%" height="1200"></iframe>`.
+
+Expand **Calling C++ code** to see how to run the selected example.
+The trace binaries use `CSV_ENABLE_THREADS=0`. Select **orchard.csv · CSVRow**
+to read all three fields without binding any columns.
+
+**Pack** shows the bytes the writer stored for a row. For `1,A,Plum`,
+the first four bytes are zero because the reader classifies values on
+demand. Four 32-bit offsets (0, 1, 2, 6) follow. The text starts at
+byte 20, so the last field occupies bytes [22, 26). The preview shows
+up to 160 bytes per record. **Read** jumps to the first row returned to
+the caller. Several rows can enter the queue before that call returns.
+
+The AVX2 CSVRow recording has one handoff at byte 84. The DFA finishes
+the window. Choose **orchard.csv · Sparse mapping** to see how reading
+one bound row at a time changes the handoffs.
 
 ## Find a fallback
 
@@ -57,6 +72,7 @@ compiler, run
 
 ```sh
 python tools/trace/generate.py --check
+python tools/trace/generate.py trades.csv --rows --check
 python tools/trace/generate.py trades.csv --id quantity --name ticker --delimiter ',' --check
 ```
 
@@ -65,7 +81,7 @@ your data**, including field values and excerpts. Keep it in the ignored
 build directory. No browser code reads the original CSV or sends data
 over the network. Only regenerate the tracked demo from the bundled files.
 
-The first record supplies column names. Map a whole integer to `Entry::id`
+The first record supplies column names. Without `--rows`, map a whole integer to `Entry::id`
 and text to `Entry::name` (a borrowed `csv::string_view`). Extra columns
 are fine. A missing name fails binding, an invalid integer fails conversion
 and a change in width stops the read. The last published members survive a
