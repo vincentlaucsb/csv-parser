@@ -62,6 +62,22 @@ with TemporaryDirectory(dir=BUILD) as temp:
         assert [f['a'] for f in simd['index']] == [84, 94, 105]
         assert simd['totals'] == [127, 33, 9, 27, 0, 12, 0, 0, 0]
         assert int(simd['index'][-1]['masks'].split()[3]) >> 63 == 1
+    for run in capture(HERE / 'orchard.csv', out, '--rows'):
+        packed = [e for e in run['events'] if e['kind'] == 'packed']
+        reads = [e for e in run['events'] if e['kind'] == 'read']
+        assert len(packed) == len(reads) == len(expected)
+        assert [(e['row'], e['a']) for e in packed] == [(e['row'], e['a']) for e in reads]
+        with (HERE / 'orchard.csv').open(newline='') as file:
+            records = csv.reader(file)
+            next(records)
+            for event, record in zip(packed, records):
+                raw = bytes.fromhex(event['detail'])
+                header = 4 * (event['col'] + 2)
+                words = [int.from_bytes(raw[i:i+4], sys.byteorder) for i in range(0, header, 4)]
+                assert words[:2] == [0, 0] and header + words[-1] == len(raw)
+                assert [raw[header+a:header+b].decode() for a, b in zip(words[1:], words[2:])] == record
+        if run['width'] == 64:
+            assert [(e['row'], e['a'], e['b']) for e in run['index']] == [(8, 84, 208)]
     capped = capture(HERE / 'orchard.csv', BUILD / 'capped.html', '--cap', '2')[0]
     assert capped['truncated'] and capped['index'] == simd['index']
     assert capped['totals'] == simd['totals']

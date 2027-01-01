@@ -1,10 +1,25 @@
-# Replay a bound CSV read
+# Replay a single-threaded CSV read
 
 Open [trace.html](../../docs/assets/trace.html) in a browser or follow
 **CSV trace explorer** on the Doxygen home page. It's a single file.
 Doxygen copies it beside `index.html` via `HTML_EXTRA_FILES`. An existing
 Doxygen HTML page can also use
 `<iframe title="CSV trace explorer" src="trace.html" width="100%" height="1200"></iframe>`.
+
+Expand **Calling C++ code** to see how to run the selected example.
+The trace binaries use `CSV_ENABLE_THREADS=0`. Select **orchard.csv · CSVRow**
+to read all three fields without binding any columns.
+
+**Pack** shows the bytes the writer stored for a row. For `1,A,Plum`,
+the first four bytes are zero because the reader classifies values on
+demand. Four 32-bit offsets (0, 1, 2, 6) follow. The text starts at
+byte 20, so the last field occupies bytes [22, 26). The preview shows
+up to 160 bytes per record. **Read** jumps to the first row returned to
+the caller. Several rows can enter the queue before that call returns.
+
+The AVX2 CSVRow recording has one handoff at byte 84. The DFA finishes
+the window. Choose **orchard.csv · Sparse mapping** to see how reading
+one bound row at a time changes the handoffs.
 
 ## Find a fallback
 
@@ -13,9 +28,10 @@ Doxygen HTML page can also use
    Another 33 went to the DFA after a rejection. The remaining 48 bytes
    cover the header, the first data row and ordinary DFA work.
 2. Select **Byte 84**. The first uncommitted field starts at 84, one
-   byte before the rejected block [85, 149). Lookahead saw ambiguous
-   quoting. The rejection describes the block, so the replay does
-   not pinpoint a single offending character.
+   byte before the rejected block [85, 149). The pink quote in
+   `Pe"ach` is at byte 112 in row 10. All three blocks include it.
+   The scanner checks the whole block before emitting any fields,
+   so even rows 8 and 9 fall back to the DFA.
 3. Step forward once. The DFA takes over at 84 and consumes [84, 94).
    Switch to **Scalar** for the same row. That build used the DFA from
    the start. It never rejected a block. **Fallback list** returns to
@@ -56,6 +72,7 @@ compiler, run
 
 ```sh
 python tools/trace/generate.py --check
+python tools/trace/generate.py trades.csv --rows --check
 python tools/trace/generate.py trades.csv --id quantity --name ticker --delimiter ',' --check
 ```
 
@@ -64,7 +81,7 @@ your data**, including field values and excerpts. Keep it in the ignored
 build directory. No browser code reads the original CSV or sends data
 over the network. Only regenerate the tracked demo from the bundled files.
 
-The first record supplies column names. Map a whole integer to `Entry::id`
+The first record supplies column names. Without `--rows`, map a whole integer to `Entry::id`
 and text to `Entry::name` (a borrowed `csv::string_view`). Extra columns
 are fine. A missing name fails binding, an invalid integer fails conversion
 and a change in width stops the read. The last published members survive a
@@ -93,7 +110,10 @@ and can overlap those counts.
 
 Events carry absolute byte offsets. Bit zero is the first byte of a block.
 AVX2 covers two 32-byte lanes, SSE2 and NEON cover two 16-byte lanes.
-The excluded punctuation track is derived from recorded quote parity,
+The pink highlight marks the first quote whose placement fails a check
+within the recorded block. A check that needs a byte outside the block
+can leave the cause unknown. The restart stays at the first uncommitted
+field. The excluded punctuation track is derived from recorded quote parity,
 quotes and candidates. Missing tracks mean the parser skipped that work
 or did not save it. The DFA events show field scans and vector advances.
 The protected transition loop has no probes. Dense reads expose the

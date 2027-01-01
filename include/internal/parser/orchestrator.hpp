@@ -194,6 +194,9 @@ namespace csv {
                 size_t skip, size_t limit) {
                 const auto chunk = window.bytes.substr(skip);
                 const auto offset = window.offset + skip;
+#ifdef CSV_TRACE_CAPTURE
+                if (!limit) CSV_TRACE_CAPTURE(begin, window.offset, window.bytes.size(), skip, false, true);
+#endif
                 const auto result = limit
                     ? parser.parse_prefix(chunk, window.owner, parser.output(),
                         ParserChunkOptions({}, offset), limit, window.exhausted)
@@ -204,6 +207,9 @@ namespace csv {
                     parser.end_feed();
                     consumed = chunk.size();
                 }
+#ifdef CSV_TRACE_CAPTURE
+                if (!limit) CSV_TRACE_CAPTURE(finish, consumed);
+#endif
                 // Published rows retain their data independently.
                 parser.release_chunk();
                 return window_result(consumed, skip);

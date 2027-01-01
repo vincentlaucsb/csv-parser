@@ -227,6 +227,10 @@ namespace csv {
                     if (output_) csv_push_row(*output_, CSVRow{});
                     return;
                 }
+#ifdef CSV_TRACE_CAPTURE
+                CSV_TRACE_CAPTURE(packed, start, raw_end, width, record,
+                    Packed::header(width) + Packed::load(record + 4 * (width + 1)));
+#endif
                 CSVRow row(arena_.owner(), start, record, width, raw_end - start);
                 if (output_) csv_push_row(*output_, std::move(row));
             }
