@@ -51,11 +51,9 @@ namespace csv {
                                    : internals::make_parse_flags(delimiter);
         internals::CSVParserCore<Page> core(
             flags, internals::make_ws_flags(trim.data(), trim.size()), names);
-        core.parse_chunk(csv::string_view(*bytes), bytes, rows, start);
-        if (open_quote) {
-            const auto state = core.ending_state();
-            *open_quote = state.quote_escape && !state.pending_quote;
-        }
+        const auto result = core.parse_chunk(csv::string_view(*bytes), bytes, rows,
+            internals::ParserChunkOptions({}, start));
+        if (open_quote) *open_quote = result.ending_state.quote_escape && !result.ending_state.pending_quote;
         if (end == source_size) core.end_feed();
         return true;
     }

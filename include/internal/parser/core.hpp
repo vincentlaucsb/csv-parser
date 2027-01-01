@@ -227,7 +227,7 @@ namespace csv {
             CSV_FORCE_INLINE void end_row(size_t start, size_t raw_end, size_t width) {
                 auto record = arena_.finish(width);
                 if (!record) {
-                    if (output_) csv_push_row(*output_, CSVRow{});
+                    csv_push_row(*output_, CSVRow{});
                     return;
                 }
 #ifdef CSV_TRACE_CAPTURE
@@ -235,7 +235,7 @@ namespace csv {
                 CSV_TRACE_CAPTURE(packed, start, raw_end, width, record, size);
 #endif
                 CSVRow row(arena_.owner(), start, record, width, raw_end - start);
-                if (output_) csv_push_row(*output_, std::move(row));
+                csv_push_row(*output_, std::move(row));
             }
 
         private:
@@ -318,79 +318,18 @@ namespace csv {
 
             void release_chunk() noexcept { this->output_policy_.release_chunk(); }
 
-            /** Seed the DFA state for the next parse call. */
-            void reset_with_initial_state(ParserDFAState state) noexcept {
-                this->initial_state_ = state;
-            }
-
-            /** Convenience overload for callers that only care about quote state. */
-            void reset_with_initial_state(bool starts_in_quoted, bool in_escape = false) noexcept {
-                this->reset_with_initial_state(ParserDFAState{ starts_in_quoted, in_escape });
-            }
-
-            /** Return the DFA state observed when the most recent parse call stopped. */
-            ParserDFAState ending_state() const noexcept {
-                return this->ending_state_;
-            }
-
-            ParserChunkResult parse_chunk(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner
-            ) {
-                return this->parse_prepared_chunk(
-                    chunk,
-                    std::move(owner),
-                    ParserChunkOptions(this->initial_state_)
-                );
-            }
-
-            ParserChunkResult parse_chunk(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                const ParserChunkOptions& options
-            ) {
-                return this->parse_prepared_chunk(chunk, std::move(owner), options);
-            }
-
-            ParserChunkResult parse_chunk(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                RowSink& output
-            ) {
-                return this->parse_chunk(
-                    chunk,
-                    std::move(owner),
-                    output,
-                    ParserChunkOptions(this->initial_state_)
-                );
-            }
-
+            /** The sink must stay alive through end_feed() if the caller flushes the tail. */
             ParserChunkResult parse_chunk(
                 csv::string_view chunk,
                 std::shared_ptr<void> owner,
                 RowSink& output,
-                size_t source_start
-            ) {
-                return this->parse_chunk(
-                    chunk,
-                    std::move(owner),
-                    output,
-                    ParserChunkOptions(this->initial_state_, source_start)
-                );
-            }
-
-            ParserChunkResult parse_chunk(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                RowSink& output,
-                const ParserChunkOptions& options
+                const ParserChunkOptions& options = {}
             ) {
                 this->set_output(output);
-                return this->parse_prepared_chunk(
-                    chunk,
-                    std::move(owner),
-                    options
-                );
+                this->prepare_chunk(chunk, std::move(owner), options);
+                size_t remaining_rows = 0;
+                this->parse<false>(remaining_rows);
+                return this->finish_parse(options.initial_state);
             }
 
             /** Parse at most max_rows records, including an unterminated record at EOF. */
@@ -444,8 +383,6 @@ namespace csv {
             bool pending_quote_ = false;
             bool pending_linefeed_ = false;
             bool field_has_double_quote_ = false;
-            ParserDFAState initial_state_;
-            ParserDFAState ending_state_;
 
             /** Where we are in the current data block. */
             size_t data_pos_ = 0;
@@ -744,17 +681,6 @@ namespace csv {
                 );
             }
 
-            ParserChunkResult parse_prepared_chunk(
-                csv::string_view chunk,
-                std::shared_ptr<void> owner,
-                const ParserChunkOptions& options
-            ) {
-                this->prepare_chunk(chunk, std::move(owner), options);
-                size_t remaining_rows = 0;
-                this->parse<false>(remaining_rows);
-                return this->finish_parse(options.initial_state);
-            }
-
             ParserChunkResult parse_prepared_prefix(
                 ParserDFAState start_state, size_t max_rows, bool source_exhausted
             ) {
@@ -775,11 +701,7 @@ namespace csv {
 #ifdef CSV_TRACE_CAPTURE
                 csv_trace::recorder.complete(*this);
 #endif
-                this->ending_state_ = this->current_dfa_state();
-                this->initial_state_ = this->ending_state_.pending_linefeed
-                    ? this->ending_state_
-                    : ParserDFAState{};
-                return ParserChunkResult(start_state, this->ending_state_, this->row_start_, this->first_row_raw_end_);
+                return ParserChunkResult(start_state, this->current_dfa_state(), this->row_start_, this->first_row_raw_end_);
             }
         };
 

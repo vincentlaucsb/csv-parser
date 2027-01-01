@@ -42,7 +42,10 @@ flowchart LR
 ```mermaid
 flowchart LR
   I[Source window] --> B[WindowParser handles split CRLF]
-  B --> C[CSVScanner DFA]
+  B -->|whole chunk| U[parse_chunk with sink and ParserChunkOptions]
+  B -->|bounded reads| H[parse_prefix or resume_prefix]
+  U --> C[CSVScanner DFA]
+  H --> C
   C -->|eligible after first record| Lanes[Load two SIMD vectors]
   Lanes --> X[simd::BlockParser]
   X -->|ordinary text or quoted span without a quote| Lanes
@@ -75,8 +78,10 @@ disabled every separator counts and quotes remain ordinary text.
 The parser extracts CR and LF masks only when a field ends. A mask can
 hold several records or part of one. The parser folds CRLF into one
 ending and checks one byte ahead if CR occupies the last position. At
-the end of an input window it carries a pending LF check into the next
-window. Only record endings publish a row.
+the end of an input window the scanner reports the pending LF check
+in its result. `WindowParser` skips one leading LF in the next window
+and adjusts the source offset. Each speculative slice supplies its own
+starting state and offset. Only record endings publish a row.
 
 All three backends call the same compile-time output policy as the DFA
 directly. The parser returns the first uncommitted field, current row
@@ -185,8 +190,13 @@ flowchart LR
 ```
 
 The caller serializes access and keeps the source stable. Scanning can
-read ahead of the indexed prefix. A row or cell can retain parsed data
-after page eviction. Structural edits and moves invalidate proxies.
+read ahead of the indexed prefix. Page reads pass the first record's
+source offset to `parse_chunk`. When the last record moves earlier, the
+save path checks the returned quote state before flushing the tail.
+An open quote would otherwise swallow the following rows.
+
+A row or cell can retain parsed data after page eviction. Structural
+edits and moves invalidate proxies.
 Projection records each row's original offset even when rows are reordered
 within one arena. Save observers run synchronously on the caller's thread.
 Only a successful `write_and_open` returns a new, clean document.
@@ -542,7 +552,7 @@ With an explicit dialect, parsing starts at the same adjusted offset.
 | Background bound scanner fallback | Field readers | Unbounded slices | Background staging, ordered prefixes for multiple slices |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
-| Document page or row | Indexed snapshot with sparse edits and optional projection | Advance only through the requested prefix | Caller, serialized access |
+| Document page or row | Indexed snapshot with sparse edits and optional projection | Unbounded scan within the selected page | Caller, serialized access |
 | Document save | Copy clean byte ranges or stream projected pages | Finish indexing, reindex projected output on reopen | Caller, synchronous progress |
 | Document writer export | Header and visible fields with padded short rows | Resolve complete schema before export | Caller, bounded page cache |
 | Checked rows and frames | Escaped bytes from indexed fields | None | Caller |

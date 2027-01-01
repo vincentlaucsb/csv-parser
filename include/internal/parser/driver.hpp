@@ -134,10 +134,10 @@ namespace csv {
 
             virtual size_t worker_count() const noexcept = 0;
             virtual SpeculativeParseDiagnostics diagnostics() const noexcept = 0;
-            virtual void reset_with_initial_state(ParserDFAState state) noexcept = 0;
 
             virtual void set_output(RowCollection&) = 0;
 #if CSV_ENABLE_THREADS
+            virtual void reset_linefeed() noexcept = 0;
             virtual void set_output(SingleThreadDeque<CSVRow>&) = 0;
 #endif
             virtual CSVRow pop_header() = 0;

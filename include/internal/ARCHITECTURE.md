@@ -112,10 +112,13 @@ Both input sources feed the same streaming reader.
     output policy stages typed values for selected fields as the scanner
     completes them.
   - Receives source windows after the driver checks the preview for a BOM.
-  - Seed a partial chunk through `ParserChunkOptions`. The returned
-    `ParserChunkResult` reports the ending state and complete prefix
-    before EOF handling. Both source adapters use the format-based
-    driver. The window parser resets scanner state for replay and split CRLF.
+  - Pass a sink to `parse_chunk` and keep it alive through `end_feed`.
+    `ParserChunkOptions` supplies the initial DFA state and absolute
+    source offset. Both default to a fresh scan at byte zero. Use the
+    returned `ParserChunkResult` for the ending state and complete prefix
+    before EOF handling. The scanner starts each chunk independently.
+    `WindowParser` tracks a split CRLF across windows and clears the
+    pending LF check when the driver replays a record.
   - Receives a view and an owner so it can scan either kind of input.
 
 - ReadDriver

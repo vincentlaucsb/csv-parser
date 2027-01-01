@@ -162,19 +162,17 @@ TEST_CASE("Bounded scanner stops at complete record boundaries", "[raw_csv_parse
     REQUIRE(rows.back()[1] == "");
 }
 
-TEST_CASE("Raw parser without output sink ignores emitted rows", "[raw_csv_parse][parser_core][policy]") {
-    auto chunk = std::make_shared<std::string>(
-        "A,B\n"
-        "1,2\n"
-    );
-
-    CSVParserCore<std::vector<CSVRow>> parser(
-        internals::make_parse_flags(',', '"'),
-        internals::WhitespaceMap()
-    );
-
-    REQUIRE_NOTHROW(parser.parse_chunk(*chunk, chunk));
-    REQUIRE_NOTHROW(parser.end_feed());
+TEST_CASE("A discard sink receives complete rows and the EOF tail", "[raw_csv_parse][parser_core][policy]") {
+    struct Discard {
+        size_t count = 0;
+        void push_back(CSVRow&&) { ++count; }
+    } sink;
+    CSVParserCore<Discard> parser(make_parse_flags(',', '"'), WhitespaceMap());
+    const auto result = parser.parse_chunk("A,B\n\n1,2", {}, sink);
+    CHECK(result.complete_prefix_length == 5);
+    CHECK(sink.count == 2);
+    parser.end_feed();
+    CHECK(sink.count == 3);
 }
 
 TEST_CASE("Quote storage keeps published spans stable through the last byte", "[raw_csv_parse][realized_quotes]") {
@@ -529,6 +527,22 @@ TEST_CASE("Parser DFA state can be seeded and reported", "[raw_csv_parse][dfa_st
         CHECK(result.ending_state.quote_escape);
         CHECK(result.ending_state.pending_quote);
         CHECK(rows.empty());
+    }
+
+    SECTION("A split CRLF consumes only the first LF at the next source offset") {
+        const auto first = parser.parse_chunk("a,b\r", {}, rows, ParserChunkOptions({}, 100));
+        REQUIRE(first.ending_state.pending_linefeed);
+        REQUIRE(first.complete_prefix_length == 4);
+        const auto second = parser.parse_chunk("\n\nc,d\n", {}, rows,
+            ParserChunkOptions(first.ending_state, 100 + first.complete_prefix_length));
+        CHECK(second.initial_state.pending_linefeed);
+        CHECK_FALSE(second.ending_state.pending_linefeed);
+        CHECK(second.complete_prefix_length == 6);
+        REQUIRE(rows.size() == 3);
+        CHECK(rows[0].byte_offset() == 100);
+        CHECK(rows[1].size() == 0);
+        CHECK(rows[2].byte_offset() == 106);
+        CHECK(rows[2][1] == "d");
     }
 
     SECTION("Seeded quoted state treats the initial newline as field content") {

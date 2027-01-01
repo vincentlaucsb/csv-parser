@@ -60,6 +60,10 @@ TEST_CASE("Adjacent window splits preserve separators and escaped quotes",
         const BoundaryInput input(offset, ",B\r\nC,D", "\r\nE,F");
         input.check_rows({{input.padding, "B"}, {"C", "D"}, {"E", "F"}});
     }
+    SECTION("A blank row after CRLF keeps its own LF") {
+        const BoundaryInput input(offset, ",B\r\nC,D", "\r\n\nE,F");
+        input.check_rows({{input.padding, "B"}, {"C", "D"}, {}, {"E", "F"}});
+    }
     SECTION("Doubled quote inside a quoted field") {
         const BoundaryInput input(offset, ",B\r\nC,\"left", "\"\"right\"\r\nE,F");
         input.check_rows({{input.padding, "B"}, {"C", "left\"right"}, {"E", "F"}});

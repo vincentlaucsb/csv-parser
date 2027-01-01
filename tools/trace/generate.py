@@ -49,7 +49,7 @@ def fingerprint(path):
 # lines later, or (for publication) after the reader returned to main.
 OPERATIONS = {
     'header': 'window_parser_->parse_header(',
-    'window': 'parser.parse_chunk(chunk, window.owner, parser.output(), offset)',
+    'window': 'parser.parse_chunk(chunk, window.owner, parser.output(), options)',
     'packed': 'auto record = arena_.finish(width)',
     'read': 'while (reader->try_read_row(row, error))',
     'startup': 'bound_scanner_->parse_prefix(',
@@ -78,7 +78,7 @@ OPERATIONS = {
     'advance': 'start = next + 1;',
     'boundary': 'const auto end = base + bit;',
     'commit': 'arena_.commit(column, n);',
-    'prefix': 'const auto offset = window.offset + skip;',
+    'prefix': 'const ParserChunkOptions options({}, window.offset + skip);',
     'attempt': 'plan.read_record(',
     'retry': 'if (!consumed) return false;',
     'separator': 'return pos != end && *pos++ == expected;',

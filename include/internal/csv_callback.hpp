@@ -261,7 +261,7 @@ namespace csv {
 
             ParserChunkResult scan(CSVScanner<DirectOutput>& scanner, csv::string_view bytes,
                 size_t offset, bool exhausted, std::true_type) {
-                auto result = scanner.parse_chunk(bytes, {}, *this, offset);
+                auto result = scanner.parse_chunk(bytes, {}, *this, ParserChunkOptions({}, offset));
                 if (exhausted) {
                     scanner.end_feed();
                     result.complete_prefix_length = bytes.size();
