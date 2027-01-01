@@ -21,7 +21,7 @@ namespace {
         CSVConversionError reason;
         if (!field.try_get(parsed, reason)) {
             if (reason == CSVConversionError::Overflow)
-                throw std::overflow_error("numeric predicate value exceeds the signed 64-bit range: " + value);
+                throw std::overflow_error("numeric predicate value is out of range: " + value);
             throw std::runtime_error("numeric predicate value is not numeric: " + value);
         }
         return parsed;

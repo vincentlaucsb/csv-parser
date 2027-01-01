@@ -57,6 +57,14 @@ namespace csv {
             void set(std::uint64_t parsed) noexcept { timestamp = parsed; }
         };
 
+        /** True for numbers that fit neither int64_t nor double. DataType has
+         *  no name for decimals outside the range of double.
+         */
+        constexpr bool is_out_of_range(DataType type) noexcept {
+            return type == DataType::CSV_BIGINT
+                || type == static_cast<DataType>(classify_scalar::scalar_bigfloat);
+        }
+
         using CSVNumericPolicy = classify_scalar::builtin_numeric_policy<'.', false>;
         using CSVFieldPolicyPack = classify_scalar::policy_pack<
             CSVNumericPolicy,
