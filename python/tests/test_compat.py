@@ -321,6 +321,12 @@ class CompatReaderTests(unittest.TestCase):
         source = fastpycsv.reader(io.StringIO(data)).filter(fastpycsv.less("value", 1))
         self.assertEqual([row.as_list() for row in source], [["-1"], ["0"]])
 
+    def test_numeric_filter_reports_decimals_outside_double_range(self):
+        for value in ("1e400", "3.2e-350"):
+            with self.subTest(value=value):
+                with self.assertRaises(OverflowError):
+                    fastpycsv.greater("value", value)
+
     def test_reader_filter_materialized_rows(self):
         data = (
             "region,id,price,year\n"

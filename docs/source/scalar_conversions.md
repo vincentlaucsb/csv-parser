@@ -54,7 +54,7 @@ The enum values are:
 | --- | --- |
 | `None` | Conversion succeeded. |
 | `NotANumber` | The field is not compatible with the requested target type. |
-| `Overflow` | The value exceeds the target range or the numeric input is a `CSV_BIGINT`. |
+| `Overflow` | The value exceeds the target range, or the numeric input is a `CSV_BIGINT` or a decimal outside the range of `double`. |
 | `FloatToInt` | A floating point field was requested as an integral type. |
 | `NegativeToUnsigned` | A negative value was requested as an unsigned type. |
 

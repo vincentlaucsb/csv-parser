@@ -725,8 +725,9 @@ range and reject negative values for unsigned types.
 Decimal integers outside the signed 64-bit range are classified as
 `CSV_BIGINT`. Numeric conversions report `CSVConversionError::Overflow`
 even for `long double`. Both `try_get` and `try_parse_decimal` return
-`false` and leave the destination unchanged. Use `get_sv()` to read the
-original digits.
+`false` and leave the destination unchanged. Decimals too large or too small
+for `double`, such as `1e400` and `3.2e-350`, report the same error. Use
+`get_sv()` to read the original digits.
 
 ```cpp
 csv::CSVReader reader("trades.csv");

@@ -123,9 +123,8 @@ namespace csv {
                 return assign_scalar(value.integer, out);
             if (value.type == DataType::CSV_DOUBLE)
                 return assign_scalar(value.floating, out);
-            if (value.type == DataType::CSV_BIGINT)
-                return CSVConversionError::Overflow;
-            return CSVConversionError::NotANumber;
+            return is_out_of_range(value.type)
+                ? CSVConversionError::Overflow : CSVConversionError::NotANumber;
         }
 
         inline CSVConversionError convert_scalar(const CSVFieldScalar& value, bool& out) noexcept {
@@ -160,11 +159,11 @@ namespace csv {
 
         template<class Policy, typename T>
         CSVConversionError convert_field_span_with_policy(csv::string_view text, T& out) noexcept {
-            // The classifier reports CSV_BIGINT without supplying a numeric value.
+            // Out-of-range numbers are classified without supplying a value.
             CSVConversionError error = CSVConversionError::NotANumber;
             const auto type = classify_field_span(text, CSVTypedOutput<T>{ out, error },
                 classify_scalar::policy_pack<Policy>{});
-            return type == DataType::CSV_BIGINT ? CSVConversionError::Overflow : error;
+            return is_out_of_range(type) ? CSVConversionError::Overflow : error;
         }
 
         template<typename T>
@@ -231,6 +230,8 @@ namespace csv {
         *   - Converting a large integer to a smaller type that will not hold it
         *   - Converting a `CSV_BIGINT` to a numeric type, including `long double`.
         *     Decimal integers outside the signed 64-bit range report overflow.
+        *   - Converting a decimal outside the range of `double`, such as `1e400`
+        *     or `1e-400`, to a numeric type. This also reports overflow.
         *     Use get_sv() to access their original digits.
         *
         *  @note    This method is capable of parsing scientific E-notation.
