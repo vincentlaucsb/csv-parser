@@ -812,6 +812,19 @@ TEST_CASE("Checked DataFrame operations validate retained short rows", "[explici
         REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
         REQUIRE(row.try_to_json_array({"b"}, error).empty());
         REQUIRE(error.code == CSVErrorCode::IndexOutOfBounds);
+        CHECK(row.try_to_json({"a", "b", "missing"}, error).empty());
+        CHECK(error.code == CSVErrorCode::IndexOutOfBounds);
+        CHECK(row.try_to_json_array({"a", "a"}, error) == "[2,2]");
+        REQUIRE_FALSE(error);
+        const auto& raw = row.get_underlying_row();
+        const DataFrameRow<size_t> detached(
+            &raw, static_cast<const DataFrame<size_t>*>(nullptr), 0, nullptr, nullptr);
+        CHECK(detached.try_to_json({"b"}, error).empty());
+        CHECK(error.code == CSVErrorCode::IndexOutOfBounds);
+        CHECK(detached.try_to_json_array({}, error) == "[2]");
+        CHECK_FALSE(error);
+        CHECK(raw.try_to_json_array({"b", "a"}, error) == "[2]");
+        CHECK_FALSE(error);
         REQUIRE(row.try_to_json({"missing"}, error).empty());
         REQUIRE(error.code == CSVErrorCode::ColumnNotFound);
         auto column = frame->try_column_view("b", error);
@@ -989,6 +1002,33 @@ TEST_CASE("DataFrame column string_view conversion borrows live storage",
     const csv::string_view live_short = const_short.try_column_view("name", error).try_get_sv(0, error);
     REQUIRE_FALSE(error);
     CHECK(partial[0].data() == live_short.data());
+}
+
+TEST_CASE("DataFrame JSON keeps edited cells alive through repeated projections",
+    "[explicit_errors][data_frame][json]") {
+    CSVError error;
+    DataFrameRow<std::string> unbound;
+    CHECK(unbound.try_to_json({}, error).empty());
+    CHECK(error.code == CSVErrorCode::InvalidProxy);
+    CHECK(unbound.try_to_json_array({"value"}, error).empty());
+    CHECK(error.code == CSVErrorCode::InvalidProxy);
+
+    auto reader = try_parse("id,value\n7,original\n", error);
+    REQUIRE(reader);
+    auto frame = DataFrame<>::try_create(*reader, error);
+    REQUIRE(frame);
+    auto row = frame->try_at(0, error);
+    const std::string edit(100, 'x');
+    REQUIRE(row.try_field(1, error).try_assign(edit + "\n", error));
+    const auto quoted = "\"" + edit + "\\n\"";
+    CHECK(row.try_to_json_array({"value", "id", "value"}, error) == "[" + quoted + ",7," + quoted + "]");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json({"value", "value"}, error) == "{\"value\":" + quoted + ",\"value\":" + quoted + "}");
+    CHECK_FALSE(error);
+    CHECK(row.try_to_json_array({"value", "missing"}, error).empty());
+    CHECK(error.code == CSVErrorCode::ColumnNotFound);
+    CHECK(row.try_to_json({}, error) == "{\"id\":7,\"value\":" + quoted + "}");
+    CHECK_FALSE(error);
 }
 
 TEST_CASE("DataFrameRow JSON projections honor case-insensitive column names",

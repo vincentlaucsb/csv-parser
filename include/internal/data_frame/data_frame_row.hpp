@@ -125,13 +125,10 @@ namespace csv {
 
         /** Serialize selected visible columns, reporting lookup and physical-row bounds errors. */
         std::string try_to_json(const std::vector<std::string>& subset, CSVError& error) const {
-            if (!this->validate_fields(subset, error)) return {};
-            // Keep the two short calls direct. A shared dispatch helper
-            // inhibited inlining of projected JSON on GCC.
-            const field_string_accessor field_at(this);
+            if (!row) return unbound_json(error);
             return frame
-                ? this->get_frame_json_converter().template try_row_to_json<true>(this->size(), field_at, subset, error)
-                : this->make_detached_json_converter().template try_row_to_json<true>(this->size(), field_at, subset, error);
+                ? get_frame_json_converter().template try_frame_to_json<true>(*this, subset, error)
+                : make_detached_json_converter().template try_frame_to_json<true>(*this, subset, error);
         }
 
         /** Convert to JSON array. */
@@ -146,11 +143,10 @@ namespace csv {
 
         /** Serialize selected visible columns, reporting lookup and physical-row bounds errors. */
         std::string try_to_json_array(const std::vector<std::string>& subset, CSVError& error) const {
-            if (!this->validate_fields(subset, error)) return {};
-            const field_string_accessor field_at(this);
+            if (!row) return unbound_json(error);
             return frame
-                ? this->get_frame_json_converter().template try_row_to_json<false>(this->size(), field_at, subset, error)
-                : this->make_detached_json_converter().template try_row_to_json<false>(this->size(), field_at, subset, error);
+                ? get_frame_json_converter().template try_frame_to_json<false>(*this, subset, error)
+                : make_detached_json_converter().template try_frame_to_json<false>(*this, subset, error);
         }
 
 #if defined(CSV_HAS_CXX20) && CSV_EXCEPTIONS_ENABLED
@@ -187,15 +183,10 @@ namespace csv {
             return true;
         }
 
-        struct field_string_accessor {
-            explicit field_string_accessor(const DataFrameRow* owner) : owner(owner) {}
-
-            std::string operator()(size_t i) const {
-                return std::string(owner->make_cell(i).get_sv());
-            }
-
-            const DataFrameRow* owner;
-        };
+        static std::string unbound_json(CSVError& error) {
+            internals::fail_static(error, CSVErrorCode::InvalidProxy, "DataFrameRow proxy is unbound");
+            return {};
+        }
 
         const internals::JsonConverter& get_frame_json_converter() const {
             return frame->json_converter_.get_or_create([this]() {
@@ -238,22 +229,6 @@ namespace csv {
                 return 0;
             }
             return static_cast<size_t>(position);
-        }
-
-        bool validate_fields(const std::vector<std::string>& subset, CSVError& error) const {
-            error.clear();
-            if (subset.empty()) {
-                for (size_t i = 0; i < this->size(); ++i) {
-                    this->try_field(i, error);
-                    if (error) return false;
-                }
-            } else {
-                for (const auto& name : subset) {
-                    this->try_field(name, error);
-                    if (error) return false;
-                }
-            }
-            return row || internals::fail_static(error, CSVErrorCode::InvalidProxy, "DataFrameRow proxy is unbound");
         }
 
         const CSVRow* row = nullptr;
