@@ -1,6 +1,6 @@
-# Read paths for v5.12.0
+# Read paths for v5.12.1
 
-The proposed v5.12.0 release adds indexed access through `csv::Document`.
+`csv::Document` provides indexed access to files.
 Ordinary, bound and borrowed callback reads share the scanner. Parallel
 callbacks use compact batches below a 2 GiB input budget and packed rows
 for larger budgets. The driver checks the preview once before reading the header.
@@ -141,6 +141,11 @@ flowchart LR
   D -->|edited| E[Row overlay]
   D -->|unedited| C
   C --> R[Physical CSVRow fields]
+  J[JSON selection] --> P
+  R --> V[Checked cell]
+  E --> V
+  V --> F[Format while the cell owns the snapshot]
+  click F "../../include/internal/json_converter.hpp"
   W[First edit] --> L[Lock and recheck owner]
   L -->|absent| A[Build schema and all row slots]
   A -->|release publication| D
@@ -550,6 +555,7 @@ With an explicit dialect, parsing starts at the same adjusted offset.
 | Dense native record | Typed fields | Bypassed on success | Caller or background staging, ordered prefixes for multiple slices |
 | Serial bound resume | BoundOutput, same window | Same field loop as unbounded reads, saved masks at the row limit, DFA on startup, trim, tails or rejection | Caller |
 | Background bound scanner fallback | Field readers | Unbounded slices | Background staging, ordered prefixes for multiple slices |
+| DataFrame JSON | One checked cell per requested position, including duplicates | Already scanned | Caller, snapshot retained through formatting |
 | DataFrame clean access | Physical row fields | Already scanned | Caller, no transition lock |
 | DataFrame edited or mapped access | Overlay or mapped physical field | Already scanned | Caller, synchronized overlay access |
 | Document page or row | Indexed snapshot with sparse edits and optional projection | Unbounded scan within the selected page | Caller, serialized access |

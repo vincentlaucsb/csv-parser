@@ -113,31 +113,41 @@ namespace csv {
             std::string try_row_to_json(size_t field_count, FieldAt field_at,
                 const std::vector<std::string>& subset, CSVError& error) const {
                 error.clear();
-                return subset.empty() ? row_to_json<Object>(field_count, field_at)
-                    : row_to_json_subset<Object>(field_count, field_at, subset, error);
+                if (subset.empty()) return row_to_json<Object>(field_count, field_at);
+                return write_columns<Object>(field_count, subset, error, [&](std::string& out, size_t index) {
+                    append_json_value(out, field_at(index));
+                    return true;
+                });
+            }
+
+            template<bool Object, typename Row>
+            std::string try_frame_to_json(const Row& row, const std::vector<std::string>& subset,
+                CSVError& error) const {
+                error.clear();
+                // A projected DataFrame cell must exist even on a short row.
+                const size_t count = subset.empty() ? row.size() : escaped_object_keys_.size();
+                return write_columns<Object>(count, subset, error, [&](std::string& out, size_t index) {
+                    // An edited cell owns the snapshot behind its view.
+                    const auto cell = row.try_field(index, error);
+                    if (error) return false;
+                    append_json_value(out, cell.get_sv());
+                    return true;
+                });
             }
 
         private:
-            template<bool Object, typename FieldAt>
-            std::string row_to_json_subset(size_t field_count, FieldAt field_at,
-                const std::vector<std::string>& subset, CSVError& error) const {
-
+            template<bool Object, typename Append>
+            std::string write_columns(size_t field_count, const std::vector<std::string>& subset,
+                CSVError& error, const Append& append) const {
+                const size_t count = subset.empty() ? (std::min)(field_count, escaped_object_keys_.size()) : subset.size();
                 std::string out = Object ? "{" : "[";
-                bool first = true;
-                for (const auto& column : subset) {
-                    const size_t index = index_of(column, error);
+                for (size_t i = 0; i < count; ++i) {
+                    const size_t index = subset.empty() ? i : index_of(subset[i], error);
                     if (error) return {};
-                    if (index >= field_count) {
-                        continue;
-                    }
-
-                    if (!first) {
-                        out += ',';
-                    }
-
+                    if (index >= field_count) continue;
+                    if (out.size() > 1) out += ',';
                     IF_CONSTEXPR (Object) out += escaped_object_keys_[index];
-                    append_json_value(out, field_at(index));
-                    first = false;
+                    if (!append(out, index)) return {};
                 }
                 out += Object ? '}' : ']';
                 return out;

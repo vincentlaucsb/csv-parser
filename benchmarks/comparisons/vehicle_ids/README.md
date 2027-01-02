@@ -6,16 +6,16 @@ file size divided by median elapsed time in decimal MB/s.
 
 | Reader | Threads or parser workers | Median seconds | MB/s |
 |---|---:|---:|---:|
-| csv-parser | 12 | 0.310 | 4670.1 |
-| csv-parser | 4 | 0.393 | 3684.8 |
-| Apache Arrow C++ | 4 | 0.479 | 3024.6 |
-| Apache Arrow C++ | 12 | 0.484 | 2988.9 |
-| Apache Arrow C++ | 1 | 0.567 | 2554.3 |
-| csv-parser | 1 | 0.763 | 1897.7 |
-| Glaze | 1 | 1.148 | 1260.9 |
-| rust-csv | 1 | 1.407 | 1029.3 |
-| fast-cpp-csv-parser | 1 | 1.497 | 967.2 |
-| libzsv compat | 1 | 3.360 | 431.0 |
+| csv-parser | 12 | 0.274 | 5293.5 |
+| csv-parser | 4 | 0.362 | 4000.3 |
+| Apache Arrow C++ | 4 | 0.472 | 3069.4 |
+| Apache Arrow C++ | 12 | 0.481 | 3011.9 |
+| Apache Arrow C++ | 1 | 0.561 | 2580.4 |
+| csv-parser | 1 | 0.646 | 2242.6 |
+| Glaze | 1 | 1.046 | 1384.2 |
+| rust-csv | 1 | 1.371 | 1056.3 |
+| fast-cpp-csv-parser | 1 | 1.414 | 1024.3 |
+| libzsv compat | 1 | 3.237 | 447.3 |
 
 The file has **426,880 listings** and 26 columns. The minimum ID is
 7,207,408,119, the maximum is 7,317,101,084, and their sum is
@@ -27,7 +27,7 @@ input, parsing, aggregating IDs and releasing the reader.
 [All 100 samples](results/vehicle-id-aggregation.csv)
 
 The Windows 11 host used an Intel Core i5-12400 and a WD40EZAZ SATA HDD.
-The direct collection driver and library (`7f7fb2ff`) used C++20. The
+The direct collection driver and library (`a859f3e3`) used C++20. The
 Glaze-enabled comparison driver used C++23. Both used MSVC 19.51 x64
 Release with AVX2. The rust-csv 1.4.0 driver used rustc 1.95.0 in release mode.
 The 1,447,955,215-byte input has SHA-256

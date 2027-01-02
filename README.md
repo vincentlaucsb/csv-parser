@@ -270,7 +270,7 @@ document comparison.
 
 What if you only need to fix two typos in a five-million-row file?
 
-![Load, edit and save five million records. Median round-trip times were 2.19 s and 1.80 s for csv-parser with one and twelve workers, and 8.99 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
+![Load, edit and save five million records. Median round-trip times were 2.17 s and 1.75 s for csv-parser with one and twelve workers, and 8.95 s for rapidcsv.](docs/assets/dataframe-roundtrip.svg)
 
 Both libraries loaded the full document, changed the same two cells by
 column name and saved it. We checked every saved byte after timing.
@@ -281,7 +281,7 @@ If you only need a few rows in memory, try the
 
 #### Load a vector of native records (Fixed schema)
 
-![File to native structs with 12 workers. csv-parser reached 905.4 MB/s and Apache Arrow reached 618.4 MB/s.](docs/assets/file-to-native-structs.svg)
+![File to native structs with 12 workers. csv-parser reached 1,024.1 MB/s and Apache Arrow reached 690.5 MB/s.](docs/assets/file-to-native-structs.svg)
 
 Each reader loads the same 2.19 GB quoted CSV into a vector of 25 million structs,
 retaining a decoded string, an integer, and a double per row. csv-parser uses
@@ -298,7 +298,7 @@ and finds the longest decoded record. csv-parser uses `for_each_row`
 with one ordered callback on the calling thread. The results include
 a separate `CSVRow` control in the [tables](benchmarks/comparisons/analysis/README.md).
 
-![Import profile of five million quoted records. With 12 workers csv-parser reached 1,643.9 MB/s and Apache Arrow reached 890.4 MB/s.](docs/assets/import-profile.svg)
+![Import profile of five million quoted records. With 12 workers csv-parser reached 1,562.9 MB/s and Apache Arrow reached 975.3 MB/s.](docs/assets/import-profile.svg)
 
 [Storage comparison with master](benchmarks/comparisons/analysis/compact/README.md) includes the cost of collecting rows and revisiting one column or every field.
 
@@ -308,19 +308,19 @@ Which positions appear most often on California's state payroll?
 Each reader builds separate frequency tables for `Entity Name` and
 `Position` across 246,497 records.
 
-![California payroll frequencies. With 12 workers csv-parser reached 1,095.8 MB/s and Apache Arrow reached 747.9 MB/s.](docs/assets/payroll-frequency.svg)
+![California payroll frequencies. With 12 workers csv-parser reached 1,117.6 MB/s and Apache Arrow reached 737.8 MB/s.](docs/assets/payroll-frequency.svg)
 
 The five-million-row quoted file pairs a text column, `state`, with an
 unsigned integer, `quantity`. Every reader uses the same C++ maps and
 numeric conversion, including rust-csv through FFI.
 
-![State and quantity frequencies. With 12 workers csv-parser reached 784.0 MB/s and Apache Arrow reached 729.5 MB/s.](docs/assets/quoted-frequency.svg)
+![State and quantity frequencies. With 12 workers csv-parser reached 809.4 MB/s and Apache Arrow reached 756.5 MB/s.](docs/assets/quoted-frequency.svg)
 
 [Import profiles, frequency tables and verification](benchmarks/comparisons/analysis/README.md)
 
 #### Aggregate vehicle listing IDs (Selected columns)
 
-![Vehicle ID aggregation. With 12 workers csv-parser reached 4.67 GB/s and Apache Arrow reached 2.99 GB/s.](docs/assets/vehicle-id-aggregation.svg)
+![Vehicle ID aggregation. With 12 workers csv-parser reached 5.29 GB/s and Apache Arrow reached 3.01 GB/s.](docs/assets/vehicle-id-aggregation.svg)
 
 We only need one column from this 1.45 GB Craigslist export. Each reader
 counts the listing IDs and computes their minimum, maximum and sum.
@@ -334,7 +334,7 @@ The [30-row file](benchmarks/comparisons/small_files/mixed30.csv) and its
 1,177-row sibling have the same ten columns, including integers,
 floating-point values, booleans, UTC timestamps, dates and strings.
 
-![Median time per file for 30 and 1,177 rows. csv-parser took 32.4 and 213 µs, Glaze 31.23 and 275 µs, and fast-cpp-csv-parser* 401.3 and 684.1 µs.](docs/assets/small-files.svg)
+![Median time per file for 30 and 1,177 rows. csv-parser took 30.98 and 208.3 µs, Glaze 30.44 and 281.8 µs, and fast-cpp-csv-parser* 408.4 and 705.9 µs.](docs/assets/small-files.svg)
 
 \* fast-cpp-csv-parser rounded 4 prices in the smaller file and 100 in the
 larger file to an adjacent `double`. For example, it returned
@@ -1004,12 +1004,18 @@ so a row containing a single empty field stays distinct from a row with no field
 
 Thank you to everyone who has helped make csv-parser better!
 
+- [@Sherifelshryf](https://github.com/Sherifelshryf) fixed overflow reporting for decimals outside the range of `double`. [#417](https://github.com/vincentlaucsb/csv-parser/pull/417)
+- [@Zeyphers](https://github.com/Zeyphers) fixed gzip, ZIP and redirected stdin reads in fastpycsv. [#428](https://github.com/vincentlaucsb/csv-parser/pull/428) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/a0e51abbcd512371e5f53a14d00bd6c21dade380) They also fixed fractional digits at high decimal precision in `CSVWriter`. [#383](https://github.com/vincentlaucsb/csv-parser/pull/383) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/c394a7dde1ac676b475a50e65cc67092d7fa0cb4)
+- [@ZhenyangZent](https://github.com/ZhenyangZent) made JSON export write boolean fields as booleans. [#419](https://github.com/vincentlaucsb/csv-parser/pull/419)
+- [@senarais](https://github.com/senarais) added equivalence tests for ordinary, bound and typed reads, corrected DataFrame iterator categories and preserved buffered rows during writer move assignment. [#425](https://github.com/vincentlaucsb/csv-parser/pull/425) [#413](https://github.com/vincentlaucsb/csv-parser/pull/413) [#382](https://github.com/vincentlaucsb/csv-parser/pull/382)
+- [@EZA2405](https://github.com/EZA2405) fixed the lifetime of DataFrame row and column range proxies. [#415](https://github.com/vincentlaucsb/csv-parser/pull/415)
+- [@conorbronsdon](https://github.com/conorbronsdon) made header and delimiter detection respect the configured quote character. [#416](https://github.com/vincentlaucsb/csv-parser/pull/416) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/b5710f24f14762938847485c07ef7a509073d304)
+- [@RahifMansoor](https://github.com/RahifMansoor) fixed case-insensitive column selection in JSON export. [#418](https://github.com/vincentlaucsb/csv-parser/pull/418)
+- [@judelahage](https://github.com/judelahage) fixed dangling string views when converting a DataFrame column to a vector. [#412](https://github.com/vincentlaucsb/csv-parser/pull/412)
 - [@priyanshukumawat33374-oss](https://github.com/priyanshukumawat33374-oss) added a checked record header writer and caught positional mappings before they could leave a partial header. [#394](https://github.com/vincentlaucsb/csv-parser/pull/394)
 - [@mislam09](https://github.com/mislam09) fixed type inference for columns that mix integers, decimals and empty fields. [#391](https://github.com/vincentlaucsb/csv-parser/pull/391)
 - [@algabis](https://github.com/algabis) added a fallback for failed `snprintf` calls when writing numbers. [#386](https://github.com/vincentlaucsb/csv-parser/pull/386) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/207419ee8f72fa69195f482ebbbc46941d55b287)
 - [@slcode](https://github.com/slcode) fixed an MSVC build failure when `CSVWriter` met a class template named `Index`. [#390](https://github.com/vincentlaucsb/csv-parser/pull/390)
-- [@Zeyphers](https://github.com/Zeyphers) fixed incorrect fractional digits at high decimal precision in `CSVWriter`. [#383](https://github.com/vincentlaucsb/csv-parser/pull/383) [Git co-author Claude Opus 5.6](https://github.com/vincentlaucsb/csv-parser/commit/c394a7dde1ac676b475a50e65cc67092d7fa0cb4)
-- [@senarais](https://github.com/senarais) kept buffered rows from disappearing during writer move assignment. [#382](https://github.com/vincentlaucsb/csv-parser/pull/382)
 - [@snoopyzak](https://github.com/snoopyzak) documented which delimiters and quote characters can break numeric fields. [#384](https://github.com/vincentlaucsb/csv-parser/pull/384)
 - [@imeerkhurram](https://github.com/imeerkhurram) fixed how `CSVWriter` writes large floating-point values, infinity and NaN. [#375](https://github.com/vincentlaucsb/csv-parser/pull/375)
 - [@mikomikotaishi](https://github.com/mikomikotaishi) added C++20 module support and reflection annotations for renaming or skipping fields. [#367](https://github.com/vincentlaucsb/csv-parser/pull/367) [#362](https://github.com/vincentlaucsb/csv-parser/pull/362)
