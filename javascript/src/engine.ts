@@ -11,8 +11,9 @@ export async function readSlice(file: Source, from: number, to: number) {
     // Keep one byte of CRLF lookahead beyond the speculative overlap.
     const end = Math.min(file.size, to + overlap + 1);
     if (file instanceof Blob) return file.slice(from, end).arrayBuffer();
-    // Positional reads share a descriptor without sharing a seek cursor. A
-    // successful short read is legal, so only zero bytes signals early EOF.
+    // Each read specifies its offset on the shared handle. A short
+    // read is legal, so only zero bytes signals early EOF.
+    checkSize(end - from);
     const buffer = new Uint8Array(end - from);
     for (let pos = 0; pos < buffer.length;) {
         const { bytesRead } = await file.handle.read(buffer, pos, buffer.length - pos, from + pos);
@@ -22,8 +23,12 @@ export async function readSlice(file: Source, from: number, to: number) {
     return buffer.buffer;
 }
 
-export function allocate(wasm: Module, size: number) {
+function checkSize(size: number) {
     if (size > 0x7fffffff) throw new RangeError('CSV input exceeds WASM32 capacity');
+}
+
+export function allocate(wasm: Module, size: number) {
+    checkSize(size);
     const ptr = wasm._malloc(size || 1);
     if (!ptr) throw new RangeError('Insufficient WASM memory');
     return ptr;

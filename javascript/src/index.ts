@@ -1,4 +1,4 @@
-import { allocate, loadWasm, Result, threads, type Config, type Source } from './engine.js';
+import { allocate, loadWasm, readSlice, Result, threads, type Config, type Source } from './engine.js';
 import { Pool } from './pool.js';
 import type { Module } from './simd.mjs';
 
@@ -286,6 +286,9 @@ export async function createCSV(): Promise<CSV> {
                 if (activePool === pool && count > 1 && (threads || typeof Worker !== 'undefined') && file.size >= 32768) {
                     const result = await pool.parse(file, settings, count);
                     if (result) return result;
+                    // On Windows, concurrent reads can move the file cursor.
+                    // Retry on the same handle from an explicit offset of zero.
+                    if (!(file instanceof Blob)) return parse(wasm, await readSlice(file, 0, file.size), settings);
                 }
                 const bytes = file instanceof Blob ? await file.arrayBuffer() : await file.handle.readFile();
                 return parse(wasm, bytes, settings);

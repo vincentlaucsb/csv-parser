@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { openAsBlob } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -105,6 +105,22 @@ test('a worker exiting mid-slice triggers a serial retry and pool cleanup', asyn
     assert.equal((await csv.parseFile(path, { workers: 2 })).length, 20000);
     assert.ok(killed);
     assert.equal((await csv.parseFile(path, { workers: 2 })).length, 20000);
+});
+
+test('a failed worker transfer retries from byte zero even if the file cursor moved', async t => {
+    const header = 'id,city\n';
+    const { csv, path } = await fixture(t, header + '1,東京\n'.repeat(5000));
+    // Concurrent positional reads can leave the cursor partway
+    // through a file on Windows. Reproduce that state on any OS.
+    const handle = await fs.open(path, 'r');
+    await handle.read(new Uint8Array(header.length));
+    t.mock.method(fs, 'open', async () => handle, { times: 1 });
+    const send = t.mock.method(Worker.prototype, 'postMessage', () => { throw new Error('transfer failed'); });
+
+    const rows = await csv.parseFile(path, { workers: 2, header: true });
+    assert.ok(send.mock.callCount() > 0);
+    assert.equal(rows.length, 5000);
+    assert.deepEqual(rows[0], { id: '1', city: '東京' });
 });
 
 test('idle workers allow Node to exit without explicit disposal', () => {
