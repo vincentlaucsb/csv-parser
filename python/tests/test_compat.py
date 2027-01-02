@@ -31,6 +31,17 @@ class CompatReaderTests(unittest.TestCase):
                     list(csv.reader(io.StringIO(data))),
                 )
 
+    def test_reader_keeps_rows_without_line_endings_apart(self):
+        lines = ["id,name", "1,Ann", "2,Bob"]
+        self.assertEqual(
+            [list(row) for row in fastpycsv.reader(lines, consume_header=False)],
+            list(csv.reader(lines)),
+        )
+        self.assertEqual(
+            fastpycsv.reader(iter(lines)).to_dicts(),
+            list(csv.DictReader(lines)),
+        )
+
     def test_reader_default_does_not_cast(self):
         row = next(fastpycsv.reader(io.StringIO("1,2.5,\n"), consume_header=False))
         self.assertEqual(row.as_list(), ["1", "2.5", ""])
