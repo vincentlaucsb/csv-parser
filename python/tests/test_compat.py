@@ -3,6 +3,7 @@ import datetime
 import gzip
 import io
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -489,6 +490,48 @@ class CompatReaderTests(unittest.TestCase):
                 self.assertEqual(handle.read(), "a,b\n1,\n\"x,y\",True\n")
         finally:
             os.unlink(filename)
+
+    def test_write_csv_writes_sequence_rows_below_fieldnames(self):
+        rows = [("Alice", "x,y"), ["Bob", None], range(2), {"note": "z", "name": "Eve"}]
+        expected = 'Alice,"x,y"\nBob,\n0,1\nEve,z\n'
+
+        output = io.StringIO()
+        fastpycsv.write_csv(output, rows, fieldnames=["name", "note"])
+        self.assertEqual(output.getvalue(), "name,note\n" + expected)
+
+        output = io.StringIO()
+        fastpycsv.write_csv(output, rows, fieldnames=["name", "note"], write_header=False)
+        self.assertEqual(output.getvalue(), expected)
+
+    def test_write_csv_accepts_sequence_rows_after_a_dict_row(self):
+        output = io.StringIO()
+        fastpycsv.write_csv(output, [{"a": 1, "b": 2}, (3, 4)])
+        self.assertEqual(output.getvalue(), "a,b\n1,2\n3,4\n")
+
+    def test_write_csv_looks_up_named_rows_by_fieldnames(self):
+        class NamedFields:
+            def __getitem__(self, name):
+                return {"a": 1, "b": 2}[name]
+
+        connection = sqlite3.connect(":memory:")
+        self.addCleanup(connection.close)
+        connection.row_factory = sqlite3.Row
+
+        for rows in (
+            connection.execute("SELECT 2 AS b, 1 AS a"),
+            fastpycsv.reader(io.StringIO("b,a\n2,1\n")),
+            [NamedFields()],
+        ):
+            output = io.StringIO()
+            fastpycsv.write_csv(output, rows, fieldnames=["a", "b"])
+            self.assertEqual(output.getvalue(), "a,b\n1,2\n")
+
+        for rows in (
+            connection.execute("SELECT 1 AS a"),
+            fastpycsv.reader(io.StringIO("a\n1\n")),
+        ):
+            with self.assertRaises(IndexError):
+                fastpycsv.write_csv(io.StringIO(), rows, fieldnames=["missing", "a"])
 
     def test_write_csv_accepts_dict_rows_and_lazy_rows(self):
         with tempfile.NamedTemporaryFile("r+", encoding="utf-8", newline="", delete=False) as handle:

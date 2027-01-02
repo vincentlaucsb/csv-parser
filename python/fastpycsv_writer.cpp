@@ -93,7 +93,32 @@ namespace {
                 return true;
             }
 
-            return !this->fieldnames.is_none() && PyMapping_Check(row.ptr()) != 0;
+            if (this->fieldnames.is_none() || !PyMapping_Check(row.ptr())) {
+                return false;
+            }
+
+            return PyObject_HasAttrString(row.ptr(), "get_col_names")
+                || PyObject_HasAttrString(row.ptr(), "keys")
+                || this->has_named_fields(row);
+        }
+
+        // Lists, tuples and NumPy arrays also pass PyMapping_Check(), but
+        // they reject a field name as an index.
+        bool has_named_fields(nb::handle row) const {
+            nb::object names = this->sequence(this->fieldnames, "fieldnames must be a sequence");
+            if (PySequence_Fast_GET_SIZE(names.ptr()) == 0) {
+                return true;
+            }
+
+            PyObject* raw_value = PyObject_GetItem(row.ptr(), PySequence_Fast_GET_ITEM(names.ptr(), 0));
+            if (raw_value == nullptr) {
+                const bool rejected = PyErr_ExceptionMatches(PyExc_TypeError)
+                    || PyErr_ExceptionMatches(PyExc_IndexError);
+                PyErr_Clear();
+                return !rejected;
+            }
+            Py_DECREF(raw_value);
+            return true;
         }
 
         void write_one(nb::handle row) {
