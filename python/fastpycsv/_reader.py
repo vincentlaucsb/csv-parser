@@ -37,8 +37,13 @@ class _TempCSV:
         handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", delete=False)
         self.name = handle.name
         with handle:
+            previous = "\n"
             for row in rows:
+                # str.splitlines() drops the line endings.
+                if not previous.endswith(("\n", "\r")):
+                    handle.write("\n")
                 handle.write(row)
+                previous = row
 
     def cleanup(self) -> None:
         try:
